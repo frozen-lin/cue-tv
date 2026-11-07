@@ -64,6 +64,7 @@ internal class AgentCommandHandler(
         }
         val llm = controller.llmClient
         if (llm == null) {
+            controller.updateTaskStatus("error", "LLM 未配置")
             send(
                 ServerMessage.Error(
                     "LLM 未配置，请在电视端设置 base_url、api_key 和 model",
@@ -74,6 +75,7 @@ internal class AgentCommandHandler(
         }
         val device = controller.deviceGateway
         if (device == null) {
+            controller.updateTaskStatus("error", "设备控制通道未初始化")
             send(
                 ServerMessage.Error(
                     "设备控制通道未初始化，请重新启动电视端应用",
@@ -96,7 +98,11 @@ internal class AgentCommandHandler(
             limits = agentConfig(),
             conversationHistory = controller.agentHistory(conversationId),
         )
-        send(ServerMessage.State(state = "running", detail = "Agent 正在执行：${redact(text)}"))
+        val runningDetail = "Agent 正在执行：${redact(text)}"
+        if (controller.isControlOwner(connectionId)) {
+            controller.updateTaskStatus("running", runningDetail)
+        }
+        send(ServerMessage.State(state = "running", detail = runningDetail))
         val startedJob = scope.launch {
             runTask(task, llm, device)
         }
@@ -113,6 +119,9 @@ internal class AgentCommandHandler(
     suspend fun cancel() {
         val active = job?.isActive == true
         cancelled.set(true)
+        if (controller.isControlOwner(connectionId)) {
+            controller.updateTaskStatus("cancelled", "任务已取消")
+        }
         if (active) {
             cancelNoticeSent.set(true)
             runCatching { send(ServerMessage.State(state = "cancelled", detail = "任务已取消")) }
@@ -126,10 +135,15 @@ internal class AgentCommandHandler(
 
     /** 连接断开时静默取消，不再尝试向已关闭的会话发送消息。 */
     fun dispose() {
+        val active = job?.isActive == true
+        val ownsControl = controller.isControlOwner(connectionId)
         cancelled.set(true)
         job?.cancel()
         job = null
         controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
+        if (active && ownsControl) {
+            controller.updateTaskStatus("cancelled", "连接已断开，任务已取消")
+        }
     }
 
     /** 回传确认结果；没有待确认项时返回明确错误。 */
@@ -186,8 +200,13 @@ internal class AgentCommandHandler(
             ),
         )
 
+        // 控制权被同会话新连接接管后，旧任务的结果不能覆盖新连接的任务状态。
+        val ownsControl = controller.isControlOwner(connectionId)
         when {
             result.errorCode == AgentErrorCode.CANCELLED -> {
+                if (ownsControl) {
+                    controller.updateTaskStatus("cancelled", redact(result.summary))
+                }
                 if (cancelNoticeSent.compareAndSet(false, true)) {
                     runCatching {
                         send(ServerMessage.State(state = "cancelled", detail = result.summary))
@@ -195,13 +214,24 @@ internal class AgentCommandHandler(
                 }
             }
 
-            result.success -> send(ServerMessage.TaskDone(redact(result.summary)))
-            else -> send(
-                ServerMessage.Error(
-                    message = redact(result.error ?: result.summary),
-                    code = result.errorCode?.name,
-                ),
-            )
+            result.success -> {
+                if (ownsControl) {
+                    controller.updateTaskStatus("done", redact(result.summary))
+                }
+                send(ServerMessage.TaskDone(redact(result.summary)))
+            }
+
+            else -> {
+                if (ownsControl) {
+                    controller.updateTaskStatus("error", redact(result.error ?: result.summary))
+                }
+                send(
+                    ServerMessage.Error(
+                        message = redact(result.error ?: result.summary),
+                        code = result.errorCode?.name,
+                    ),
+                )
+            }
         }
     }
 

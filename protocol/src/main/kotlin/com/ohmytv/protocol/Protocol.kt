@@ -174,6 +174,19 @@ sealed interface ServerMessage {
     @SerialName("task_done")
     data class TaskDone(val summary: String) : ServerMessage
 
+    /**
+     * 当前任务状态。WebSocket 认证成功后立即推送一次，
+     * 手机重连时无需等待新任务即可看到 Agent 或播放的最近状态。
+     * [state] 取值包括 idle、running、playback、cancelled、done、error。
+     */
+    @Serializable
+    @SerialName("task_status")
+    data class TaskStatus(
+        val state: String,
+        val detail: String? = null,
+        val updatedAtMillis: Long = 0L,
+    ) : ServerMessage
+
     @Serializable
     @SerialName("error")
     data class Error(

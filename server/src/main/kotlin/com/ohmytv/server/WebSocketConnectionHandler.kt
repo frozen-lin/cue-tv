@@ -149,6 +149,8 @@ internal class WebSocketConnectionHandler(
         releaseUnauthenticatedSlot()
         controller.onConnectionOpened()
         sendMessage(ServerMessage.State(state = "connected"))
+        // 重连后立即补齐当前任务状态，避免网页空白。
+        sendTaskStatus()
         return AuthOutcome.SUCCESS
     }
 
@@ -237,6 +239,7 @@ internal class WebSocketConnectionHandler(
             is ClientMessage.Text -> handleText(message.text, scope)
             is ClientMessage.Cancel -> {
                 controller.onCancelRequested(clientIp)
+                controller.updateTaskStatus("cancelled", "已收到取消请求")
                 val handler = agentHandler
                 if (handler != null) {
                     handler.cancel()
@@ -266,10 +269,12 @@ internal class WebSocketConnectionHandler(
     private suspend fun handlePlay(message: ClientMessage.Play) {
         val validationError = playbackCommands.playValidationError(message)
         if (validationError != null) {
+            controller.updateTaskStatus("error", validationError)
             sendMessage(ServerMessage.Error(validationError))
             return
         }
         if (!playbackCommands.allowPlay(controller.nowMillis())) {
+            controller.updateTaskStatus("error", "播放请求过于频繁")
             sendMessage(ServerMessage.PlaybackState(playbackCommands.playRateLimited()))
             return
         }
@@ -279,10 +284,12 @@ internal class WebSocketConnectionHandler(
         } else {
             controller.latestSearchAny()
         }
+        val playbackDetail = keyword?.let { "正在搜索：$it" } ?: "正在播放已选结果"
+        controller.updateTaskStatus("playback", playbackDetail)
         sendMessage(
             ServerMessage.State(
                 state = "playback",
-                detail = keyword?.let { "正在搜索：$it" } ?: "正在播放已选结果",
+                detail = playbackDetail,
             ),
         )
         val result = playbackCommands.play(
@@ -299,10 +306,18 @@ internal class WebSocketConnectionHandler(
         sendMessage(
             ServerMessage.PlaybackState(result.toDto(config.fastForwardSupported)),
         )
+        // 控制权被同一会话的新连接接管后，旧播放任务不能覆盖新连接的状态。
+        val ownsControl = controller.isControlOwner(connectionId)
         if (result.success) {
             val title = result.title ?: "节目"
             val episode = result.episode ?: 1
-            sendMessage(ServerMessage.TaskDone("已开始播放《$title》第 $episode 集"))
+            val summary = "已开始播放《$title》第 $episode 集"
+            if (ownsControl) {
+                controller.updateTaskStatus("done", summary)
+            }
+            sendMessage(ServerMessage.TaskDone(summary))
+        } else if (ownsControl) {
+            controller.updateTaskStatus("error", result.error ?: "播放失败")
         }
     }
 
@@ -377,6 +392,7 @@ internal class WebSocketConnectionHandler(
                 if (controller.llmClient != null) {
                     agentHandler?.start(scope, text)
                 } else {
+                    controller.updateTaskStatus("error", "LLM 未配置")
                     sendMessage(
                         ServerMessage.Error(
                             "LLM 未配置，请在电视端设置 base_url、api_key 和 model",
@@ -404,8 +420,13 @@ internal class WebSocketConnectionHandler(
     }
 
     private suspend fun cleanup() {
+        val playWasActive = playJob?.isActive == true
+        val ownsControl = controller.isControlOwner(connectionId)
         playJob?.cancel()
         playJob = null
+        if (playWasActive && ownsControl) {
+            controller.updateTaskStatus("cancelled", "连接已断开，播放任务已取消")
+        }
         controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
         agentHandler?.dispose()
         agentHandler = null
@@ -431,6 +452,17 @@ internal class WebSocketConnectionHandler(
 
     private suspend fun sendMessage(message: ServerMessage) {
         session.send(Frame.Text(ProtocolJson.encodeToString(ServerMessage.serializer(), message)))
+    }
+
+    private suspend fun sendTaskStatus() {
+        val status = controller.taskStatus.value
+        sendMessage(
+            ServerMessage.TaskStatus(
+                state = status.state,
+                detail = status.detail,
+                updatedAtMillis = status.updatedAtMillis,
+            ),
+        )
     }
 
     private suspend fun rejectAndClose(
