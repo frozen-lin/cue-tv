@@ -22,7 +22,7 @@ import io.ktor.server.websocket.WebSockets
 private const val MAX_FRAME_SIZE_BYTES: Long = 4L * 1024L * 1024L
 private const val NO_STORE = "no-store"
 private const val CONTENT_SECURITY_POLICY =
-    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
+    "default-src 'none'; style-src 'self'; script-src 'self'; " +
         "connect-src 'self' ws: wss:; img-src 'self' data:; " +
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -40,8 +40,27 @@ fun Application.installTvAgent(
     }
     routing {
         installHomeRoute(controller, config)
+        installAssetRoutes()
         installWebSocketRoute(controller, config)
         installConfigRoutes(controller, config)
+    }
+}
+
+/** 静态资源与首页同源；资源本身不含凭证，但仍加安全响应头。 */
+private fun Route.installAssetRoutes() {
+    get("/app.css") {
+        call.applySecurityHeaders()
+        call.respondText(
+            text = WebAssets.appCss,
+            contentType = ContentType.Text.CSS.withCharset(Charsets.UTF_8),
+        )
+    }
+    get("/app.js") {
+        call.applySecurityHeaders()
+        call.respondText(
+            text = WebAssets.appJs,
+            contentType = ContentType.Text.JavaScript.withCharset(Charsets.UTF_8),
+        )
     }
 }
 

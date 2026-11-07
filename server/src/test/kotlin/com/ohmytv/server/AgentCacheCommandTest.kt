@@ -120,7 +120,7 @@ class AgentCacheCommandTest {
     fun `网页包含快路径状态展示`() = testApplication {
         startAgent()
 
-        val body = pairingClient().get("/").bodyAsText()
+        val body = webBundle()
 
         assertTrue(body.contains("id=\"agent-cache-status\""))
         assertTrue(body.contains("fast_path_hit"))
