@@ -75,6 +75,17 @@ class SourceBlockClassifierTest {
                 listOf(SourceTextSignal("VIP 用户可享受更高清晰度")),
             ),
         )
+        // 片名或说明中出现单个“购买/付费”不应当阻断。
+        assertNull(
+            SourceBlockClassifier.classifyTexts(
+                listOf(SourceTextSignal("购买人生 第一季")),
+            ),
+        )
+        assertNull(
+            SourceBlockClassifier.classifyTexts(
+                listOf(SourceTextSignal("付费说明：具体以页面为准")),
+            ),
+        )
     }
 
     @Test

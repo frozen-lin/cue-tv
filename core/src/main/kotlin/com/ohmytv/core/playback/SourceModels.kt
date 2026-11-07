@@ -160,7 +160,8 @@ object SourceBlockClassifier {
         isSourceName: Boolean,
     ): Pair<SourceSkipReason, String>? {
         val lower = text.lowercase()
-        PURCHASE_PHRASES.firstOrNull { it in lower }?.let {
+        // 强动作短语可以在任意文本中出现；单个“购买/付费/充值”只在来源名或按钮中判定。
+        PURCHASE_STRONG_PHRASES.firstOrNull { it in lower }?.let {
             return SourceSkipReason.PURCHASE_REQUIRED to it
         }
         LOGIN_PHRASES.firstOrNull { it in lower }?.let {
@@ -170,6 +171,9 @@ object SourceBlockClassifier {
             return SourceSkipReason.VIP_REQUIRED to it
         }
         if (isSourceName) {
+            PURCHASE_SHORT_KEYWORDS.firstOrNull { it in lower }?.let {
+                return SourceSkipReason.PURCHASE_REQUIRED to it
+            }
             VIP_NAME_KEYWORDS.firstOrNull { it in lower }?.let {
                 return SourceSkipReason.VIP_REQUIRED to it
             }
@@ -206,8 +210,8 @@ object SourceBlockClassifier {
         }
     }
 
-    private val PURCHASE_PHRASES = listOf(
-        "购买", "付费", "充值", "试看结束", "立即购买", "付费观看", "开通付费",
+    private val PURCHASE_STRONG_PHRASES = listOf(
+        "试看结束", "立即购买", "付费观看", "开通付费", "购买后观看", "付费后观看",
     )
     private val LOGIN_PHRASES = listOf(
         "请登录", "请先登录", "登录后", "立即登录", "去登录", "登录观看",
