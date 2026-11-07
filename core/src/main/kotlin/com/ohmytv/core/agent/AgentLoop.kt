@@ -1,5 +1,10 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.audit.AuditEvent
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.audit.AuditPath
+import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -38,9 +43,51 @@ class AgentLoop(
     private val confirmationGate: AgentConfirmationGate = DenyAllConfirmationGate,
     private val isCancelled: () -> Boolean = { false },
     private val onProgress: suspend (AgentProgress) -> Unit = {},
+    private val auditLogger: AuditLogger = NoopAuditLogger,
 ) {
 
+    /** 对外入口：记录任务开始/结束和错误，内部循环见 [execute]。 */
     suspend fun run(task: AgentTask): AgentResult {
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = System.currentTimeMillis(),
+                path = AuditPath.SLOW,
+                type = AuditEventType.TASK_START,
+                detail = task.instruction,
+            ),
+        )
+        var result: AgentResult? = null
+        try {
+            val executed = execute(task)
+            result = executed
+            if (!executed.success && executed.errorCode != null) {
+                auditLogger.log(
+                    AuditEvent(
+                        timestampMs = System.currentTimeMillis(),
+                        path = AuditPath.SLOW,
+                        type = AuditEventType.ERROR,
+                        resultSummary = executed.error ?: executed.summary,
+                        success = false,
+                        detail = executed.errorCode.name,
+                    ),
+                )
+            }
+            return executed
+        } finally {
+            auditLogger.log(
+                AuditEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    path = AuditPath.SLOW,
+                    type = AuditEventType.TASK_END,
+                    resultSummary = result?.summary ?: "任务异常结束",
+                    success = result?.success ?: false,
+                    detail = result?.errorCode?.name,
+                ),
+            )
+        }
+    }
+
+    private suspend fun execute(task: AgentTask): AgentResult {
         val limits = task.limits
         val steps = mutableListOf<AgentProgress>()
         if (task.instruction.isBlank()) {
@@ -83,6 +130,8 @@ class AgentLoop(
         var mediaState = safeMediaState()
         var state = memory.recordObservation(AgentState(), observation, mediaState)
         var pendingRecovery: AgentToolCall? = null
+        val popupCloser = PopupCloser(device)
+        var popupCloseCount = 0
 
         while (true) {
             if (cancellationRequested()) {
@@ -99,6 +148,55 @@ class AgentLoop(
             }
             if (state.consecutiveFailure >= limits.maxConsecutiveFailure) {
                 return failure(AgentErrorCode.REPEATED_FAILURE, "连续多次动作失败，任务已停止", steps)
+            }
+
+            // 广告、更新、评分弹窗只按白名单关闭，不需要危险操作确认。
+            if (popupCloseCount < MAX_POPUP_CLOSES) {
+                val popupResult = popupCloser.closeIfPresent(observation)
+                if (popupResult.closed) {
+                    popupCloseCount += 1
+                    val afterPopup = popupResult.observation ?: safeObserve() ?: observation
+                    state = memory.recordStep(
+                        state = state,
+                        record = AgentActionRecord(
+                            step = state.step + 1,
+                            toolName = "popup_close",
+                            argumentsSummary = popupResult.match?.signature.orEmpty(),
+                            resultSummary = popupResult.summary,
+                            success = true,
+                        ),
+                        outcome = AgentOutcome.A,
+                        errorDescription = null,
+                        summary = popupResult.summary,
+                        notes = state.importantNotes,
+                        noChange = false,
+                    )
+                    observation = afterPopup
+                    mediaState = safeMediaState()
+                    auditLogger.log(
+                        AuditEvent(
+                            timestampMs = System.currentTimeMillis(),
+                            path = AuditPath.SLOW,
+                            type = AuditEventType.POPUP_CLOSED,
+                            step = state.step,
+                            tool = "popup_close",
+                            resultSummary = popupResult.summary,
+                            success = true,
+                            detail = popupResult.match?.kind?.name,
+                        ),
+                    )
+                    emit(
+                        steps,
+                        AgentProgress(
+                            step = state.step,
+                            toolName = "popup_close",
+                            summary = redact(popupResult.summary),
+                            outcome = AgentOutcome.A,
+                            mediaState = mediaState,
+                        ),
+                    )
+                    continue
+                }
             }
 
             if (limits.plannerEnabled && (state.plan.isEmpty() || state.needsReplan)) {
@@ -153,6 +251,17 @@ class AgentLoop(
                         notes = state.importantNotes,
                         noChange = false,
                     )
+                    auditLogger.log(
+                        AuditEvent(
+                            timestampMs = System.currentTimeMillis(),
+                            path = AuditPath.SLOW,
+                            type = AuditEventType.ERROR,
+                            step = state.step,
+                            tool = "invalid",
+                            resultSummary = decision.reason,
+                            success = false,
+                        ),
+                    )
                     emit(
                         steps,
                         AgentProgress(
@@ -172,36 +281,56 @@ class AgentLoop(
             }
 
             val danger = DangerousActionClassifier.classify(call, observation)
-            if (danger != null && !confirmDangerousAction(danger, state)) {
-                val denial = "危险操作未获确认：${danger.reason}"
-                state = memory.recordStep(
-                    state = state,
-                    record = AgentActionRecord(
-                        step = state.step + 1,
-                        toolName = call.name,
-                        argumentsSummary = tools.argumentsSummary(call),
-                        resultSummary = denial,
-                        success = false,
-                    ),
-                    outcome = AgentOutcome.C,
-                    errorDescription = denial,
-                    summary = denial,
-                    notes = state.importantNotes,
-                    noChange = false,
-                    deniedActionSignatures = state.deniedActionSignatures + danger.signature,
-                )
-                emit(
-                    steps,
-                    AgentProgress(
-                        step = state.step,
-                        thought = call.thought,
-                        toolName = call.name,
-                        summary = redact(denial),
+            if (danger != null) {
+                val confirmationDecision = confirmDangerousAction(danger, state)
+                if (confirmationDecision != AgentConfirmationDecision.APPROVED) {
+                    val denial = if (confirmationDecision == AgentConfirmationDecision.TIMEOUT) {
+                        "危险操作确认超时，已拒绝：${danger.reason}"
+                    } else {
+                        "危险操作未获确认：${danger.reason}"
+                    }
+                    state = memory.recordStep(
+                        state = state,
+                        record = AgentActionRecord(
+                            step = state.step + 1,
+                            toolName = call.name,
+                            argumentsSummary = tools.argumentsSummary(call),
+                            resultSummary = denial,
+                            success = false,
+                        ),
                         outcome = AgentOutcome.C,
-                        mediaState = mediaState,
-                    ),
-                )
-                continue
+                        errorDescription = denial,
+                        summary = denial,
+                        notes = state.importantNotes,
+                        noChange = false,
+                        deniedActionSignatures = state.deniedActionSignatures + danger.signature,
+                    )
+                    auditLogger.log(
+                        AuditEvent(
+                            timestampMs = System.currentTimeMillis(),
+                            path = AuditPath.SLOW,
+                            type = AuditEventType.ACTION,
+                            step = state.step,
+                            tool = call.name,
+                            argumentsSummary = tools.argumentsSummary(call),
+                            resultSummary = denial,
+                            success = false,
+                            detail = confirmationDecision.name,
+                        ),
+                    )
+                    emit(
+                        steps,
+                        AgentProgress(
+                            step = state.step,
+                            thought = call.thought,
+                            toolName = call.name,
+                            summary = redact(denial),
+                            outcome = AgentOutcome.C,
+                            mediaState = mediaState,
+                        ),
+                    )
+                    continue
+                }
             }
 
             if (cancellationRequested()) {
@@ -213,6 +342,18 @@ class AgentLoop(
             ) {
                 tools.execute(call, observation)
             } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
+            auditLogger.log(
+                AuditEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    path = AuditPath.SLOW,
+                    type = AuditEventType.ACTION,
+                    step = state.step + 1,
+                    tool = call.name,
+                    argumentsSummary = tools.argumentsSummary(call),
+                    resultSummary = result.summary,
+                    success = result.success,
+                ),
+            )
             val terminal = result.terminal
             if (terminal != null) {
                 return when (terminal) {
@@ -315,23 +456,45 @@ class AgentLoop(
     private suspend fun confirmDangerousAction(
         danger: DangerousAction,
         state: AgentState,
-    ): Boolean {
+    ): AgentConfirmationDecision {
         if (danger.signature in state.deniedActionSignatures) {
-            return false
+            return AgentConfirmationDecision.DENIED
         }
-        return try {
-            confirmationGate.requestConfirmation(
-                AgentConfirmationRequest(
-                    id = UUID.randomUUID().toString(),
-                    action = danger.category.name,
-                    reason = danger.reason,
-                ),
-            )
+        val request = AgentConfirmationRequest(
+            id = UUID.randomUUID().toString(),
+            action = SensitiveTextRedactor.redact(danger.action) ?: danger.action,
+            reason = SensitiveTextRedactor.redact(danger.reason) ?: danger.reason,
+        )
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = System.currentTimeMillis(),
+                path = AuditPath.SLOW,
+                type = AuditEventType.CONFIRM_REQUEST,
+                tool = danger.category.name,
+                resultSummary = request.reason,
+                confirmationId = request.id,
+            ),
+        )
+        val decision = try {
+            confirmationGate.requestDecision(request)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            false
+            AgentConfirmationDecision.DENIED
         }
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = System.currentTimeMillis(),
+                path = AuditPath.SLOW,
+                type = AuditEventType.CONFIRM_RESULT,
+                tool = danger.category.name,
+                resultSummary = request.action,
+                success = decision == AgentConfirmationDecision.APPROVED,
+                confirmationId = request.id,
+                detail = decision.name,
+            ),
+        )
+        return decision
     }
 
     private fun isBackAction(call: AgentToolCall): Boolean {
@@ -409,6 +572,7 @@ class AgentLoop(
 
     private companion object {
         const val MAX_INSTRUCTION_LENGTH: Int = 1_000
+        const val MAX_POPUP_CLOSES: Int = 3
         val BACK_RECOVERY = AgentToolCall(
             name = "press_key",
             arguments = kotlinx.serialization.json.buildJsonObject {

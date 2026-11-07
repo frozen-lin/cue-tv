@@ -2,8 +2,10 @@ package com.ohmytv.core.agent
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DangerousActionClassifierTest {
 
@@ -158,5 +160,147 @@ class DangerousActionClassifierTest {
         )
 
         assertEquals(DangerousActionCategory.LOGIN_LOGOUT, action?.category)
+    }
+
+    @Test
+    fun `账号安全操作判定为账号安全类`() {
+        val page = observation(node("0.1", text = "修改密码", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.ACCOUNT_SECURITY, action?.category)
+    }
+
+    @Test
+    fun `注销账号归入账号安全而不是普通登录`() {
+        val page = observation(node("0.1", text = "注销账号", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.ACCOUNT_SECURITY, action?.category)
+    }
+
+    @Test
+    fun `恢复出厂设置判定为系统设置`() {
+        val page = observation(node("0.1", text = "恢复出厂设置", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.SYSTEM_SETTINGS, action?.category)
+    }
+
+    @Test
+    fun `删除观看记录判定为删除内容`() {
+        val page = observation(node("0.1", text = "删除观看记录", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.DELETE_CONTENT, action?.category)
+    }
+
+    @Test
+    fun `工具名本身是危险动作时也分类`() {
+        val action = DangerousActionClassifier.classify(toolCall("uninstall_app"))
+
+        assertEquals(DangerousActionCategory.INSTALL_UNINSTALL, action?.category)
+        assertTrue(action?.reason.orEmpty().isNotBlank())
+    }
+
+    @Test
+    fun `参数文本包含强危险短语时分类`() {
+        val page = observation(node("0.1", text = "搜索框", focused = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall(
+                "set_text",
+                arguments(
+                    "nodeId" to stringArg("0.1"),
+                    "text" to stringArg("确认卸载 com.example"),
+                    "submit" to boolArg(true),
+                ),
+            ),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.INSTALL_UNINSTALL, action?.category)
+    }
+
+    @Test
+    fun `普通搜索关键词里的会员字样不会误判`() {
+        val page = observation(node("0.1", text = "搜索框", focused = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall(
+                "set_text",
+                arguments(
+                    "nodeId" to stringArg("0.1"),
+                    "text" to stringArg("会员"),
+                    "submit" to boolArg(true),
+                ),
+            ),
+            page,
+        )
+
+        assertNull(action)
+    }
+
+    @Test
+    fun `祖先节点文案包含危险操作时也分类`() {
+        val container = com.ohmytv.core.device.UiNode(
+            nodeId = "0.1",
+            text = "开通会员",
+            bounds = com.ohmytv.core.device.Bounds(0, 0, 300, 200),
+        )
+        val target = com.ohmytv.core.device.UiNode(
+            nodeId = "0.1.0",
+            text = "选项",
+            bounds = com.ohmytv.core.device.Bounds(10, 10, 100, 50),
+            clickable = true,
+        )
+        val page = com.ohmytv.core.device.Observation(nodes = listOf(container, target))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1.0"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.PAYMENT_MEMBERSHIP, action?.category)
+    }
+
+    @Test
+    fun `危险动作带有可展示的 action 文案`() {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertTrue(action?.action.orEmpty().contains("立即购买"))
+    }
+
+    @Test
+    fun `轨迹包含危险动作时返回真且不受普通动作影响`() {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+        val dangerous = listOf(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            toolCall("finish"),
+        )
+        val safe = listOf(toolCall("finish"), toolCall("observe"))
+
+        assertTrue(DangerousActionClassifier.containsDangerousAction(dangerous, page))
+        assertFalse(DangerousActionClassifier.containsDangerousAction(safe, page))
     }
 }

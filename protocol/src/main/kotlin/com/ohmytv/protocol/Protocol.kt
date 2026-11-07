@@ -170,6 +170,19 @@ sealed interface ServerMessage {
         val reason: String,
     ) : ServerMessage
 
+    /**
+     * 确认结果。`result` 取值为 approved、denied 或 timeout，
+     * 网页据此展示“已允许”“已拒绝”或“超时拒绝”。
+     */
+    @Serializable
+    @SerialName("confirm_result")
+    data class ConfirmResult(
+        val id: String,
+        val result: String,
+        val approved: Boolean,
+        val action: String? = null,
+    ) : ServerMessage
+
     @Serializable
     @SerialName("task_done")
     data class TaskDone(val summary: String) : ServerMessage

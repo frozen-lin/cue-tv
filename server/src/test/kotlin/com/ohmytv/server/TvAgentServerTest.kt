@@ -361,6 +361,8 @@ internal fun ApplicationTestBuilder.startAgent(
     settingsRepository: SettingsRepository? = null,
     statusProvider: RuntimeStatusProvider? = null,
     llmConfigTester: LlmConfigTester? = null,
+    localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
+    auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
     config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
 ): TvAgentController {
     val controller = TvAgentController(
@@ -374,6 +376,8 @@ internal fun ApplicationTestBuilder.startAgent(
         settingsRepository = settingsRepository,
         statusProvider = statusProvider,
         llmConfigTester = llmConfigTester,
+        localConfirmationGate = localConfirmationGate,
+        auditLogger = auditLogger,
     )
     application { installTvAgent(config, controller) }
     return controller

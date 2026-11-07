@@ -4,6 +4,9 @@ import android.content.Context
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
 import com.ohmytv.agent.accessibility.TvAccessibilityService
+import com.ohmytv.agent.audit.FileAuditLogger
+import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
+import com.ohmytv.agent.confirmation.TvConfirmationGate
 import com.ohmytv.agent.settings.EncryptedSettingsRepository
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
@@ -36,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * 应用进程内的服务器与设备通道单例。
@@ -162,6 +166,13 @@ object TvAgentRuntime {
                 serverRunningProvider = { isServerRunning() },
             )
             statusProviderRef = statusProvider
+            val auditLogger = FileAuditLogger(
+                File(appContext.filesDir, "audit/audit.jsonl"),
+            )
+            val localConfirmationGate = TvConfirmationGate(
+                ui = AndroidTvConfirmationUi(appContext),
+                timeoutMs = config.agentConfirmationTimeoutMillis,
+            )
             controllerRef = TvAgentController(
                 clock = RealClock(),
                 config = currentConfig,
@@ -171,6 +182,8 @@ object TvAgentRuntime {
                 playbackOrchestrator = playbackOrchestrator,
                 settingsRepository = repository,
                 statusProvider = statusProvider,
+                localConfirmationGate = localConfirmationGate,
+                auditLogger = auditLogger,
             )
             monitorRef = monitor
             // 读取加密配置并异步启用 Agent；主线程不接触 Keystore。

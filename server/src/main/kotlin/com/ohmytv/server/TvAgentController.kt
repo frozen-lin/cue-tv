@@ -1,6 +1,9 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
@@ -104,6 +107,10 @@ class TvAgentController(
     val statusProvider: RuntimeStatusProvider? = null,
     /** 配置测试器；测试可注入假实现。 */
     llmConfigTester: LlmConfigTester? = null,
+    /** TV 端确认层；与手机网页确认同时等待，先返回者生效。 */
+    val localConfirmationGate: AgentConfirmationGate? = null,
+    /** 审计日志；默认不记录。 */
+    val auditLogger: AuditLogger = NoopAuditLogger,
 ) {
     @Volatile
     var llmClient: LlmClient? = llmClient
