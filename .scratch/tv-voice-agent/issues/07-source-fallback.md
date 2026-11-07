@@ -49,3 +49,12 @@
 8. 所有来源失败时网页显示 `NO_USABLE_SOURCE` 或 `ALL_SOURCES_FAILED`，且不无限重试。
 9. 检查日志、网页和审计记录，确认不含播放地址、m3u8、token、tvPlayUrl 原文。
 
+### 2026-11-08 复审修复
+
+- R1：`MediaSessionDumpParser` 在没有匹配会话或缺少 state 时返回 `UNKNOWN`，不再返回 `IDLE`；Surface 渲染源“截图黑 + 无媒体会话”不再凑齐两个失败信号，不会被误判为真黑屏换源。新增“会话缺少播放状态时返回未知”等测试。
+- R2：观测失败时仍读取媒体状态；`PLAYING/BUFFERING/PAUSED` 直接确认起播，修复 UI dump 抖动导致正在播放的源被判 `PLAYBACK_NOT_STARTED` 的回归。新增“观测失败但媒体状态为播放中时仍确认起播”测试。
+- R3：播放页阻断判定改用 `classifyPlaybackPage`，只匹配强动作短语；播放器控制栏可点击的“会员/VIP”入口不再误触发换源，真正的“开通会员”弹窗仍会阻断。新增对应测试。
+- 收窄快速搜索页正向标记：普通搜索结果页也使用 `mGridViewWord`，仅以 `tvSearchWord` 作为快速搜索标记，并在搜索结果页夹具中补充该侧栏节点。
+- 复验：`./gradlew test :app:assembleDebug` 通过（core 242、server 96、app 34、testkit 6，共 378 条）；core 行覆盖率 85.6%，server 行覆盖率 86.6%，合计约 85.9%。
+- 电视仍处于关闭状态，上述真机验证清单仍未执行。
+
