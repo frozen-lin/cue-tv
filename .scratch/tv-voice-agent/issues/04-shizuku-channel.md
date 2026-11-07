@@ -11,3 +11,7 @@
 - [ ] Shizuku 不可用时自动降级到无障碍能力，网页明确显示当前能力范围和激活命令。
 - [ ] TV 重启后 Shizuku 失效时，界面提示用 `adb connect <TV_IP>:5555` 重新激活。
 - [ ] 所有 shell 命令使用固定模板，参数只允许数字、包名正则和 Base64 文本，禁止拼接任意 shell。
+
+## Comments
+
+- 2026-11-07：Shizuku APK 已准备好：`docs/phase0-artifacts/shizuku-v13.6.0.r1086.2650830c-release.apk`（该目录被 `.gitignore` 忽略）。04 工单可直接 `adb install -r` 到电视 `10.17.245.199:5555`。
