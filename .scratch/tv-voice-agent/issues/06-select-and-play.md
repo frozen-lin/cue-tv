@@ -27,7 +27,7 @@
 
 离线验证：
 
-- `./gradlew test --console=plain`：core 176、server 93、testkit 6、app 34（共 309 个用例）全部通过。
+- `./gradlew test --console=plain`：core 193、server 93、testkit 6、app 34（共 326 个用例）全部通过。
 - `./gradlew :app:assembleDebug --console=plain`：成功。
 - 覆盖率：playback 包指令 91.3%、行 88.4%；core 整体指令/行 83.9%；server 指令 81.5%、行 86.5%。
 - 新增 JVM 测试覆盖首次点击聚焦/二次确认、nodeId 过期、详情页与剧集定位、起播成功/失败/超时、媒体状态轮询与 UI/截图回退、全屏、协议校验、服务端消息往返和播放控制动作映射。
