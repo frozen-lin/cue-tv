@@ -48,6 +48,7 @@ internal class PlaybackCommandHandler(
      * 电视的媒体会话在暂停后会消失，`dumpsys media_session` 读不到 PAUSED。
      * 记住最近一次已知状态，让播放/暂停键的回执可以给出可读的暂停/继续状态。
      */
+    @Volatile
     private var lastKnownToggleState: PlaybackState = PlaybackState.UNKNOWN
     fun playValidationError(message: ClientMessage.Play): String? {
         val keyword = message.keyword?.trim().orEmpty()
