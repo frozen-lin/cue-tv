@@ -6,7 +6,9 @@ import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
+import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchGateway
+import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.session.ControlSessionRegistry
 import com.ohmytv.core.session.SessionStore
 import com.ohmytv.core.session.SessionValidation
@@ -68,6 +70,8 @@ class TvAgentController(
     val llmClient: LlmClient? = null,
     /** 影视仓搜索适配器。网页搜索与后续 Agent 循环共用。 */
     val searchGateway: SearchGateway? = null,
+    /** 确定性起播编排器。网页播放命令与后续 Agent 循环共用。 */
+    val playbackOrchestrator: PlaybackOrchestrator? = null,
 ) {
     private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
     private val sessionStore = SessionStore(clock, config.sessionTtlMillis)
@@ -93,6 +97,25 @@ class TvAgentController(
 
     private val _events = MutableSharedFlow<TvAgentEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<TvAgentEvent> = _events.asSharedFlow()
+
+    @Volatile
+    private var latestSearchKeyword: String? = null
+
+    @Volatile
+    private var latestSearchOutcome: SearchOutcome? = null
+
+    /** 记录最近一次搜索，播放命令可以复用结果，避免重复搜索。 */
+    fun rememberSearch(keyword: String, outcome: SearchOutcome) {
+        latestSearchKeyword = keyword
+        latestSearchOutcome = outcome
+    }
+
+    /** 仅当关键词匹配时复用，避免拿旧关键词的结果起播。 */
+    fun latestSearch(keyword: String): SearchOutcome? =
+        if (latestSearchKeyword == keyword) latestSearchOutcome else null
+
+    /** 已选卡片起播时可以复用最近一次搜索的卡片标题。 */
+    fun latestSearchAny(): SearchOutcome? = latestSearchOutcome
 
     /** 签发新的配对令牌，并更新二维码所需的明文令牌。令牌轮换不改变连接状态。 */
     fun issuePairingToken(): IssuedPairingToken {

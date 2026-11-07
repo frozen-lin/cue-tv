@@ -27,6 +27,8 @@ internal class SearchCommandHandler(
         maxCommands = MAX_SEARCHES_PER_SECOND,
         windowMillis = 1_000L,
     ),
+    /** 搜索完成后回调，播放命令据此复用结果。 */
+    private val onOutcome: (String, SearchOutcome) -> Unit = { _, _ -> },
 ) {
     fun validationError(keyword: String): String? = when {
         keyword.isEmpty() -> "搜索关键词不能为空"
@@ -59,6 +61,7 @@ internal class SearchCommandHandler(
 
         return try {
             val outcome = searchGateway.search(keyword)
+            onOutcome(keyword, outcome)
             logger.info(
                 "搜索完成 success=${outcome.success} count=${outcome.resultCount} " +
                     "fallback=${outcome.fallbackUsed}",

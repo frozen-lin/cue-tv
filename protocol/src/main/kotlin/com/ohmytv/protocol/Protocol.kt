@@ -39,6 +39,28 @@ sealed interface ClientMessage {
     data class Search(val keyword: String) : ClientMessage
 
     /**
+     * 起播请求：按关键词播放第一个结果，或播放已选择的搜索结果卡片。
+     * [cardNodeId] 来自上一次搜索结果的 nodeId，服务端会重新观测并拒绝过期节点。
+     */
+    @Serializable
+    @SerialName("play")
+    data class Play(
+        val keyword: String? = null,
+        val cardNodeId: String? = null,
+        val cardTitle: String? = null,
+        val cardSource: String? = null,
+        /** 剧集序号，从 1 开始。 */
+        val episode: Int = 1,
+        /** 起播后是否尝试进入全屏。 */
+        val fullscreen: Boolean = true,
+    ) : ClientMessage
+
+    /** 播放控制动作，取值见 [PlaybackActionNames]。 */
+    @Serializable
+    @SerialName("playback_action")
+    data class PlaybackAction(val action: String) : ClientMessage
+
+    /**
      * 直接设备操作。行走骨架阶段只开放固定动作，
      * [action] 取值见 [DeviceActionNames]。
      */
@@ -97,6 +119,18 @@ object DeviceActionNames {
     )
 }
 
+/** 网页可以发送的固定播放控制动作。 */
+object PlaybackActionNames {
+    const val PLAY_PAUSE: String = "play_pause"
+    const val VOLUME_UP: String = "volume_up"
+    const val VOLUME_DOWN: String = "volume_down"
+    const val FAST_FORWARD: String = "fast_forward"
+    const val BACK: String = "back"
+
+    /** 服务端只接受这组固定动作。 */
+    val ALL: Set<String> = setOf(PLAY_PAUSE, VOLUME_UP, VOLUME_DOWN, FAST_FORWARD, BACK)
+}
+
 /** 协议与设备通道共用的限制，避免两端常量漂移。 */
 object DeviceLimits {
     const val MAX_NODE_PATH_SEGMENTS: Int = 25
@@ -111,6 +145,14 @@ object DeviceLimits {
     // base64 后约 3.9MB，仍在 4MB WebSocket 帧上限内。
     const val MAX_SCREENSHOT_BYTES: Int = 2_900_000
     const val MAX_SEARCH_KEYWORD_LENGTH: Int = 100
+    const val MAX_NODE_ID_LENGTH: Int = 200
+    const val MAX_CARD_FIELD_LENGTH: Int = 300
+    const val MAX_EPISODE_INDEX: Int = 500
+
+    /** 节点路径只允许十进制下标，段数与 UI 树最大深度保持一致。 */
+    val NODE_ID_PATTERN: Regex = Regex(
+        "^\\d+(\\.\\d+){0,${MAX_NODE_PATH_SEGMENTS - 1}}$",
+    )
 }
 
 /** 服务端到客户端消息。 */
@@ -164,6 +206,11 @@ sealed interface ServerMessage {
     @Serializable
     @SerialName("search_result")
     data class SearchResult(val result: SearchResultDto) : ServerMessage
+
+    /** 播放编排进度、最终结果或播放控制回执。字段已脱敏。 */
+    @Serializable
+    @SerialName("playback_state")
+    data class PlaybackState(val state: PlaybackStateDto) : ServerMessage
 }
 
 /** 屏幕坐标，单位为像素。 */
@@ -253,6 +300,28 @@ data class SearchCardDto(
     val source: String? = null,
     val note: String? = null,
     val nodeId: String? = null,
+)
+
+/**
+ * 播放状态。只包含展示字段，不包含播放地址、m3u8 或 token。
+ * [step] 取值包括 searching、selecting_card、opening_detail、selecting_episode、
+ * starting、verifying、playing、fullscreen、control、done。
+ */
+@Serializable
+data class PlaybackStateDto(
+    val step: String,
+    val success: Boolean = true,
+    val message: String? = null,
+    val title: String? = null,
+    val source: String? = null,
+    val episode: Int? = null,
+    val fullscreen: Boolean = false,
+    val mediaState: MediaStateDto? = null,
+    val errorCode: String? = null,
+    val error: String? = null,
+    val suggestion: String? = null,
+    /** 快进能力是否已通过真机验证；null 表示尚未确认。 */
+    val fastForwardSupported: Boolean? = null,
 )
 
 @Serializable

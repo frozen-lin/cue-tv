@@ -12,6 +12,8 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,7 +45,14 @@ internal class WebSocketConnectionHandler(
 ) {
     private val connectionId = UUID.randomUUID().toString()
     private val deviceCommands = DeviceCommandHandler(controller.deviceGateway, config)
-    private val searchCommands = SearchCommandHandler(controller.searchGateway)
+    private val searchCommands = SearchCommandHandler(controller.searchGateway) { keyword, outcome ->
+        controller.rememberSearch(keyword, outcome)
+    }
+    private val playbackCommands = PlaybackCommandHandler(
+        orchestrator = controller.playbackOrchestrator,
+        device = controller.deviceGateway,
+        config = config,
+    )
     private val deviceCommandLimiter = ConnectionCommandLimiter(
         maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
         windowMillis = 1_000L,
@@ -52,6 +61,9 @@ internal class WebSocketConnectionHandler(
     private val sessionExpiresAtMillis = AtomicLong(0L)
     private var opened = false
     private var unauthenticatedSlotHeld = false
+
+    /** 播放编排可能持续数十秒，放到独立协程避免阻塞保活和后续消息。 */
+    private var playJob: Job? = null
 
     suspend fun run(): Unit = coroutineScope {
         if (!controller.tryAcquireUnauthenticatedConnection()) {
@@ -62,7 +74,8 @@ internal class WebSocketConnectionHandler(
         val keepAliveJob = launch { keepAliveLoop() }
         try {
             if (authenticate()) {
-                runMessageLoop()
+                // 播放任务挂在外层作用域，消息循环退出后由 cleanup 立即取消。
+                runMessageLoop(this)
             }
         } catch (e: CancellationException) {
             throw e
@@ -128,7 +141,7 @@ internal class WebSocketConnectionHandler(
         return AuthOutcome.SUCCESS
     }
 
-    private suspend fun runMessageLoop() {
+    private suspend fun runMessageLoop(playScope: CoroutineScope) {
         for (frame in session.incoming) {
             lastActivityMillis.set(System.currentTimeMillis())
             if (!controller.isControlOwner(connectionId)) {
@@ -139,15 +152,23 @@ internal class WebSocketConnectionHandler(
                 rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
                 break
             }
-            if (handleFrame(frame) == FrameResult.STOP) {
+            if (handleFrame(frame, playScope) == FrameResult.STOP) {
                 break
             }
         }
     }
 
-    private suspend fun handleFrame(frame: Frame): FrameResult = when (frame) {
+    private suspend fun handleFrame(
+        frame: Frame,
+        scope: CoroutineScope,
+    ): FrameResult = when (frame) {
         is Frame.Text -> {
-            handleClientMessage(decodeClientMessage(frame))
+            val message = decodeClientMessage(frame)
+            if (message is ClientMessage.Play) {
+                startPlay(scope, message)
+            } else {
+                handleClientMessage(message)
+            }
             FrameResult.CONTINUE
         }
 
@@ -169,6 +190,19 @@ internal class WebSocketConnectionHandler(
         else -> FrameResult.CONTINUE
     }
 
+    private suspend fun startPlay(scope: CoroutineScope, message: ClientMessage.Play) {
+        if (playJob?.isActive == true) {
+            sendMessage(ServerMessage.Error("已有播放任务正在进行，请稍后再试"))
+            return
+        }
+        playJob = scope.launch {
+            if (!controller.isControlOwner(connectionId)) {
+                return@launch
+            }
+            handlePlay(message)
+        }
+    }
+
     private suspend fun handleClientMessage(message: ClientMessage?) {
         when (message) {
             null -> sendMessage(ServerMessage.Error("无法识别的消息"))
@@ -183,7 +217,65 @@ internal class WebSocketConnectionHandler(
             is ClientMessage.Confirm -> sendMessage(ServerMessage.Error("当前版本还不支持确认操作"))
             is ClientMessage.Device -> handleDeviceCommand(message)
             is ClientMessage.Search -> handleSearch(message)
+            is ClientMessage.Play -> handlePlay(message)
+            is ClientMessage.PlaybackAction -> handlePlaybackAction(message)
         }
+    }
+
+    private suspend fun handlePlay(message: ClientMessage.Play) {
+        val validationError = playbackCommands.playValidationError(message)
+        if (validationError != null) {
+            sendMessage(ServerMessage.Error(validationError))
+            return
+        }
+        if (!playbackCommands.allowPlay(controller.nowMillis())) {
+            sendMessage(ServerMessage.PlaybackState(playbackCommands.playRateLimited()))
+            return
+        }
+        val keyword = message.keyword?.trim()?.takeIf { it.isNotEmpty() }
+        val cached = if (keyword != null) {
+            controller.latestSearch(keyword)
+        } else {
+            controller.latestSearchAny()
+        }
+        sendMessage(
+            ServerMessage.State(
+                state = "playback",
+                detail = keyword?.let { "正在搜索：$it" } ?: "正在播放已选结果",
+            ),
+        )
+        val result = playbackCommands.play(
+            message = message,
+            cachedSearch = cached,
+            isActive = { controller.isControlOwner(connectionId) },
+        ) { progress ->
+            sendMessage(
+                ServerMessage.PlaybackState(
+                    progress.toDto(config.fastForwardSupported),
+                ),
+            )
+        }
+        sendMessage(
+            ServerMessage.PlaybackState(result.toDto(config.fastForwardSupported)),
+        )
+        if (result.success) {
+            val title = result.title ?: "节目"
+            val episode = result.episode ?: 1
+            sendMessage(ServerMessage.TaskDone("已开始播放《$title》第 $episode 集"))
+        }
+    }
+
+    private suspend fun handlePlaybackAction(message: ClientMessage.PlaybackAction) {
+        val validationError = playbackCommands.actionValidationError(message.action)
+        if (validationError != null) {
+            sendMessage(ServerMessage.Error(validationError))
+            return
+        }
+        if (!playbackCommands.allowAction(controller.nowMillis())) {
+            sendMessage(ServerMessage.PlaybackState(playbackCommands.actionRateLimited()))
+            return
+        }
+        sendMessage(ServerMessage.PlaybackState(playbackCommands.executeAction(message.action)))
     }
 
     private suspend fun handleSearch(message: ClientMessage.Search) {
@@ -247,6 +339,8 @@ internal class WebSocketConnectionHandler(
     }
 
     private suspend fun cleanup() {
+        playJob?.cancel()
+        playJob = null
         releaseUnauthenticatedSlot()
         controller.endControl(connectionId)
         if (opened) {

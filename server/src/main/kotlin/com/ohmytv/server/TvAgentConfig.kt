@@ -22,6 +22,11 @@ data class TvAgentConfig(
     val remoteSearchPort: Int = 9978,
     /** 额外允许启动的包名，例如调试用的假影视仓。 */
     val extraAllowedLaunchPackages: Set<String> = emptySet(),
+    /**
+     * 快进能力真机验证结果。
+     * null 表示尚未验证，网页会明确标记为“待后续验证”。
+     */
+    val fastForwardSupported: Boolean? = null,
 ) {
     init {
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
