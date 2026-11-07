@@ -22,3 +22,12 @@
 - 审查修复：API Key 留空只在同一 scheme/host/port 下复用，防止被带到新主机；`LlmSettings` 与配置请求 `toString` 掩码；任务状态更新增加控制权守卫；Keystore/包查询/网卡枚举移出主线程；无障碍密码字段脱敏；设备通道拒绝观测/操作本应用设置页；配置接口增加 Origin、Content-Type、请求体上限与响应大小限制；公网 HTTP 地址要求改用 HTTPS；加密仓库改为可注入 Store/Cipher 并补齐迁移与失败路径测试。
 - 因电视关闭，真机项未执行：BOOT_COMPLETED 重启恢复、Shizuku 重新激活引导、IP 切换后二维码刷新、前台服务切换到影视仓后保持、手机网页实机配置与状态展示、Keystore 加密落盘与旧明文迁移、PackageManager 影视仓检测。
 - 待人工验证：在真实电视上安装 Debug APK，重启电视确认前台服务与激活提示；配置 LLM 后确认 Agent 可用；切换 Wi-Fi IP 后确认二维码地址变化；切换影视仓后确认网页重连与任务状态。
+
+### 2026-11-08 审查问题统一修复
+
+- 设置页与配置接口共用 `LlmSettingsResolver`，同一主机复用已保存 API Key，主机或端口变化时必须重新填写。
+- 运行时目标包检测失败时回退到默认包名并在状态中标注当前回退目标；版本号注入运行时状态。
+- 限流表增加过期清理，避免长期运行后无界增长。
+- 网页 CSS/JS 拆分为同源静态资源，CSP 收紧为 `style-src 'self'; script-src 'self'`。
+- 覆盖率：core 行 89.0%、server 行 88.3%、合计 88.8%；app 排除 Activity/Service/Receiver/UI 胶水层后行 51.0%，包含胶水层时原始行 44.6%。详细说明见 `docs/COVERAGE.md`。
+- 真机项仍未执行：Keystore 落盘与迁移、PackageManager 检测、IP 切换刷新、服务恢复。
