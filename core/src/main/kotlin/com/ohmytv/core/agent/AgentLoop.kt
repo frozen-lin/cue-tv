@@ -58,28 +58,29 @@ class AgentLoop(
     /** 目标应用版本；由 app 运行时从 PackageManager 注入。 */
     private val targetAppVersion: String? = null,
     private val auditLogger: AuditLogger = NoopAuditLogger,
+    /** 可选视觉模型；未配置时不影响 Agent 主流程。 */
+    private val visionClient: com.ohmytv.core.vision.VisionClient? = null,
+    /** 可选提问门；服务端注入后 ask_user 会暂停等待回答。 */
+    private val questionGate: AgentQuestionGate = UnavailableQuestionGate,
 ) {
     private var executionPath: AgentExecutionPath = AgentExecutionPath.SLOW_PATH
+    private var taskStartLogged: Boolean = false
 
     /** 对外入口：记录任务开始/结束和错误，内部循环见 [execute]。 */
     suspend fun run(task: AgentTask): AgentResult {
-        auditLogger.log(
-            AuditEvent(
-                timestampMs = System.currentTimeMillis(),
-                path = AuditPath.SLOW,
-                type = AuditEventType.TASK_START,
-                detail = task.instruction,
-            ),
-        )
+        executionPath = AgentExecutionPath.SLOW_PATH
+        taskStartLogged = false
         var result: AgentResult? = null
         try {
             val executed = execute(task)
             result = executed
+            // 路径在缓存查找后才确定；这里补记早于缓存的开始事件。
+            logTaskStart(task)
             if (!executed.success && executed.errorCode != null) {
                 auditLogger.log(
                     AuditEvent(
-                        timestampMs = System.currentTimeMillis(),
-                        path = AuditPath.SLOW,
+                        timestampMs = clock.nowMillis(),
+                        path = currentAuditPath(),
                         type = AuditEventType.ERROR,
                         resultSummary = executed.error ?: executed.summary,
                         success = false,
@@ -89,10 +90,11 @@ class AgentLoop(
             }
             return executed
         } finally {
+            logTaskStart(task)
             auditLogger.log(
                 AuditEvent(
-                    timestampMs = System.currentTimeMillis(),
-                    path = AuditPath.SLOW,
+                    timestampMs = clock.nowMillis(),
+                    path = currentAuditPath(),
                     type = AuditEventType.TASK_END,
                     resultSummary = result?.summary ?: "任务异常结束",
                     success = result?.success ?: false,
@@ -100,6 +102,29 @@ class AgentLoop(
                 ),
             )
         }
+    }
+
+    /** 按实际执行路径记录一次任务开始，避免快路径被误标为慢路径。 */
+    private fun logTaskStart(task: AgentTask) {
+        if (taskStartLogged) {
+            return
+        }
+        taskStartLogged = true
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = clock.nowMillis(),
+                path = currentAuditPath(),
+                type = AuditEventType.TASK_START,
+                detail = task.instruction,
+            ),
+        )
+    }
+
+    private fun currentAuditPath(): AuditPath = when (executionPath) {
+        AgentExecutionPath.FAST_PATH_HIT -> AuditPath.FAST
+        AgentExecutionPath.FAST_PATH_FALLBACK,
+        AgentExecutionPath.SLOW_PATH,
+        -> AuditPath.SLOW
     }
 
     private suspend fun execute(task: AgentTask): AgentResult {
@@ -138,6 +163,8 @@ class AgentLoop(
             targetPackageName = targetPackageName,
             allowedLaunchPackages = allowedLaunchPackages,
             isActive = { !isCancelled() },
+            vision = visionClient,
+            questionGate = questionGate,
         )
 
         var observation = safeObserve()
@@ -175,9 +202,12 @@ class AgentLoop(
             }
             val match = taskCache.lookup(task.instruction, environment)
             if (match != null) {
-                val replayer = TaskCacheReplayer(device) { call, current ->
-                    tools.execute(call, current)
-                }
+                val replayer = TaskCacheReplayer(
+                    device = device,
+                    execute = { call, current -> tools.execute(call, current) },
+                    auditLogger = auditLogger,
+                    clock = { clock.nowMillis() },
+                )
                 when (
                     val replay = replayer.replay(
                         entry = match.entry,
@@ -189,6 +219,7 @@ class AgentLoop(
                 ) {
                     is TaskCacheReplayResult.Success -> {
                         executionPath = AgentExecutionPath.FAST_PATH_HIT
+                        logTaskStart(task)
                         replay.steps.forEach { emit(steps, it) }
                         return AgentResult(
                             success = true,
@@ -199,7 +230,6 @@ class AgentLoop(
                             episode = replay.result.episode,
                             playbackState = replay.result.playbackState,
                             path = AgentExecutionPath.FAST_PATH_HIT,
-                            cacheStatus = AgentExecutionPath.FAST_PATH_HIT,
                         )
                     }
 
@@ -208,6 +238,7 @@ class AgentLoop(
                             taskCache.markFailure(match.entry)
                         }
                         executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
+                        logTaskStart(task)
                         emit(
                             steps,
                             AgentProgress(
@@ -216,7 +247,6 @@ class AgentLoop(
                                 summary = redact("快路径回放失败，已回退慢路径：${replay.reason}"),
                                 outcome = AgentOutcome.C,
                                 path = AgentExecutionPath.FAST_PATH_FALLBACK,
-                                cacheStatus = AgentExecutionPath.FAST_PATH_FALLBACK,
                             ),
                         )
                         // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
@@ -236,6 +266,8 @@ class AgentLoop(
                 }
             }
         }
+
+        logTaskStart(task)
 
         while (true) {
             if (cancellationRequested()) {
@@ -279,8 +311,8 @@ class AgentLoop(
                     mediaState = safeMediaState()
                     auditLogger.log(
                         AuditEvent(
-                            timestampMs = System.currentTimeMillis(),
-                            path = AuditPath.SLOW,
+                            timestampMs = clock.nowMillis(),
+                            path = currentAuditPath(),
                             type = AuditEventType.POPUP_CLOSED,
                             step = state.step,
                             tool = "popup_close",
@@ -357,8 +389,8 @@ class AgentLoop(
                     )
                     auditLogger.log(
                         AuditEvent(
-                            timestampMs = System.currentTimeMillis(),
-                            path = AuditPath.SLOW,
+                            timestampMs = clock.nowMillis(),
+                            path = currentAuditPath(),
                             type = AuditEventType.ERROR,
                             step = state.step,
                             tool = "invalid",
@@ -414,8 +446,8 @@ class AgentLoop(
                     )
                     auditLogger.log(
                         AuditEvent(
-                            timestampMs = System.currentTimeMillis(),
-                            path = AuditPath.SLOW,
+                            timestampMs = clock.nowMillis(),
+                            path = currentAuditPath(),
                             type = AuditEventType.ACTION,
                             step = state.step,
                             tool = call.name,
@@ -470,8 +502,8 @@ class AgentLoop(
             } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
             auditLogger.log(
                 AuditEvent(
-                    timestampMs = System.currentTimeMillis(),
-                    path = AuditPath.SLOW,
+                    timestampMs = clock.nowMillis(),
+                    path = currentAuditPath(),
                     type = AuditEventType.ACTION,
                     step = state.step + 1,
                     tool = call.name,
@@ -519,7 +551,6 @@ class AgentLoop(
                             episode = terminal.episode,
                             playbackState = terminal.mediaState?.playbackState?.name?.lowercase(),
                             path = executionPath,
-                            cacheStatus = executionPath,
                         )
                     }
 
@@ -611,8 +642,8 @@ class AgentLoop(
         )
         auditLogger.log(
             AuditEvent(
-                timestampMs = System.currentTimeMillis(),
-                path = AuditPath.SLOW,
+                timestampMs = clock.nowMillis(),
+                path = currentAuditPath(),
                 type = AuditEventType.CONFIRM_REQUEST,
                 tool = danger.category.name,
                 resultSummary = request.reason,
@@ -628,8 +659,8 @@ class AgentLoop(
         }
         auditLogger.log(
             AuditEvent(
-                timestampMs = System.currentTimeMillis(),
-                path = AuditPath.SLOW,
+                timestampMs = clock.nowMillis(),
+                path = currentAuditPath(),
                 type = AuditEventType.CONFIRM_RESULT,
                 tool = danger.category.name,
                 resultSummary = request.action,
@@ -677,7 +708,6 @@ class AgentLoop(
     private suspend fun emit(steps: MutableList<AgentProgress>, progress: AgentProgress) {
         val withPath = progress.copy(
             path = progress.path ?: executionPath,
-            cacheStatus = progress.cacheStatus ?: progress.path ?: executionPath,
         )
         steps += withPath
         onProgress(withPath)
@@ -763,7 +793,6 @@ class AgentLoop(
         error = redact(message) ?: message,
         steps = steps.toList(),
         path = executionPath,
-        cacheStatus = executionPath,
     )
 
     private fun cancelled(steps: List<AgentProgress>): AgentResult = AgentResult(
@@ -773,7 +802,6 @@ class AgentLoop(
         error = "任务已取消",
         steps = steps.toList(),
         path = executionPath,
-        cacheStatus = executionPath,
     )
 
     private fun redact(text: String?): String? = SensitiveTextRedactor.redact(text)

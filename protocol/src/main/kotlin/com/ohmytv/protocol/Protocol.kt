@@ -29,6 +29,11 @@ sealed interface ClientMessage {
     @SerialName("confirm")
     data class Confirm(val id: String, val approved: Boolean) : ClientMessage
 
+    /** 回答 Agent 的提问；[id] 来自 question_request。 */
+    @Serializable
+    @SerialName("answer")
+    data class Answer(val id: String, val answer: String) : ClientMessage
+
     @Serializable
     @SerialName("cancel")
     data object Cancel : ClientMessage
@@ -168,6 +173,15 @@ sealed interface ServerMessage {
         val id: String,
         val action: String,
         val reason: String,
+    ) : ServerMessage
+
+    /** Agent 需要用户补充信息；网页展示问题并回传 answer。 */
+    @Serializable
+    @SerialName("question_request")
+    data class QuestionRequest(
+        val id: String,
+        val question: String,
+        val defaultValue: String? = null,
     ) : ServerMessage
 
     /**

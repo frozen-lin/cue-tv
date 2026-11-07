@@ -3,6 +3,7 @@ package com.ohmytv.server
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.AgentErrorCode
 import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.InMemoryAuditLogger
 import com.ohmytv.core.device.ActionResult
@@ -454,6 +455,65 @@ class AgentCommandTest {
     }
 
     @Test
+    fun `ask_user 暂停并通过网页回答后继续任务`() = testApplication {
+        val device = FakeDeviceGateway(observation = page("首页"))
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("ask_user", """{"question":"看第几集？"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已按回答完成"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = mutableListOf<ServerMessage>()
+        withTimeout(5_000) {
+            while (true) {
+                val message = ws.receiveMessage()
+                messages += message
+                if (message is ServerMessage.QuestionRequest) {
+                    ws.sendClientMessage(ClientMessage.Answer(message.id, "第三集"))
+                }
+                if (message is ServerMessage.TaskDone || message is ServerMessage.Error) {
+                    break
+                }
+            }
+        }
+
+        assertTrue(messages.any { it is ServerMessage.QuestionRequest })
+        val done = assertIs<ServerMessage.TaskDone>(messages.last())
+        assertTrue(done.summary.contains("已按回答完成"))
+        assertEquals(2, llm.requests.size)
+        ws.close()
+    }
+
+    @Test
+    fun `ask_user 超时返回结构化错误`() = testApplication {
+        val device = FakeDeviceGateway(observation = page("首页"))
+        val llm = FakeLlm().apply {
+            enqueue(toolResponse("ask_user", """{"question":"看第几集？"}"""))
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(questionTimeout = 100L),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgentFlow()
+
+        val error = assertIs<ServerMessage.Error>(messages.last())
+        assertEquals(AgentErrorCode.USER_INPUT_TIMEOUT.name, error.code)
+        ws.close()
+    }
+
+    @Test
     fun `取消任务后返回 cancelled 且不产生完成消息`() = testApplication {
         val device = FakeDeviceGateway(observation = page("首页"))
         val llm = SlowLlm()
@@ -767,6 +827,7 @@ class AgentCommandTest {
         planner: Boolean = false,
         confirmationTimeout: Long = 500L,
         llmTimeout: Long = 5_000L,
+        questionTimeout: Long = 120_000L,
     ): TvAgentConfig = TvAgentConfig(
         authTimeoutMillis = 1_000L,
         targetPackageName = "com.huawei.himovceie",
@@ -776,6 +837,7 @@ class AgentCommandTest {
         agentTimeoutMillis = 30_000L,
         agentLlmTimeoutMillis = llmTimeout,
         agentConfirmationTimeoutMillis = confirmationTimeout,
+        agentQuestionTimeoutMillis = questionTimeout,
     )
 
     private fun toolResponse(name: String, arguments: String = "{}"): LlmResponse = LlmResponse(

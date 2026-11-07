@@ -1,5 +1,6 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentAnswer
 import com.ohmytv.core.agent.AgentConfig
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationGate
@@ -7,6 +8,8 @@ import com.ohmytv.core.agent.AgentConfirmationRequest
 import com.ohmytv.core.agent.AgentErrorCode
 import com.ohmytv.core.agent.AgentLoop
 import com.ohmytv.core.agent.AgentProgress
+import com.ohmytv.core.agent.AgentQuestionGate
+import com.ohmytv.core.agent.AgentQuestionRequest
 import com.ohmytv.core.agent.AgentResult
 import com.ohmytv.core.agent.AgentTask
 import com.ohmytv.core.agent.AgentTurn
@@ -61,6 +64,11 @@ internal class AgentCommandHandler(
             local = controller.localConfirmationGate,
         ),
         onDecision = ::reportConfirmationDecision,
+    )
+    /** 提问门：暂停任务等待手机回答，超时返回结构化错误。 */
+    private val questionGate = DeferredQuestionGate(
+        send = send,
+        timeoutMs = config.agentQuestionTimeoutMillis,
     )
 
     fun isActive(): Boolean = job?.isActive == true
@@ -163,6 +171,9 @@ internal class AgentCommandHandler(
     suspend fun confirm(id: String, approved: Boolean): Boolean =
         remoteConfirmationGate.resolve(id, approved)
 
+    /** 回传用户回答；返回 false 表示没有匹配的待回答提问。 */
+    suspend fun answer(id: String, answer: String): Boolean = questionGate.resolve(id, answer)
+
     /** 把最终确认结果推送给手机网页，并记录审计。 */
     private suspend fun reportConfirmationDecision(
         request: AgentConfirmationRequest,
@@ -206,6 +217,8 @@ internal class AgentCommandHandler(
                 },
                 targetAppVersion = controller.targetAppVersion,
                 auditLogger = controller.auditLogger,
+                visionClient = controller.visionClient,
+                questionGate = questionGate,
             )
             loop.run(task)
         } catch (error: CancellationException) {
@@ -386,5 +399,42 @@ private class ReportingConfirmationGate(
         val decision = delegate.requestDecision(request)
         onDecision(request, decision)
         return decision
+    }
+}
+
+/**
+ * 通过 `question_request` 暂停任务等待用户回答。
+ * 超时或连接断开时返回 [AgentAnswer.Timeout]，由 Agent 转成结构化错误。
+ */
+internal class DeferredQuestionGate(
+    private val send: suspend (ServerMessage) -> Unit,
+    private val timeoutMs: Long,
+) : AgentQuestionGate {
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+    override suspend fun ask(request: AgentQuestionRequest): AgentAnswer {
+        val deferred = CompletableDeferred<String>()
+        pending[request.id] = deferred
+        return try {
+            send(
+                ServerMessage.QuestionRequest(
+                    id = request.id,
+                    question = request.question,
+                    defaultValue = request.defaultValue,
+                ),
+            )
+            when (val answer = withTimeoutOrNull(timeoutMs) { deferred.await() }) {
+                null -> AgentAnswer.Timeout
+                else -> AgentAnswer.Answered(answer)
+            }
+        } finally {
+            pending.remove(request.id)
+        }
+    }
+
+    /** 返回 false 表示没有匹配的待回答提问。 */
+    fun resolve(id: String, answer: String): Boolean {
+        val deferred = pending[id] ?: return false
+        return deferred.complete(answer)
     }
 }

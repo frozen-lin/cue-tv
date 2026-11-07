@@ -6,6 +6,11 @@ import com.ohmytv.core.agent.node
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.stringArg
 import com.ohmytv.core.agent.arguments
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.audit.AuditPath
+import com.ohmytv.core.audit.InMemoryAuditLogger
+import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -410,6 +415,28 @@ class TaskCacheReplayerTest {
         assertEquals("0.2", executor.calls.first().first.arguments["nodeId"]?.toString()?.trim('"'))
     }
 
+    @Test
+    fun `快路径每一步写入 FAST 审计`() = runTest {
+        val page = observation(node("0.1", text = "目标", resourceId = "id/name"))
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已点击", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "tap",
+            arguments = JsonObject(emptyMap()),
+            selector = CachedSelector(resourceId = "id/name"),
+        )
+        val audit = InMemoryAuditLogger()
+
+        val result = replay(entry(listOf(step, step)), page, executor, auditLogger = audit)
+
+        assertIs<TaskCacheReplayResult.Success>(result)
+        val actions = audit.events().filter { it.type == AuditEventType.ACTION }
+        assertEquals(2, actions.size)
+        assertTrue(actions.all { it.path == AuditPath.FAST })
+        assertEquals(listOf("tap", "tap"), actions.map { it.tool })
+    }
+
     private suspend fun replay(
         entry: TaskCacheEntry,
         page: Observation,
@@ -417,9 +444,15 @@ class TaskCacheReplayerTest {
         variables: Map<String, String> = emptyMap(),
         isActive: () -> Boolean = { true },
         remainingMs: () -> Long = { Long.MAX_VALUE },
+        auditLogger: AuditLogger = NoopAuditLogger,
     ): TaskCacheReplayResult {
         val device = com.ohmytv.core.agent.StubDevice(observation = page, mediaState = idle)
-        val replayer = TaskCacheReplayer(device, executor::execute)
+        val replayer = TaskCacheReplayer(
+            device = device,
+            execute = executor::execute,
+            auditLogger = auditLogger,
+            clock = { 1_000L },
+        )
         return replayer.replay(entry, variables, page, isActive, remainingMs)
     }
 

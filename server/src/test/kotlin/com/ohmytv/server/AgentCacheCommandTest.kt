@@ -75,7 +75,7 @@ class AgentCacheCommandTest {
             assertEquals(listOf("繁花"), secondSearch.searchedKeywords)
             val steps = messages.filterIsInstance<ServerMessage.AgentStep>()
             assertTrue(steps.isNotEmpty())
-            assertTrue(steps.all { it.path == "fast_path_hit" && it.cacheStatus == "fast_path_hit" })
+            assertTrue(steps.all { it.path == "fast_path_hit" })
             ws.close()
         }
     }

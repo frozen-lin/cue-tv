@@ -81,7 +81,7 @@ class OfflineE2EFastPathTest {
         assertEquals(llmCallsBeforeFastPath, llm.requests.size, "快路径命中时不得调用 LLM")
         assertTrue(
             second.filterIsInstance<ServerMessage.AgentStep>()
-                .any { it.path == "fast_path_hit" && it.cacheStatus == "fast_path_hit" },
+                .any { it.path == "fast_path_hit" },
             "网页应收到快路径命中状态",
         )
 

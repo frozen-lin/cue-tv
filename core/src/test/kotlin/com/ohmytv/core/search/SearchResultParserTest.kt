@@ -86,7 +86,7 @@ class SearchResultParserTest {
         assertFalse(card.title.contains("token=secret"))
         assertFalse(card.source.orEmpty().contains("http"))
         assertFalse(card.note.orEmpty().contains("secret-value"))
-        assertTrue(card.title.contains("[地址已隐藏]"))
+        assertTrue(card.title.contains("[已隐藏]"))
     }
 
     @Test

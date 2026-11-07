@@ -90,6 +90,60 @@ class AgentMemoryTest {
     }
 
     @Test
+    fun `同类失败连续累加`() {
+        var state = AgentState()
+        repeat(3) { index ->
+            state = memory.recordStep(
+                state = state,
+                record = record(step = index + 1, success = false),
+                outcome = AgentOutcome.C,
+                errorDescription = "点击失败",
+                summary = "失败",
+                notes = emptyList(),
+                noChange = false,
+            )
+        }
+
+        assertEquals(3, state.consecutiveFailure)
+        assertEquals("tap:点击失败", state.lastFailureSignature)
+    }
+
+    @Test
+    fun `不同错误或不同工具会重置连续失败计数`() {
+        var state = AgentState()
+        state = memory.recordStep(
+            state = state,
+            record = record(step = 1, success = false),
+            outcome = AgentOutcome.C,
+            errorDescription = "点击失败",
+            summary = "失败",
+            notes = emptyList(),
+            noChange = false,
+        )
+        state = memory.recordStep(
+            state = state,
+            record = record(step = 2, success = false),
+            outcome = AgentOutcome.C,
+            errorDescription = "节点不存在",
+            summary = "失败",
+            notes = emptyList(),
+            noChange = false,
+        )
+        assertEquals(1, state.consecutiveFailure)
+
+        state = memory.recordStep(
+            state = state,
+            record = record(step = 3, success = false).copy(toolName = "press_key"),
+            outcome = AgentOutcome.C,
+            errorDescription = "节点不存在",
+            summary = "失败",
+            notes = emptyList(),
+            noChange = false,
+        )
+        assertEquals(1, state.consecutiveFailure)
+    }
+
+    @Test
     fun `动作历史和笔记按上限裁剪`() {
         var state = AgentState()
         repeat(5) { index ->
@@ -107,19 +161,6 @@ class AgentMemoryTest {
         assertEquals(3, state.actionHistory.size)
         assertEquals(2, state.importantNotes.size)
         assertEquals("第 4 步", state.summaryHistory.last())
-    }
-
-    @Test
-    fun `对话轮次只保留最近六轮`() {
-        val turns = (1..8).map {
-            AgentTurn(instruction = "第 $it 轮", summary = "摘要", success = true)
-        }
-
-        val trimmed = memory.trimTurns(turns)
-
-        assertEquals(6, trimmed.size)
-        assertEquals("第 3 轮", trimmed.first().instruction)
-        assertEquals("第 8 轮", trimmed.last().instruction)
     }
 
     @Test

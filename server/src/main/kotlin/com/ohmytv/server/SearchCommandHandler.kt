@@ -1,9 +1,9 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.search.SearchSource
-import com.ohmytv.core.search.SensitiveTextRedactor
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.SearchCardDto
 import com.ohmytv.protocol.SearchResultDto

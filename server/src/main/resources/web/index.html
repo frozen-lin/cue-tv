@@ -630,6 +630,18 @@
     </div>
 </div>
 
+<div id="question-layer" class="confirm-layer" hidden>
+    <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="question-title">
+        <h2 id="question-title">需要你的回答</h2>
+        <p id="question-text"></p>
+        <input id="question-input" type="text" autocomplete="off" />
+        <div class="button-row">
+            <button type="button" id="btn-question-cancel">取消</button>
+            <button type="button" id="btn-question-send">发送回答</button>
+        </div>
+    </div>
+</div>
+
 <script>
     (function () {
         var statusEl = document.getElementById('status');
@@ -690,6 +702,12 @@
         var confirmDenyBtn = document.getElementById('btn-confirm-deny');
         var confirmApproveBtn = document.getElementById('btn-confirm-approve');
         var pendingConfirmId = '';
+        var questionLayerEl = document.getElementById('question-layer');
+        var questionTextEl = document.getElementById('question-text');
+        var questionInputEl = document.getElementById('question-input');
+        var questionSendBtn = document.getElementById('btn-question-send');
+        var questionCancelBtn = document.getElementById('btn-question-cancel');
+        var pendingQuestionId = '';
         var agentRunning = false;
         var configForm = document.getElementById('config-form');
         var configBaseUrlInput = document.getElementById('config-base-url');
@@ -1166,6 +1184,7 @@
         function hideConfirm() {
             pendingConfirmId = '';
             confirmLayerEl.hidden = true;
+            hideQuestion();
         }
 
         function sendConfirm(approved) {
@@ -1183,6 +1202,36 @@
             }));
             setAgentStatus(approved ? '已回传：允许' : '已回传：拒绝', 'info');
             hideConfirm();
+        }
+
+        function showQuestion(request) {
+            pendingQuestionId = request.id || '';
+            questionTextEl.textContent = request.question || '请补充信息';
+            questionInputEl.value = request.defaultValue || '';
+            questionLayerEl.hidden = false;
+            questionInputEl.focus();
+        }
+
+        function hideQuestion() {
+            pendingQuestionId = '';
+            questionLayerEl.hidden = true;
+        }
+
+        function sendAnswer() {
+            if (!pendingQuestionId) {
+                return;
+            }
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setAgentStatus('尚未连接电视，无法回传回答', 'warn');
+                return;
+            }
+            socket.send(JSON.stringify({
+                type: 'answer',
+                id: pendingQuestionId,
+                answer: questionInputEl.value
+            }));
+            setAgentStatus('已回传回答', 'info');
+            hideQuestion();
         }
 
         function parseEpisode() {
@@ -1784,6 +1833,9 @@
                 } else if (message.type === 'confirm_request') {
                     setAgentStatus('等待确认：' + (message.action || '危险操作'), 'warn');
                     showConfirm(message);
+                } else if (message.type === 'question_request') {
+                    setAgentStatus('等待回答：' + (message.question || '需要补充信息'), 'warn');
+                    showQuestion(message);
                 } else if (message.type === 'confirm_result') {
                     var confirmLabel = message.result === 'approved' ? '已允许'
                         : message.result === 'timeout' ? '超时拒绝' : '已拒绝';
@@ -1980,6 +2032,15 @@
 
         confirmApproveBtn.addEventListener('click', function () {
             sendConfirm(true);
+        });
+
+        questionSendBtn.addEventListener('click', sendAnswer);
+        questionCancelBtn.addEventListener('click', hideQuestion);
+        questionInputEl.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                sendAnswer();
+            }
         });
 
         configForm.addEventListener('submit', saveConfig);

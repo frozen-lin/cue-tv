@@ -290,6 +290,18 @@ internal class WebSocketConnectionHandler(
                 }
             }
 
+            is ClientMessage.Answer -> {
+                val handler = agentHandler
+                if (handler == null || !handler.answer(message.id, message.answer)) {
+                    sendMessage(
+                        ServerMessage.Error(
+                            "没有待回答的提问",
+                            "NO_PENDING_QUESTION",
+                        ),
+                    )
+                }
+            }
+
             is ClientMessage.Device -> {
                 val job = scope.launch {
                     // 设备动作可能等待确认；放到子协程避免阻塞消息循环读取 confirm。

@@ -33,6 +33,7 @@ import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
+import com.ohmytv.core.vision.VisionClient
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -73,6 +74,10 @@ object TvAgentRuntime {
 
     @Volatile
     private var statusProviderRef: RuntimeStatusProvider? = null
+
+    /** 可选视觉模型；默认不配置，注入后 Agent 才会调用视觉回退。 */
+    @Volatile
+    private var visionClientRef: VisionClient? = null
 
     private var server: TvAgentServer? = null
     private var generation = 0L
@@ -211,6 +216,7 @@ object TvAgentRuntime {
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
+                visionClient = visionClientRef,
             )
             monitorRef = monitor
             // 读取加密配置并异步启用 Agent；主线程不接触 Keystore。
@@ -248,6 +254,12 @@ object TvAgentRuntime {
     /** 设置页“测试连接”入口。 */
     internal suspend fun testLlmSettings(settings: LlmSettings): LlmTestResult =
         controller.llmConfigTester.test(settings)
+
+    /** 可选注入视觉模型；传 null 表示关闭视觉回退。 */
+    fun setVisionClient(client: VisionClient?) {
+        visionClientRef = client
+        controllerRef?.updateVisionClient(client)
+    }
 
     private fun buildLlmClient(repository: SettingsRepository): OpenAiCompatibleLlmClient? {
         val settings = repository.loadLlmSettings()?.takeIf { it.isComplete() } ?: return null

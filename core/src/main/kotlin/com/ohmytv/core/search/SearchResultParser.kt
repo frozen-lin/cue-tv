@@ -1,6 +1,7 @@
 package com.ohmytv.core.search
 
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.device.UiNode
 
 /** 一次界面观测中解析出的搜索结果状态。 */

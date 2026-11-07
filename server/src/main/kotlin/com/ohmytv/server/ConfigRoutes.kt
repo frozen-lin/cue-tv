@@ -2,7 +2,7 @@ package com.ohmytv.server
 
 import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.core.settings.LlmSettings
-import com.ohmytv.core.settings.LlmSettingsValidator
+import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.llmConfigSummary
 import com.ohmytv.core.status.RuntimeStatus
 import io.ktor.http.ContentType
@@ -22,7 +22,6 @@ import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.net.URI
 
 private val configJson: Json = Json {
     ignoreUnknownKeys = true
@@ -113,7 +112,12 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
             return@put
         }
         val request = call.receiveUpdateRequest() ?: return@put
-        val resolved = request.resolveSettings(repository.loadLlmSettings())
+        val resolved = LlmSettingsResolver.resolve(
+            baseUrl = request.baseUrl,
+            apiKey = request.apiKey,
+            model = request.model,
+            existing = repository.loadLlmSettings(),
+        )
         val validationError = resolved.validationError()
         if (validationError != null) {
             call.respondApiError(HttpStatusCode.BadRequest, validationError)
@@ -139,7 +143,12 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
             return@post
         }
         val request = call.receiveUpdateRequest() ?: return@post
-        val resolved = request.resolveSettings(repository.loadLlmSettings())
+        val resolved = LlmSettingsResolver.resolve(
+            baseUrl = request.baseUrl,
+            apiKey = request.apiKey,
+            model = request.model,
+            existing = repository.loadLlmSettings(),
+        )
         val validationError = resolved.validationError()
         if (validationError != null) {
             call.respondApiError(HttpStatusCode.BadRequest, validationError)
@@ -261,75 +270,6 @@ private suspend fun ApplicationCall.receiveUpdateRequest(): LlmConfigUpdateReque
         respondApiError(HttpStatusCode.BadRequest, "请求体不是合法 JSON")
         null
     }
-}
-
-/**
- * 校验并补全请求。
- *
- * API Key 留空时只允许沿用同一 scheme/host/port 下已保存的 Key，
- * 防止已认证客户端把旧 Key 带到新的 base_url 主机。
- */
-private fun LlmConfigUpdateRequest.resolveSettings(
-    existing: LlmSettings?,
-): ResolvedSettings {
-    val trimmedBaseUrl = baseUrl.trim()
-    val trimmedModel = model.trim()
-    val requestedKey = apiKey.trim()
-    val savedKey = existing?.apiKey?.trim().orEmpty()
-    val sameAuthority = existing != null &&
-        sameEndpointAuthority(existing.baseUrl, trimmedBaseUrl)
-    val resolvedKey = when {
-        requestedKey.isNotEmpty() -> requestedKey
-        sameAuthority -> savedKey
-        else -> ""
-    }
-    val keyHostMismatch = requestedKey.isEmpty() &&
-        savedKey.isNotEmpty() &&
-        !sameAuthority
-    return ResolvedSettings(
-        baseUrl = trimmedBaseUrl,
-        apiKey = resolvedKey,
-        model = trimmedModel,
-        keyHostMismatch = keyHostMismatch,
-    )
-}
-
-private data class ResolvedSettings(
-    val baseUrl: String,
-    val apiKey: String,
-    val model: String,
-    val keyHostMismatch: Boolean = false,
-) {
-    fun validationError(): String? = when {
-        keyHostMismatch -> "更换 base_url 主机或端口时必须重新填写 API Key"
-        else -> LlmSettingsValidator.validate(baseUrl, apiKey, model)
-    }
-
-    fun requireSettings(): LlmSettings = LlmSettings(
-        baseUrl = baseUrl,
-        apiKey = apiKey,
-        model = model,
-    )
-}
-
-/** 比较 scheme、host 和实际端口；路径可以变化。 */
-private fun sameEndpointAuthority(first: String, second: String): Boolean {
-    val firstAuthority = endpointAuthority(first) ?: return false
-    val secondAuthority = endpointAuthority(second) ?: return false
-    return firstAuthority == secondAuthority
-}
-
-private fun endpointAuthority(url: String): Triple<String, String, Int>? {
-    val uri = runCatching { URI(url) }.getOrNull() ?: return null
-    val scheme = uri.scheme?.lowercase() ?: return null
-    val host = uri.host?.lowercase() ?: return null
-    val port = when {
-        uri.port != -1 -> uri.port
-        scheme == "https" -> 443
-        scheme == "http" -> 80
-        else -> -1
-    }
-    return if (port > 0) Triple(scheme, host, port) else null
 }
 
 private suspend fun ApplicationCall.respondApiError(

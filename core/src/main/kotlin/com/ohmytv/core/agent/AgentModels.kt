@@ -78,6 +78,7 @@ enum class AgentErrorCode {
     DEVICE_UNAVAILABLE,
     TOOL_FAILED,
     CONFIRMATION_DENIED,
+    USER_INPUT_TIMEOUT,
     INTERNAL_ERROR,
 }
 
@@ -115,6 +116,8 @@ data class AgentState(
     val importantNotes: List<String> = emptyList(),
     val consecutiveNoChange: Int = 0,
     val consecutiveFailure: Int = 0,
+    /** 上一次失败的工具名与错误签名；用于只累计同类连续失败。 */
+    val lastFailureSignature: String? = null,
     val step: Int = 0,
     val cancelled: Boolean = false,
     /** 已经拒绝过的危险动作签名，后续不再询问，也不再执行。 */
@@ -244,6 +247,32 @@ object DenyAllConfirmationGate : AgentConfirmationGate {
     override suspend fun requestDecision(
         request: AgentConfirmationRequest,
     ): AgentConfirmationDecision = AgentConfirmationDecision.DENIED
+}
+
+/** Agent 需要用户补充信息时推送的问题。 */
+data class AgentQuestionRequest(
+    val id: String,
+    val question: String,
+    val defaultValue: String? = null,
+)
+
+/** 用户回答结果；超时与不可用分开，便于返回结构化错误。 */
+sealed interface AgentAnswer {
+    data class Answered(val answer: String) : AgentAnswer
+
+    data object Timeout : AgentAnswer
+
+    data object Unavailable : AgentAnswer
+}
+
+/** 提问门；服务端实现为暂停任务并推送到手机或电视。 */
+interface AgentQuestionGate {
+    suspend fun ask(request: AgentQuestionRequest): AgentAnswer
+}
+
+/** 没有可用提问通道时直接返回不可用，不阻塞任务。 */
+object UnavailableQuestionGate : AgentQuestionGate {
+    override suspend fun ask(request: AgentQuestionRequest): AgentAnswer = AgentAnswer.Unavailable
 }
 
 /**

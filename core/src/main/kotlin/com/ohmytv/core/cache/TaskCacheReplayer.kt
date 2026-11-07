@@ -6,6 +6,11 @@ import com.ohmytv.core.agent.AgentProgress
 import com.ohmytv.core.agent.AgentToolCall
 import com.ohmytv.core.agent.AgentToolResult
 import com.ohmytv.core.agent.DangerousActionClassifier
+import com.ohmytv.core.audit.AuditEvent
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.audit.AuditPath
+import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -36,6 +41,9 @@ sealed interface TaskCacheReplayResult {
 class TaskCacheReplayer(
     private val device: DeviceGateway,
     private val execute: suspend (AgentToolCall, Observation) -> AgentToolResult,
+    /** 快路径每一步都写审计；默认不记录，保持既有调用方行为。 */
+    private val auditLogger: AuditLogger = NoopAuditLogger,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
 
     suspend fun replay(
@@ -90,6 +98,17 @@ class TaskCacheReplayer(
                 )
             }
             val result = execute(call, observation)
+            auditLogger.log(
+                AuditEvent(
+                    timestampMs = clock(),
+                    path = AuditPath.FAST,
+                    type = AuditEventType.ACTION,
+                    step = index + 1,
+                    tool = step.toolName,
+                    resultSummary = result.summary,
+                    success = result.success,
+                ),
+            )
             if (result.terminal != null) {
                 return TaskCacheReplayResult.Fallback("第 ${index + 1} 步包含终止动作")
             }
@@ -113,7 +132,6 @@ class TaskCacheReplayer(
                 outcome = AgentOutcome.A,
                 mediaState = mediaState,
                 path = AgentExecutionPath.FAST_PATH_HIT,
-                cacheStatus = AgentExecutionPath.FAST_PATH_HIT,
             )
         }
 

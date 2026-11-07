@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.ohmytv.core.settings.LlmSettings
+import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.LlmTestResult
 import com.ohmytv.core.status.SettingsStatusPresenter
 import com.ohmytv.core.status.StatusItem
@@ -242,22 +243,20 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** 收集表单；API Key 留空时沿用已保存的 Key。 */
+    /** 收集表单；API Key 留空时沿用同主机已保存的 Key。 */
     private fun collectSettings(): LlmSettings? {
-        val baseUrl = baseUrlInput.text.toString().trim()
-        val model = modelInput.text.toString().trim()
-        val typedKey = apiKeyInput.text.toString().trim()
-        val apiKey = typedKey.ifEmpty { cachedSavedSettings?.apiKey.orEmpty() }
-        val validationError = com.ohmytv.core.settings.LlmSettingsValidator.validate(
-            baseUrl = baseUrl,
-            apiKey = apiKey,
-            model = model,
+        val resolved = LlmSettingsResolver.resolve(
+            baseUrl = baseUrlInput.text.toString(),
+            apiKey = apiKeyInput.text.toString(),
+            model = modelInput.text.toString(),
+            existing = cachedSavedSettings,
         )
+        val validationError = resolved.validationError()
         if (validationError != null) {
             showConfigStatus(validationError, COLOR_WARN)
             return null
         }
-        return LlmSettings(baseUrl = baseUrl, apiKey = apiKey, model = model)
+        return resolved.requireSettings()
     }
 
     private fun showConfigStatus(text: String, color: Int) {
