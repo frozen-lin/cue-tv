@@ -69,8 +69,9 @@ internal object UiTreeSnapshotter {
             return
         }
 
-        val text = normalize(node.text)
-        val description = normalize(node.contentDescription)
+        // 密码字段不输出文本，避免 API Key 等凭证进入网页、Agent 和日志。
+        val text = if (node.isPassword) null else normalize(node.text)
+        val description = if (node.isPassword) null else normalize(node.contentDescription)
         val resourceId = normalize(node.viewIdResourceName)
         val className = normalize(node.className)
         val clickable = node.isClickable

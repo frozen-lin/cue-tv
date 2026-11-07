@@ -6,6 +6,7 @@ import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
@@ -17,6 +18,11 @@ import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.session.ControlSessionRegistry
 import com.ohmytv.core.session.SessionStore
 import com.ohmytv.core.session.SessionValidation
+import com.ohmytv.core.settings.LlmConfigTester
+import com.ohmytv.core.settings.LlmSettings
+import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
+import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +72,13 @@ enum class DeviceTaskKind {
     AGENT,
 }
 
+/** 最近一次任务的展示状态，WebSocket 重连时推送给手机。 */
+data class TaskStatusSnapshot(
+    val state: String = "idle",
+    val detail: String? = null,
+    val updatedAtMillis: Long = 0L,
+)
+
 private const val MAX_AGENT_TURNS: Int = 6
 private const val MAX_AGENT_SESSIONS: Int = 32
 
@@ -88,6 +101,12 @@ class TvAgentController(
     val playbackOrchestrator: PlaybackOrchestrator? = null,
     /** Agent 起播入口；默认包装 [playbackOrchestrator]，测试可注入假实现。 */
     playbackRunner: PlaybackRunner? = null,
+    /** LLM 配置仓库；为 null 时配置接口不可用。 */
+    val settingsRepository: SettingsRepository? = null,
+    /** Android 层提供的 Shizuku、无障碍、包名和网络状态。 */
+    val statusProvider: RuntimeStatusProvider? = null,
+    /** 配置测试器；测试可注入假实现。 */
+    llmConfigTester: LlmConfigTester? = null,
     /** TV 端确认层；与手机网页确认同时等待，先返回者生效。 */
     val localConfirmationGate: AgentConfirmationGate? = null,
     /** 审计日志；默认不记录。 */
@@ -110,6 +129,7 @@ class TvAgentController(
     private val controlRegistry = ControlSessionRegistry()
     private val pairingRateLimiter = IpRateLimiter(clock, maxRequests = 10, windowMillis = 60_000L)
     private val webSocketRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
+    private val configRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
     private val unauthenticatedConnections = UnauthenticatedConnectionLimiter(maxConnections = 8)
     private val agentTurns = mutableMapOf<String, List<AgentTurn>>()
     private val deviceTasks = mutableMapOf<String, DeviceTaskKind>()
@@ -131,6 +151,13 @@ class TvAgentController(
 
     private val _events = MutableSharedFlow<TvAgentEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<TvAgentEvent> = _events.asSharedFlow()
+
+    private val _taskStatus = MutableStateFlow(TaskStatusSnapshot())
+    val taskStatus: StateFlow<TaskStatusSnapshot> = _taskStatus.asStateFlow()
+
+    /** 配置测试器；未注入时使用真实的 OpenAI 兼容实现。 */
+    val llmConfigTester: LlmConfigTester =
+        llmConfigTester ?: OpenAiCompatibleConfigTester()
 
     @Volatile
     private var latestSearchKeyword: String? = null
@@ -155,6 +182,31 @@ class TvAgentController(
     fun updateLlmClient(client: LlmClient?) {
         llmClient = client
     }
+
+    /** 按配置构造 LLM 客户端；配置不完整时关闭 Agent 慢路径。 */
+    fun applyLlmSettings(settings: LlmSettings?) {
+        val complete = settings?.takeIf { it.isComplete() }
+        val client = complete?.let {
+            runCatching {
+                OpenAiCompatibleLlmClient(
+                    baseUrl = it.baseUrl,
+                    apiKey = it.apiKey,
+                    model = it.model,
+                )
+            }.getOrNull()
+        }
+        updateLlmClient(client)
+    }
+
+    /** 记录最近任务状态；重连时由 WebSocket 处理器推送给手机。 */
+    fun updateTaskStatus(state: String, detail: String? = null) {
+        _taskStatus.value = TaskStatusSnapshot(
+            state = state,
+            detail = detail,
+            updatedAtMillis = clock.nowMillis(),
+        )
+    }
+
 
     /** 读取会话最近六轮 Agent 对话。 */
     fun agentHistory(conversationId: String): List<AgentTurn> = synchronized(agentTurns) {
@@ -279,6 +331,8 @@ class TvAgentController(
     fun allowPairingRequest(clientIp: String): Boolean = pairingRateLimiter.allow(clientIp)
 
     fun allowWebSocketUpgrade(clientIp: String): Boolean = webSocketRateLimiter.allow(clientIp)
+
+    fun allowConfigRequest(clientIp: String): Boolean = configRateLimiter.allow(clientIp)
 
     fun tryAcquireUnauthenticatedConnection(): Boolean =
         unauthenticatedConnections.tryAcquire()

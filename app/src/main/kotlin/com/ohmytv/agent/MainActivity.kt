@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.ohmytv.core.device.ShizukuGuidance
 import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.net.PairingAddress
 import com.ohmytv.server.TvConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,9 @@ class MainActivity : Activity() {
     private lateinit var shizukuView: TextView
     private lateinit var shizukuHintView: TextView
     private lateinit var shizukuButton: Button
+    private lateinit var settingsButton: Button
 
+    private var networkMonitor: NetworkAddressMonitor? = null
     private var currentIp: String? = null
     private var currentToken: String? = null
     private var currentState: TvConnectionState = TvConnectionState.AWAITING_PAIRING
@@ -59,24 +62,33 @@ class MainActivity : Activity() {
         setContentView(buildContent())
         observeController()
         observeShizuku()
+        startNetworkMonitor()
     }
 
     override fun onResume() {
         super.onResume()
-        scope.launch {
-            val ip = withContext(Dispatchers.IO) { NetworkAddress.findLanIpv4() }
-            if (ip != currentIp) {
-                currentIp = ip
-                renderPairing()
-                renderConnection(currentState)
-                renderShizuku()
-            }
-        }
+        networkMonitor?.refreshNow()
     }
 
     override fun onDestroy() {
+        networkMonitor?.stop()
+        networkMonitor = null
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun startNetworkMonitor() {
+        val monitor = NetworkAddressMonitor(
+            context = this,
+            lanIpProvider = TvAgentRuntime.lanIpProvider,
+        ) { ip ->
+            currentIp = ip
+            renderPairing()
+            renderConnection(currentState)
+            renderShizuku()
+        }
+        networkMonitor = monitor
+        monitor.start()
     }
 
     private fun observeController() {
@@ -248,6 +260,30 @@ class MainActivity : Activity() {
             }
         }
         column.addView(shizukuButton)
+        settingsButton = Button(this).apply {
+            text = getString(R.string.settings_open)
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(Color.WHITE)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(COLOR_BUTTON)
+            }
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        column.addView(settingsButton)
         lastTextView = makeLabel(getString(R.string.last_text_none), 27f, Color.WHITE)
         column.addView(lastTextView)
         return column
@@ -277,13 +313,14 @@ class MainActivity : Activity() {
             return
         }
 
-        addressView.text = getString(R.string.address_format, ip, TvAgentRuntime.config.port)
+        val port = TvAgentRuntime.config.port
+        addressView.text = getString(R.string.address_format, PairingAddress.displayUrl(ip, port))
         if (token == null) {
             clearQr()
             return
         }
 
-        val pairingUrl = "http://$ip:${TvAgentRuntime.config.port}/?pair=$token"
+        val pairingUrl = PairingAddress.build(ip, port, token)
         if (pairingUrl == renderedPairingUrl) {
             return
         }

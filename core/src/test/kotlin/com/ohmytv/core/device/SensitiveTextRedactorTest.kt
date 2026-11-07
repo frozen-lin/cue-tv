@@ -50,6 +50,14 @@ class SensitiveTextRedactorTest {
     }
 
     @Test
+    fun `裸 API Key 被隐藏`() {
+        val masked = SensitiveTextRedactor.redact("key sk-abcdefgh12345678")
+
+        assertFalse(masked!!.contains("abcdefgh"))
+        assertTrue(masked.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
     fun `独立 API Key 和 Bearer 令牌被隐藏`() {
         val apiKey = SensitiveTextRedactor.redact("sk-" + "abcdefghijklmnop")
         val bearer = SensitiveTextRedactor.redact("Authorization: Bearer " + "abc.def.ghi")

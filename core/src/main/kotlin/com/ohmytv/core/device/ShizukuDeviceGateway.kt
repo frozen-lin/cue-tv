@@ -24,6 +24,8 @@ class ShizukuDeviceGateway(
     private val shell: ShellRunner,
     private val screenSizeProvider: suspend () -> ScreenSize?,
     private val targetPackage: String? = null,
+    /** 受保护的本应用包名；命中时拒绝观测和操作该界面。 */
+    private val protectedPackageProvider: () -> String? = { null },
     private val volumeReader: () -> Int? = { null },
     private val blackScreenDetector: (ByteArray) -> Boolean = { false },
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -31,6 +33,9 @@ class ShizukuDeviceGateway(
 
     @Volatile
     private var cachedScreenSize: ScreenSize? = null
+
+    @Volatile
+    private var lastObservedPackage: String? = null
 
     /** 刷新并缓存屏幕尺寸；坐标点击和滑动依赖该值。 */
     suspend fun refreshScreenSize(): ScreenSize? {
@@ -93,6 +98,14 @@ class ShizukuDeviceGateway(
                 val read = shell.run(ShellCommandTemplates.readUiDump(), COMMAND_TIMEOUT_MS)
                 if (read.success && read.stdout.isNotEmpty()) {
                     val observation = UiAutomatorDumpParser.parse(read.stdout, clock())
+                    lastObservedPackage = observation.packageName
+                    if (isProtected(observation.packageName)) {
+                        cleanupUiDump()
+                        return Observation(
+                            timestampMs = clock(),
+                            error = "不允许读取电视端设置页",
+                        )
+                    }
                     if (observation.error == null) {
                         cleanupUiDump()
                         return observation
@@ -125,6 +138,9 @@ class ShizukuDeviceGateway(
         expectedBounds: Bounds?,
     ): ActionResult {
         readyError()?.let { return failure(it) }
+        if (isProtected(lastObservedPackage)) {
+            return failure("不允许操作电视端设置页，请在电视上手动修改配置")
+        }
         if (nodeId == null) {
             if (x == null || y == null) {
                 return failure("需要节点 ID 或坐标")
@@ -215,6 +231,9 @@ class ShizukuDeviceGateway(
             isBlack = blackScreenDetector(read.stdout),
         )
     }
+
+    private fun isProtected(packageName: String?): Boolean =
+        packageName != null && packageName == protectedPackageProvider()
 
     override suspend fun mediaState(): MediaState {
         val volume = volumeReader()

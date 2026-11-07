@@ -7,6 +7,7 @@ import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
+import com.ohmytv.agent.settings.EncryptedSettingsRepository
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
 import com.ohmytv.agent.shizuku.ShizukuShellRunner
@@ -16,11 +17,18 @@ import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
+import com.ohmytv.core.net.LanIpProvider
 import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.search.SearchUiFallback
+import com.ohmytv.core.settings.LlmSettings
+import com.ohmytv.core.settings.LlmTestResult
+import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.settings.TargetAppDetector
+import com.ohmytv.core.status.RuntimeStatus
+import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -41,13 +49,13 @@ import java.io.File
  */
 object TvAgentRuntime {
     private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
+    private val DEFAULT_TARGET_PACKAGE: String = TargetAppDetector.DEFAULT_CANDIDATES.first()
 
-    val config: TvAgentConfig = TvAgentConfig(
-        // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
-        extraAllowedLaunchPackages = if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet(),
-    )
     private val lock = Any()
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var configRef: TvAgentConfig? = null
 
     @Volatile
     private var controllerRef: TvAgentController? = null
@@ -55,11 +63,36 @@ object TvAgentRuntime {
     @Volatile
     private var monitorRef: ShizukuStatusMonitor? = null
 
+    @Volatile
+    private var settingsRepositoryRef: SettingsRepository? = null
+
+    @Volatile
+    private var statusProviderRef: RuntimeStatusProvider? = null
+
     private var server: TvAgentServer? = null
     private var generation = 0L
 
+    /** 当前配置；初始化时会用检测到的影视仓包名替换默认值。 */
+    val config: TvAgentConfig
+        get() = configRef ?: TvAgentConfig(
+            // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
+            extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
+                setOf(MOCK_APP_PACKAGE)
+            } else {
+                emptySet()
+            },
+        )
+
+    /** 局域网 IP 提供者，供二维码与自检共用。 */
+    val lanIpProvider: LanIpProvider = object : LanIpProvider {
+        override fun currentIpv4(): String? = NetworkAddress.findLanIpv4()
+    }
+
     val controller: TvAgentController
         get() = controllerRef ?: error("TvAgentRuntime 尚未初始化")
+
+    internal val settingsRepository: SettingsRepository
+        get() = settingsRepositoryRef ?: error("TvAgentRuntime 尚未初始化")
 
     /** Shizuku 状态流；初始化后可用。 */
     val shizukuState: StateFlow<ShizukuState>?
@@ -71,6 +104,20 @@ object TvAgentRuntime {
             if (controllerRef != null) {
                 return
             }
+            val repository = EncryptedSettingsRepository(appContext)
+            settingsRepositoryRef = repository
+            // 包名检测与 Keystore 解密放到 IO，避免 Activity/Service 主线程 ANR。
+            val currentConfig = TvAgentConfig(
+                extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
+                    setOf(MOCK_APP_PACKAGE)
+                } else {
+                    emptySet()
+                },
+                targetPackageName = DEFAULT_TARGET_PACKAGE,
+                protectedPackageName = appContext.packageName,
+            )
+            configRef = currentConfig
+
             val monitor = ShizukuStatusMonitor(appContext)
             monitor.start()
             val volumeReader = AndroidVolumeReader(appContext)
@@ -79,7 +126,8 @@ object TvAgentRuntime {
                 stateProvider = { monitor.state.value },
                 shell = ShizukuShellRunner(),
                 screenSizeProvider = { displaySize(appContext) },
-                targetPackage = config.targetPackageName,
+                targetPackage = currentConfig.targetPackageName,
+                protectedPackageProvider = { currentConfig.protectedPackageName },
                 volumeReader = { volumeReader.read() },
                 blackScreenDetector = { bytes -> blackScreenDetector.isBlack(bytes) },
             )
@@ -87,7 +135,7 @@ object TvAgentRuntime {
                 sessionProvider = {
                     TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
                 },
-                config = config,
+                config = currentConfig,
             )
             val composite = CompositeDeviceGateway(
                 shizuku = shizukuGateway,
@@ -96,19 +144,28 @@ object TvAgentRuntime {
             )
             val searchGateway = RemoteThenUiSearchGateway(
                 transport = HttpUrlConnectionSearchTransport(),
-                baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
+                baseUrlProvider = DefaultSearchBaseUrlProvider(currentConfig.remoteSearchPort) {
                     NetworkAddress.findLanIpv4()
                 },
                 // 搜索观测与 UI 回退都走复合通道，Shizuku 可用时优先 Shizuku。
                 deviceGateway = composite,
-                uiSearch = SearchUiFallback(composite, config.targetPackageName),
+                uiSearch = SearchUiFallback(composite, currentConfig.targetPackageName),
             )
             val playbackOrchestrator = PlaybackOrchestrator(
                 device = composite,
                 searchGateway = searchGateway,
                 clock = RealClock(),
-                targetPackageName = config.targetPackageName,
+                targetPackageName = currentConfig.targetPackageName,
             )
+            val statusProvider = AndroidRuntimeStatusProvider(
+                context = appContext,
+                settingsRepository = repository,
+                controllerProvider = { controllerRef },
+                shizukuStateProvider = { monitor.state.value },
+                lanIpProvider = lanIpProvider,
+                serverRunningProvider = { isServerRunning() },
+            )
+            statusProviderRef = statusProvider
             val auditLogger = FileAuditLogger(
                 File(appContext.filesDir, "audit/audit.jsonl"),
             )
@@ -118,15 +175,24 @@ object TvAgentRuntime {
             )
             controllerRef = TvAgentController(
                 clock = RealClock(),
-                config = config,
+                config = currentConfig,
                 deviceGateway = composite,
-                llmClient = buildLlmClient(),
+                llmClient = null,
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
+                settingsRepository = repository,
+                statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
             )
             monitorRef = monitor
+            // 读取加密配置并异步启用 Agent；主线程不接触 Keystore。
+            runtimeScope.launch {
+                val client = runCatching { buildLlmClient(repository) }.getOrNull()
+                if (client != null) {
+                    controllerRef?.updateLlmClient(client)
+                }
+            }
             // Shizuku 就绪后缓存屏幕尺寸，服务端坐标校验和滑动都依赖它。
             runtimeScope.launch {
                 monitor.state.collect { state ->
@@ -141,34 +207,30 @@ object TvAgentRuntime {
     /** 必须在 MainActivity 前台调用，授权界面不能在后台启动。 */
     fun requestShizukuPermission(): Boolean = monitorRef?.requestPermission() ?: false
 
-    /**
-     * 运行时注入 LLM 配置。配置 UI 由工单 11 提供；
-     * 这里只暴露给设置页或测试使用的入口。
-     */
-    fun configureLlm(baseUrl: String, apiKey: String, model: String) {
-        controller.updateLlmClient(
+    /** 保存 LLM 配置并立即重建 Agent 客户端；调用方应放在 IO 线程。 */
+    internal fun saveLlmSettings(settings: LlmSettings) {
+        settingsRepository.saveLlmSettings(settings)
+        controller.applyLlmSettings(settings)
+    }
+
+    internal fun currentLlmSettings(): LlmSettings? = settingsRepositoryRef?.loadLlmSettings()
+
+    /** 设置页的运行时自检快照；调用方应放在 IO 线程。 */
+    internal fun runtimeStatus(): RuntimeStatus = statusProviderRef?.snapshot() ?: RuntimeStatus()
+
+    /** 设置页“测试连接”入口。 */
+    internal suspend fun testLlmSettings(settings: LlmSettings): LlmTestResult =
+        controller.llmConfigTester.test(settings)
+
+    private fun buildLlmClient(repository: SettingsRepository): OpenAiCompatibleLlmClient? {
+        val settings = repository.loadLlmSettings()?.takeIf { it.isComplete() } ?: return null
+        return runCatching {
             OpenAiCompatibleLlmClient(
-                baseUrl = baseUrl,
-                apiKey = apiKey,
-                model = model,
-            ),
-        )
-    }
-
-    /** 清除 LLM 配置，网页发送文字时返回“LLM 未配置”。 */
-    fun clearLlm() {
-        controller.updateLlmClient(null)
-    }
-
-    private fun buildLlmClient(): OpenAiCompatibleLlmClient? {
-        if (!config.hasLlmConfig()) {
-            return null
-        }
-        return OpenAiCompatibleLlmClient(
-            baseUrl = requireNotNull(config.llmBaseUrl),
-            apiKey = requireNotNull(config.llmApiKey),
-            model = requireNotNull(config.llmModel),
-        )
+                baseUrl = settings.baseUrl,
+                apiKey = settings.apiKey,
+                model = settings.model,
+            )
+        }.getOrNull()
     }
 
     fun refreshShizuku(): ShizukuState? = monitorRef?.refresh()
