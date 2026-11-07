@@ -25,3 +25,15 @@
 - 因电视关闭，真机项未执行：未做 adb、install、connectedAndroidTest、Espresso 或任何设备操作；上述验收项保持未勾选，不声称真机通过。
 - 风险：不同 LLM 供应商的工具调用格式可能存在差异；确认门 15 秒超时和电视端确认层的实际交互需真机验证；影视仓真实 UI 变化可能影响提示词与工具选择。
 
+### 2026-11-08 复审修复与复验
+
+- 修复坐标点击绕过危险分类：坐标必须命中当前观测节点，危险分类同时检查命中节点、祖先与后代文案；`set_text(submit=true)` 检查焦点控件。
+- 修复控制权与并发：Agent 取消条件包含控制权归属；Agent 与播放任务共用设备任务登记；Agent 运行期间手动设备指令返回失败，网页设备与播放按钮禁用。
+- 修复超时与取消边界：工具执行受总超时约束；Notetaker 超时保留旧笔记。
+- 加固 LLM 响应解析：非对象 `choices`/`message`/`tool_calls` 安全降级；拒绝跟随 3xx 重定向，避免认证头泄露到其他主机。
+- 明确 `switch_source` 限制：07 未暴露排除来源接口，当前来源仍可用时可能重新选择同一来源。
+- 复验：`./gradlew test --console=plain` 通过，557 次测试执行（core 373、server 110、testkit 6、app 68），0 失败、0 错误、0 跳过。
+- 复验覆盖率：core 行 88.7%、指令 87.8%、分支 68.6%；server 行 86.4%、指令 79.8%、分支 68.1%；总体行覆盖率约 88.2%。
+- `./gradlew :app:assembleDebug --console=plain` 成功。
+- 因电视关闭，真机项未执行：未做 adb、install、connectedAndroidTest、Espresso 或任何设备操作；验收项保持未勾选，不声称真机通过。
+
