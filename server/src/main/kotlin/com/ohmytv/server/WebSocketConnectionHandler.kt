@@ -1,5 +1,14 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentConfirmationDecision
+import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.AgentToolCall
+import com.ohmytv.core.agent.CompositeConfirmationGate
+import com.ohmytv.core.agent.DangerousActionClassifier
+import com.ohmytv.core.audit.AuditEvent
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditPath
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.DeviceActionNames
@@ -17,9 +26,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
@@ -57,6 +70,17 @@ internal class WebSocketConnectionHandler(
         maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
         windowMillis = 1_000L,
     )
+    /** 串行化设备动作，但不阻塞消息循环读取确认消息。 */
+    private val deviceCommandMutex = Mutex()
+    /** 直控危险动作确认门；电视本地确认是必需条件，手机可以补充或否决。 */
+    private val directRemoteGate = DeferredConfirmationGate(
+        send = ::sendMessage,
+        timeoutMs = config.agentConfirmationTimeoutMillis,
+    )
+    private val directConfirmationGate = CompositeConfirmationGate(
+        remote = directRemoteGate,
+        local = controller.localConfirmationGate,
+    )
     private val lastActivityMillis = AtomicLong(System.currentTimeMillis())
     private val sessionExpiresAtMillis = AtomicLong(0L)
     private var opened = false
@@ -67,6 +91,9 @@ internal class WebSocketConnectionHandler(
 
     /** Agent 慢路径任务；与播放任务互斥。 */
     private var agentHandler: AgentCommandHandler? = null
+
+    /** 直控设备动作子协程；连接关闭时统一取消，避免等待确认超时。 */
+    private val deviceJobs = mutableSetOf<Job>()
 
     suspend fun run(): Unit = coroutineScope {
         if (!controller.tryAcquireUnauthenticatedConnection()) {
@@ -252,14 +279,39 @@ internal class WebSocketConnectionHandler(
 
             is ClientMessage.Confirm -> {
                 val handler = agentHandler
-                if (handler != null) {
-                    handler.confirm(message.id, message.approved)
-                } else {
-                    sendMessage(ServerMessage.Error("没有待确认的操作", "NO_PENDING_CONFIRMATION"))
+                val agentHandled = handler != null && handler.confirm(message.id, message.approved)
+                if (!agentHandled && !directRemoteGate.resolve(message.id, message.approved)) {
+                    sendMessage(
+                        ServerMessage.Error(
+                            "没有待确认的操作",
+                            "NO_PENDING_CONFIRMATION",
+                        ),
+                    )
                 }
             }
 
-            is ClientMessage.Device -> handleDeviceCommand(message)
+            is ClientMessage.Answer -> {
+                val handler = agentHandler
+                if (handler == null || !handler.answer(message.id, message.answer)) {
+                    sendMessage(
+                        ServerMessage.Error(
+                            "没有待回答的提问",
+                            "NO_PENDING_QUESTION",
+                        ),
+                    )
+                }
+            }
+
+            is ClientMessage.Device -> {
+                val job = scope.launch {
+                    // 设备动作可能等待确认；放到子协程避免阻塞消息循环读取 confirm。
+                    deviceCommandMutex.withLock { handleDeviceCommand(message) }
+                }
+                synchronized(deviceJobs) { deviceJobs += job }
+                job.invokeOnCompletion {
+                    synchronized(deviceJobs) { deviceJobs -= job }
+                }
+            }
             is ClientMessage.Search -> handleSearch(message)
             is ClientMessage.Play -> startPlay(scope, message)
             is ClientMessage.PlaybackAction -> handlePlaybackAction(message)
@@ -375,8 +427,143 @@ internal class WebSocketConnectionHandler(
             )
             return
         }
-        sendMessage(deviceCommands.execute(message))
+        if (message.action != DeviceActionNames.STATUS &&
+            !confirmDirectActionIfDangerous(message)
+        ) {
+            return
+        }
+        val response = deviceCommands.execute(message)
+        if (message.action != DeviceActionNames.STATUS) {
+            logDirectAction(message, response)
+        }
+        sendMessage(response)
     }
+
+    /**
+     * 直控设备动作与 Agent 走同一套危险分类和确认门。
+     * 危险动作被拒绝时返回结构化错误，不执行任何设备操作。
+     */
+    private suspend fun confirmDirectActionIfDangerous(message: ClientMessage.Device): Boolean {
+        val call = message.toAgentToolCall()
+        val danger = DangerousActionClassifier.classify(call, deviceCommands.lastObservation)
+            ?: return true
+        val request = AgentConfirmationRequest(
+            id = UUID.randomUUID().toString(),
+            action = SensitiveTextRedactor.redact(danger.action) ?: danger.action,
+            reason = SensitiveTextRedactor.redact(danger.reason) ?: danger.reason,
+        )
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = controller.clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = AuditEventType.CONFIRM_REQUEST,
+                tool = message.action,
+                resultSummary = request.reason,
+                confirmationId = request.id,
+            ),
+        )
+        val decision = try {
+            directConfirmationGate.requestDecision(request)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            AgentConfirmationDecision.DENIED
+        }
+        sendMessage(
+            ServerMessage.ConfirmResult(
+                id = request.id,
+                result = decision.name.lowercase(),
+                approved = decision == AgentConfirmationDecision.APPROVED,
+                action = request.action,
+            ),
+        )
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = controller.clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = AuditEventType.CONFIRM_RESULT,
+                tool = message.action,
+                resultSummary = request.action,
+                success = decision == AgentConfirmationDecision.APPROVED,
+                confirmationId = request.id,
+                detail = decision.name,
+            ),
+        )
+        if (decision == AgentConfirmationDecision.APPROVED) {
+            return true
+        }
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = controller.clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = AuditEventType.ACTION,
+                tool = message.action,
+                argumentsSummary = directArgumentsSummary(message),
+                resultSummary = "用户拒绝",
+                success = false,
+                detail = decision.name,
+            ),
+        )
+        sendMessage(
+            ServerMessage.ActionResult(
+                action = message.action,
+                success = false,
+                error = "用户拒绝",
+            ),
+        )
+        return false
+    }
+
+    /** 所有直控动作都写审计；截图和观测不记录节点原文。 */
+    private fun logDirectAction(
+        message: ClientMessage.Device,
+        response: ServerMessage,
+    ) {
+        val success = (response as? ServerMessage.ActionResult)?.success ?: true
+        val summary = when (response) {
+            is ServerMessage.ActionResult -> response.error ?: "操作完成"
+            is ServerMessage.Observation -> {
+                if (response.observation.error != null) {
+                    response.observation.error
+                } else {
+                    "已读取界面，节点数=${response.observation.nodes.size}"
+                }
+            }
+
+            is ServerMessage.Screenshot -> {
+                response.screenshot.error ?: if (response.screenshot.isBlack) "截图黑屏" else "截图完成"
+            }
+
+            else -> "操作完成"
+        }
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = controller.clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = AuditEventType.ACTION,
+                tool = message.action,
+                argumentsSummary = directArgumentsSummary(message),
+                resultSummary = summary,
+                success = success,
+            ),
+        )
+    }
+
+    private fun directArgumentsSummary(message: ClientMessage.Device): String =
+        SensitiveTextRedactor.redact(message.toAgentToolCall().arguments.toString()).orEmpty()
+
+    private fun ClientMessage.Device.toAgentToolCall(): AgentToolCall = AgentToolCall(
+        name = action,
+        arguments = buildJsonObject {
+            nodeId?.let { put("nodeId", it) }
+            x?.let { put("x", it) }
+            y?.let { put("y", it) }
+            key?.let { put("key", it) }
+            text?.let { put("text", it) }
+            put("submit", submit)
+            packageName?.let { put("packageName", it) }
+        },
+    )
 
     private suspend fun handleText(text: String, scope: CoroutineScope) {
         when {
@@ -424,6 +611,10 @@ internal class WebSocketConnectionHandler(
         val ownsControl = controller.isControlOwner(connectionId)
         playJob?.cancel()
         playJob = null
+        synchronized(deviceJobs) {
+            deviceJobs.toList().forEach { it.cancel() }
+            deviceJobs.clear()
+        }
         if (playWasActive && ownsControl) {
             controller.updateTaskStatus("cancelled", "连接已断开，播放任务已取消")
         }

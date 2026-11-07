@@ -151,7 +151,18 @@ interface DeviceGateway {
         expectedBounds: Bounds? = null,
     ): ActionResult
 
-    suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult
+    /**
+     * 写入文本。[submit] 为 true 时必须真正提交；无法提交时返回结构化错误。
+     * 期望值来自上一次观测，跨通道写入前用于确认节点没有变化。
+     */
+    suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String? = null,
+        expectedResourceId: String? = null,
+        expectedBounds: Bounds? = null,
+    ): ActionResult
 
     suspend fun pressKey(key: Key, count: Int = 1): ActionResult
 

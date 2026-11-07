@@ -55,7 +55,18 @@ class AgentMemory(private val config: AgentConfig) {
         deniedActionSignatures: Set<String> = state.deniedActionSignatures,
     ): AgentState {
         val outcomes = (state.actionOutcomes + outcome).takeLast(MAX_OUTCOME_HISTORY)
-        val failures = if (outcome == AgentOutcome.A) 0 else state.consecutiveFailure + 1
+        val failureSignature = if (outcome == AgentOutcome.A) {
+            null
+        } else {
+            failureSignature(record, errorDescription)
+        }
+        val failures = when {
+            outcome == AgentOutcome.A -> 0
+            failureSignature != null && failureSignature == state.lastFailureSignature ->
+                state.consecutiveFailure + 1
+
+            else -> 1
+        }
         val noChangeCount = if (noChange) state.consecutiveNoChange + 1 else 0
         val errors = if (errorDescription.isNullOrBlank()) {
             state.errorDescriptions
@@ -73,6 +84,7 @@ class AgentMemory(private val config: AgentConfig) {
             importantNotes = notes.takeLast(config.maxNotes),
             consecutiveNoChange = noChangeCount,
             consecutiveFailure = failures,
+            lastFailureSignature = failureSignature,
             step = record.step,
             deniedActionSignatures = deniedActionSignatures,
             needsReplan = outcomes.takeLast(REPLAN_OUTCOME_WINDOW).count { it != AgentOutcome.A } >=
@@ -80,14 +92,20 @@ class AgentMemory(private val config: AgentConfig) {
         )
     }
 
-    /** 只保留最近若干轮对话。 */
-    fun trimTurns(turns: List<AgentTurn>): List<AgentTurn> = turns.takeLast(config.maxTurns)
+    /** 失败签名由工具名和错误文本组成，只有同类失败才连续累加。 */
+    private fun failureSignature(record: AgentActionRecord, errorDescription: String?): String {
+        val reason = (errorDescription ?: record.resultSummary)
+            .trim()
+            .take(MAX_FAILURE_SIGNATURE_LENGTH)
+        return "${record.toolName}:$reason"
+    }
 
     private companion object {
         const val MAX_OBSERVATION_SUMMARY_LENGTH: Int = 2_000
         const val MAX_OUTCOME_HISTORY: Int = 20
         const val MAX_ERROR_HISTORY: Int = 10
         const val MAX_SUMMARY_HISTORY: Int = 20
+        const val MAX_FAILURE_SIGNATURE_LENGTH: Int = 120
         const val REPLAN_OUTCOME_WINDOW: Int = 2
     }
 }

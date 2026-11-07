@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceChannel
 import com.ohmytv.core.device.Key
+import com.ohmytv.core.device.PlaybackState
+import com.ohmytv.core.device.SwipeDirection
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.server.TvAgentConfig
 import kotlinx.coroutines.runBlocking
@@ -213,9 +215,21 @@ class AccessibilityDeviceGatewayTest {
         val target = TestAccessibilityNode(className = "android.widget.EditText")
         val root = TestAccessibilityNode(children = listOf(target))
         val result = gateway(FakeSession(window = ActiveWindow(root, "com.example")))
-            .setText(nodeId = "0.0", text = "庆余年", submit = true)
+            .setText(nodeId = "0.0", text = "庆余年", submit = false)
 
         assertTrue(result.success)
+        assertEquals("庆余年", target.setTextValue)
+    }
+
+    @Test
+    fun `无障碍通道 submit 为真时返回明确错误`() = runBlocking {
+        val target = TestAccessibilityNode(className = "android.widget.EditText")
+        val root = TestAccessibilityNode(children = listOf(target))
+        val result = gateway(FakeSession(window = ActiveWindow(root, "com.example")))
+            .setText(nodeId = "0.0", text = "庆余年", submit = true)
+
+        assertFalse(result.success)
+        assertTrue(result.error?.contains("无法提交") == true)
         assertEquals("庆余年", target.setTextValue)
     }
 
@@ -320,6 +334,52 @@ class AccessibilityDeviceGatewayTest {
 
         assertFalse(tapResult.success)
         assertTrue(tapResult.error?.contains("设置页") == true)
+    }
+
+    @Test
+    fun `受保护设置页拒绝写入文本`() = runBlocking {
+        val root = TestAccessibilityNode(
+            children = listOf(TestAccessibilityNode(text = "API Key", className = "android.widget.EditText")),
+        )
+        val gateway = AccessibilityDeviceGateway(
+            sessionProvider = { FakeSession(window = ActiveWindow(root, "com.ohmytv.agent")) },
+            config = TvAgentConfig(protectedPackageName = "com.ohmytv.agent"),
+        )
+
+        val result = gateway.setText(nodeId = "0.0", text = "secret", submit = false)
+
+        assertFalse(result.success)
+        assertTrue(result.error?.contains("设置页") == true)
+        assertTrue(root.recycled)
+    }
+
+    @Test
+    fun `启动应用失败和未安装时返回明确错误`() = runBlocking {
+        val failed = gateway(FakeSession(launchOutcome = LaunchOutcome.FAILED))
+            .launchApp("com.huawei.himovceie")
+        val missing = gateway(FakeSession(launchOutcome = LaunchOutcome.NOT_FOUND))
+            .launchApp("com.huawei.himovceie")
+
+        assertFalse(failed.success)
+        assertTrue(failed.error?.contains("失败") == true)
+        assertFalse(missing.success)
+        assertTrue(missing.error?.contains("未找到") == true)
+    }
+
+    @Test
+    fun `无障碍通道对滑动截图和媒体状态返回明确结果`() = runBlocking {
+        val gateway = gateway(FakeSession())
+
+        val swipe = gateway.swipe(SwipeDirection.UP, 500L)
+        val screenshot = gateway.screenshot("测试")
+        val media = gateway.mediaState()
+        gateway.waitFor(10L)
+
+        assertFalse(swipe.success)
+        assertTrue(swipe.error?.contains("滑动") == true)
+        assertTrue(screenshot.isBlack)
+        assertTrue(screenshot.error?.contains("截图") == true)
+        assertEquals(PlaybackState.UNKNOWN, media.playbackState)
     }
 
     private fun gateway(session: AccessibilitySession?): AccessibilityDeviceGateway =

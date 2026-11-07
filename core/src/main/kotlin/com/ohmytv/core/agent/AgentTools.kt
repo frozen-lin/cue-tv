@@ -11,14 +11,17 @@ import com.ohmytv.core.playback.PlaybackRequest
 import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
+import com.ohmytv.core.vision.VisionClient
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.PlaybackActionNames
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.UUID
 
 private val CONTROL_CHARACTER_PATTERN = Regex("[\\u0000-\\u001F\\u007F]")
 private const val MAX_WAIT_MS: Long = 10_000L
+private const val MIN_TEXT_NODES_FOR_VISION: Int = 3
 private const val MAX_ARGUMENTS_SUMMARY_LENGTH: Int = 200
 private const val DEFAULT_SWIPE_DURATION_MS: Long = 300L
 
@@ -35,6 +38,10 @@ class AgentTools(
     private val targetPackageName: String? = null,
     private val allowedLaunchPackages: Set<String> = emptySet(),
     private val isActive: () -> Boolean = { true },
+    /** 可选视觉模型；未配置时截图和观测仍返回结构化说明。 */
+    private val vision: VisionClient? = null,
+    /** 可选提问门；未配置时 ask_user 返回结构化错误。 */
+    private val questionGate: AgentQuestionGate = UnavailableQuestionGate,
 ) {
 
     /** 最近一次起播结果，用于 finish 未提供片名/剧集时补全摘要。 */
@@ -45,7 +52,7 @@ class AgentTools(
             when (call.name) {
                 "observe" -> observe()
                 "tap" -> tap(call.arguments, observation)
-                "set_text" -> setText(call.arguments)
+                "set_text" -> setText(call.arguments, observation)
                 "press_key" -> pressKey(call.arguments)
                 "swipe" -> swipe(call.arguments)
                 "launch_app" -> launchApp(call.arguments)
@@ -81,11 +88,19 @@ class AgentTools(
 
     private suspend fun observe(): AgentToolResult {
         val observation = device.observe()
-        val summary = if (observation.error != null) {
+        val baseSummary = if (observation.error != null) {
             "读取界面失败：${observation.error}"
         } else {
             "已读取界面，包名=${observation.packageName ?: "未知"}，节点数=${observation.flattenNodes().size}"
         }
+        val visionSummary = if (observation.error == null &&
+            effectiveTextNodeCount(observation) < MIN_TEXT_NODES_FOR_VISION
+        ) {
+            describeWithVision("UI 树有效文本节点不足")
+        } else {
+            null
+        }
+        val summary = listOfNotNull(baseSummary, visionSummary).joinToString("；")
         return AgentToolResult(
             toolName = "observe",
             success = observation.error == null,
@@ -93,6 +108,33 @@ class AgentTools(
             observation = observation,
         )
     }
+
+    /** 有效文本节点少于 3 个时才调用视觉模型；失败不影响观测结果。 */
+    private suspend fun describeWithVision(reason: String): String {
+        val client = vision ?: return "视觉模型未配置"
+        val shot = device.screenshot(reason)
+        if (shot.error != null) {
+            return "视觉回退失败：${shot.error}"
+        }
+        val description = runCatching { client.describe(shot, reason) }.getOrNull()
+            ?: return "视觉回退失败"
+        if (!description.available) {
+            return description.error ?: "视觉模型未配置"
+        }
+        return buildString {
+            append("视觉描述：")
+            append(description.description ?: "无")
+            if (description.suggestions.isNotEmpty()) {
+                append("；建议：")
+                append(description.suggestions.joinToString("、"))
+            }
+        }
+    }
+
+    private fun effectiveTextNodeCount(observation: com.ohmytv.core.device.Observation): Int =
+        observation.flattenNodes().count { node ->
+            !node.displayText().isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+        }
 
     private suspend fun tap(
         arguments: JsonObject,
@@ -132,7 +174,10 @@ class AgentTools(
         return actionResult("tap", result.success, result.error ?: "已点击坐标 ($x, $y)")
     }
 
-    private suspend fun setText(arguments: JsonObject): AgentToolResult {
+    private suspend fun setText(
+        arguments: JsonObject,
+        observation: com.ohmytv.core.device.Observation,
+    ): AgentToolResult {
         val nodeId = arguments.stringOrNull("nodeId")
             ?: return failure("set_text", "缺少 nodeId")
         validateNodeId(nodeId)?.let { return failure("set_text", it) }
@@ -141,8 +186,18 @@ class AgentTools(
         if (text.length > DeviceLimits.MAX_SET_TEXT_LENGTH) {
             return failure("set_text", "文本不能超过 ${DeviceLimits.MAX_SET_TEXT_LENGTH} 个字符")
         }
+        // 用当前观测校验节点，跨通道写入前拒绝已变化的节点。
+        val node = observation.flattenNodes().firstOrNull { it.nodeId == nodeId }
+            ?: return failure("set_text", "节点已过期，请重新观察界面")
         val submit = arguments.booleanOrDefault("submit", false)
-        val result = device.setText(nodeId, text, submit)
+        val result = device.setText(
+            nodeId = nodeId,
+            text = text,
+            submit = submit,
+            expectedText = node.displayText(),
+            expectedResourceId = node.resourceId,
+            expectedBounds = node.bounds,
+        )
         return actionResult("set_text", result.success, result.error ?: "已输入文本")
     }
 
@@ -205,16 +260,38 @@ class AgentTools(
         val reason = arguments.stringOrNull("reason")?.take(DeviceLimits.MAX_REASON_LENGTH)
             ?: "Agent 截图"
         val shot = device.screenshot(reason)
-        val summary = when {
-            shot.error != null -> "截图失败：${shot.error}"
-            shot.isBlack -> "截图完成，画面可能黑屏"
-            else -> "截图完成"
+        if (shot.error != null) {
+            return AgentToolResult(
+                toolName = "screenshot",
+                success = false,
+                summary = redact("截图失败：${shot.error}"),
+            )
         }
-        return AgentToolResult(
-            toolName = "screenshot",
-            success = shot.error == null,
-            summary = redact(summary),
-        )
+        val client = vision
+        if (client == null) {
+            val summary = if (shot.isBlack) {
+                "截图完成，画面可能黑屏；视觉模型未配置"
+            } else {
+                "截图完成；视觉模型未配置"
+            }
+            return AgentToolResult("screenshot", success = true, summary = redact(summary))
+        }
+        val description = runCatching { client.describe(shot, reason) }.getOrNull()
+        val summary = when {
+            description == null -> "截图完成，但视觉描述失败"
+            !description.available -> description.error ?: "视觉模型未配置"
+            else -> buildString {
+                append("截图完成")
+                if (shot.isBlack) append("，画面可能黑屏")
+                append("；视觉描述：")
+                append(description.description ?: "无")
+                if (description.suggestions.isNotEmpty()) {
+                    append("；建议：")
+                    append(description.suggestions.joinToString("、"))
+                }
+            }
+        }
+        return AgentToolResult("screenshot", success = true, summary = redact(summary))
     }
 
     private suspend fun mediaState(): AgentToolResult {
@@ -227,18 +304,43 @@ class AgentTools(
         )
     }
 
-    private fun askUser(arguments: JsonObject): AgentToolResult {
+    private suspend fun askUser(arguments: JsonObject): AgentToolResult {
         val question = arguments.stringOrNull("question")
             ?: return failure("ask_user", "缺少问题")
-        return AgentToolResult(
-            toolName = "ask_user",
-            success = false,
-            summary = redact("需要用户补充信息：$question"),
-            terminal = AgentTerminal.Fail(
-                reason = "需要用户补充信息：$question",
-                errorCode = AgentErrorCode.INVALID_REQUEST,
+        val answer = questionGate.ask(
+            AgentQuestionRequest(
+                id = UUID.randomUUID().toString(),
+                question = question,
+                defaultValue = arguments.stringOrNull("defaultValue"),
             ),
         )
+        return when (answer) {
+            is AgentAnswer.Answered -> AgentToolResult(
+                toolName = "ask_user",
+                success = true,
+                summary = redact("用户回答：${answer.answer}"),
+            )
+
+            AgentAnswer.Timeout -> AgentToolResult(
+                toolName = "ask_user",
+                success = false,
+                summary = "等待用户回答超时",
+                terminal = AgentTerminal.Fail(
+                    reason = "等待用户回答超时",
+                    errorCode = AgentErrorCode.USER_INPUT_TIMEOUT,
+                ),
+            )
+
+            AgentAnswer.Unavailable -> AgentToolResult(
+                toolName = "ask_user",
+                success = false,
+                summary = "无法向用户提问",
+                terminal = AgentTerminal.Fail(
+                    reason = "无法向用户提问，请确认手机连接正常",
+                    errorCode = AgentErrorCode.INVALID_REQUEST,
+                ),
+            )
+        }
     }
 
     private fun finish(arguments: JsonObject): AgentToolResult {

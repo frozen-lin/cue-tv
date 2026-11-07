@@ -118,7 +118,8 @@ class AgentReflector(
             )
         }
         if (toolResult.toolName in NON_MUTATING_TOOLS) {
-            return AgentReflection(outcome = AgentOutcome.A)
+            // 观测类工具不改变界面，但连续多轮界面完全不变同样说明卡住。
+            return AgentReflection(outcome = AgentOutcome.A, noChange = !changed)
         }
         if (after.error != null) {
             return AgentReflection(

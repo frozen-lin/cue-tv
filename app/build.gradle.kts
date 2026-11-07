@@ -61,16 +61,17 @@ tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport")
         "**/R$*.class",
         "**/BuildConfig.*",
         // Activity、Service、Receiver 与确认 UI 属于 Android 胶水层，不计入 JVM 逻辑覆盖率。
-        "**/MainActivity.*",
-        "**/SettingsActivity.*",
-        "**/confirmation/ConfirmationActivity.*",
-        "**/confirmation/ConfirmationPanelView.*",
-        "**/confirmation/AccessibilityOverlayConfirmationUi.*",
-        "**/confirmation/FallbackConfirmationUi.*",
-        "**/confirmation/AndroidTvConfirmationUi.*",
-        "**/TvAgentService.*",
-        "**/BootCompletedReceiver.*",
-        "**/accessibility/TvAccessibilityService.*",
+        // 使用不带点的通配符，确保同时排除 Kotlin 生成的 $Companion、lambda 等内部类。
+        "**/MainActivity*",
+        "**/SettingsActivity*",
+        "**/confirmation/ConfirmationActivity*",
+        "**/confirmation/ConfirmationPanelView*",
+        "**/confirmation/AccessibilityOverlayConfirmationUi*",
+        "**/confirmation/FallbackConfirmationUi*",
+        "**/confirmation/AndroidTvConfirmationUi*",
+        "**/TvAgentService*",
+        "**/BootCompletedReceiver*",
+        "**/accessibility/TvAccessibilityService*",
     )
     classDirectories.setFrom(
         files(

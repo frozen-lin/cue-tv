@@ -37,3 +37,12 @@
 - `./gradlew :app:assembleDebug --console=plain` 成功。
 - 因电视关闭，真机项未执行：未做 adb、install、connectedAndroidTest、Espresso 或任何设备操作；验收项保持未勾选，不声称真机通过。
 
+### 2026-11-08 审查问题统一修复
+
+- 视觉回退：新增 `VisionClient` 与未配置实现，观察节点过少时补充视觉描述，截图工具返回视觉摘要。
+- 提问暂停：新增 `question_request`/`answer` 协议消息与 `AgentQuestionGate`，支持回答、超时与不可用三种终态，超时返回 `USER_INPUT_TIMEOUT`。
+- 快路径审计：任务开始/结束/错误与缓存回放步骤统一记录 `AuditPath.FAST`/`SLOW`，使用注入时钟。
+- 失败检测：非变更工具按实际变化判定 `noChange`，连续失败按同一失败签名计数。
+- 提示注入：回合、历史、笔记与错误文本统一净化并包裹为不可信数据。
+- 复验：`./gradlew test :app:assembleDebug --console=plain` 通过，core 543、server 157、app 87（debug/release 去重），共 787 个测试，0 失败、0 错误、0 跳过。
+

@@ -80,13 +80,26 @@ class AgentReflectorTest {
     }
 
     @Test
-    fun `非变更工具成功时判定为 A 不计入无变化`() = runTest {
+    fun `非变更工具界面完全不变时仍累计无变化`() = runTest {
         val page = observation(node("0.0", text = "首页"))
 
         val result = reflector.reflect(
             task = task(),
             before = page,
             after = page,
+            toolResult = successResult("observe"),
+        )
+
+        assertEquals(AgentOutcome.A, result.outcome)
+        assertTrue(result.noChange)
+    }
+
+    @Test
+    fun `非变更工具界面变化时不累计无变化`() = runTest {
+        val result = reflector.reflect(
+            task = task(),
+            before = observation(node("0.0", text = "首页")),
+            after = observation(node("0.0", text = "搜索结果")),
             toolResult = successResult("observe"),
         )
 

@@ -13,8 +13,8 @@ class SourceListParserTest {
         val snapshot = SourceListParser.parse(
             realQuickSearchObservation(
                 listOf(
-                    QuickSourceFixture("🐵玩偶哥哥┃4K弹幕", "庆余年 第一季", "完结"),
-                    QuickSourceFixture("🔥热播┃多线", "庆余年 第二季", "全36集"),
+                    QuickSourceFixture("玩偶哥哥┃4K弹幕", "庆余年 第一季", "完结"),
+                    QuickSourceFixture("热播┃多线", "庆余年 第二季", "全36集"),
                 ),
             ),
         )

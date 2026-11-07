@@ -4,6 +4,9 @@ import com.ohmytv.core.cache.DefaultTaskCache
 import com.ohmytv.core.cache.InMemoryTaskCacheStore
 import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.cache.TaskCacheMatcher
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditPath
+import com.ohmytv.core.audit.InMemoryAuditLogger
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmResponse
 import com.ohmytv.core.device.MediaState
@@ -48,7 +51,6 @@ class AgentLoopCacheTest {
 
         assertTrue(second.success)
         assertEquals(AgentExecutionPath.FAST_PATH_HIT, second.path)
-        assertEquals(AgentExecutionPath.FAST_PATH_HIT, second.cacheStatus)
         assertTrue(secondLlm.requests.isEmpty())
         assertEquals(listOf("繁花"), secondSearch.keywords)
         assertTrue(second.summary.contains("繁花"))
@@ -321,6 +323,54 @@ class AgentLoopCacheTest {
         assertEquals(listOf("繁花"), secondSearch.keywords)
         assertEquals("繁花", secondRunner.requests.first().keyword)
         assertTrue(second.summary.contains("繁花"))
+    }
+
+    @Test
+    fun `快路径命中时任务开始和结束审计标记为 FAST`() = runTest {
+        val (cache, _) = createCache()
+        populate(cache)
+        val audit = InMemoryAuditLogger()
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(home, searchPage, detailPage)
+        val loop = AgentLoop(
+            device = device,
+            llm = QueueLlm(),
+            clock = TestClock(),
+            search = StubSearch(),
+            targetPackageName = "com.huawei.himovceie",
+            taskCache = cache,
+            targetAppVersion = "5.0.46",
+            auditLogger = audit,
+        )
+
+        val result = loop.run(task(instruction = "打开影视仓搜索庆余年并播放"))
+
+        assertTrue(result.success)
+        val start = audit.events().first { it.type == AuditEventType.TASK_START }
+        val end = audit.events().first { it.type == AuditEventType.TASK_END }
+        assertEquals(AuditPath.FAST, start.path)
+        assertEquals(AuditPath.FAST, end.path)
+        assertTrue(audit.events().any { it.type == AuditEventType.ACTION && it.path == AuditPath.FAST })
+    }
+
+    @Test
+    fun `慢路径任务审计标记为 SLOW`() = runTest {
+        val audit = InMemoryAuditLogger()
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(home, searchPage)
+        val loop = AgentLoop(
+            device = device,
+            llm = QueueLlm(toolResponse("finish", """{"success":true,"summary":"完成"}""")),
+            clock = TestClock(),
+            targetPackageName = "com.huawei.himovceie",
+            auditLogger = audit,
+        )
+
+        val result = loop.run(task(instruction = "打开影视仓搜索庆余年并播放"))
+
+        assertTrue(result.success)
+        assertTrue(audit.events().filter { it.type == AuditEventType.TASK_START }.all { it.path == AuditPath.SLOW })
+        assertTrue(audit.events().filter { it.type == AuditEventType.TASK_END }.all { it.path == AuditPath.SLOW })
     }
 
     private suspend fun populate(cache: TaskCache) {

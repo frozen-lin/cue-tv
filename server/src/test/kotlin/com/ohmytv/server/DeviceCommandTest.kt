@@ -44,7 +44,7 @@ class DeviceCommandTest {
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
-        val body = page.bodyAsText()
+        val body = webBundle()
         assertTrue(body.contains("电视控制"))
         assertTrue(body.contains("启动影视仓"))
         assertTrue(body.contains("读取界面"))
@@ -737,7 +737,7 @@ class DeviceCommandTest {
     fun `网页包含 Shizuku 状态与完整控制按钮`() = testApplication {
         startAgent()
 
-        val body = pairingClient().get("/").bodyAsText()
+        val body = webBundle()
 
         assertTrue(body.contains("Shizuku"))
         assertTrue(body.contains("截图"))

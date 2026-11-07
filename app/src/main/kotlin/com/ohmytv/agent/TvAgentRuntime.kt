@@ -7,6 +7,7 @@ import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
+import com.ohmytv.agent.settings.AndroidAppPackageProvider
 import com.ohmytv.agent.settings.EncryptedSettingsRepository
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
@@ -32,6 +33,7 @@ import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
+import com.ohmytv.core.vision.VisionClient
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -73,6 +75,10 @@ object TvAgentRuntime {
     @Volatile
     private var statusProviderRef: RuntimeStatusProvider? = null
 
+    /** 可选视觉模型；默认不配置，注入后 Agent 才会调用视觉回退。 */
+    @Volatile
+    private var visionClientRef: VisionClient? = null
+
     private var server: TvAgentServer? = null
     private var generation = 0L
 
@@ -110,14 +116,24 @@ object TvAgentRuntime {
             }
             val repository = EncryptedSettingsRepository(appContext)
             settingsRepositoryRef = repository
-            // 包名检测与 Keystore 解密放到 IO，避免 Activity/Service 主线程 ANR。
+            // 运行时发现影视仓包名和版本；检测失败回退默认包，状态页会提示。
+            val detection = runCatching {
+                TargetAppDetector.detect(
+                    AndroidAppPackageProvider(appContext.packageManager),
+                )
+            }.getOrNull()
+            val targetPackageName = detection
+                ?.takeIf { it.detected }
+                ?.packageName
+                ?: DEFAULT_TARGET_PACKAGE
+            // 包名检测只做 PackageManager 查询；Keystore 解密仍放到 IO，避免主线程 ANR。
             val currentConfig = TvAgentConfig(
                 extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
                     setOf(MOCK_APP_PACKAGE)
                 } else {
                     emptySet()
                 },
-                targetPackageName = DEFAULT_TARGET_PACKAGE,
+                targetPackageName = targetPackageName,
                 protectedPackageName = appContext.packageName,
             )
             configRef = currentConfig
@@ -145,6 +161,7 @@ object TvAgentRuntime {
                 shizuku = shizukuGateway,
                 accessibility = accessibilityGateway,
                 shizukuStateProvider = { monitor.state.value },
+                protectedPackageProvider = { currentConfig.protectedPackageName },
             )
             val searchGateway = RemoteThenUiSearchGateway(
                 transport = HttpUrlConnectionSearchTransport(),
@@ -194,11 +211,12 @@ object TvAgentRuntime {
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
                 taskCache = taskCache,
-                targetAppVersion = targetAppVersion(appContext),
+                targetAppVersion = detection?.versionName ?: targetAppVersion(appContext),
                 settingsRepository = repository,
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
+                visionClient = visionClientRef,
             )
             monitorRef = monitor
             // 读取加密配置并异步启用 Agent；主线程不接触 Keystore。
@@ -236,6 +254,12 @@ object TvAgentRuntime {
     /** 设置页“测试连接”入口。 */
     internal suspend fun testLlmSettings(settings: LlmSettings): LlmTestResult =
         controller.llmConfigTester.test(settings)
+
+    /** 可选注入视觉模型；传 null 表示关闭视觉回退。 */
+    fun setVisionClient(client: VisionClient?) {
+        visionClientRef = client
+        controllerRef?.updateVisionClient(client)
+    }
 
     private fun buildLlmClient(repository: SettingsRepository): OpenAiCompatibleLlmClient? {
         val settings = repository.loadLlmSettings()?.takeIf { it.isComplete() } ?: return null

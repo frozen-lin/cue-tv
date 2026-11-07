@@ -373,7 +373,7 @@ class ConfigCommandTest {
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
-        val body = page.bodyAsText()
+        val body = webBundle()
         assertTrue(body.contains("id=\"config-panel\""))
         assertTrue(body.contains("id=\"config-base-url\""))
         assertTrue(body.contains("id=\"config-api-key\""))

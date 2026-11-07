@@ -36,6 +36,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -58,7 +59,9 @@ class TvAgentServerTest {
         assertEquals(HttpStatusCode.OK, page.status)
         assertTrue(page.bodyAsText().contains("发送"))
         assertEquals("nosniff", page.headers["X-Content-Type-Options"])
-        assertNotNull(page.headers["Content-Security-Policy"])
+        val csp = assertNotNull(page.headers["Content-Security-Policy"])
+        assertTrue(csp.contains("script-src 'self'"), "脚本必须只允许同源加载")
+        assertFalse(csp.contains("unsafe-inline"), "CSS/JS 已外置，不应再允许内联执行")
 
         val ws = websocketClient().openSession(cookie)
         assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
@@ -389,6 +392,17 @@ internal fun ApplicationTestBuilder.startAgent(
 
 internal fun ApplicationTestBuilder.pairingClient(): HttpClient = createClient {
     followRedirects = false
+}
+
+/**
+ * 首页已拆分为 HTML、CSS 和 JS；测试断言用户可见内容时读取完整资源包。
+ */
+internal suspend fun ApplicationTestBuilder.webBundle(): String {
+    val client = pairingClient()
+    val html = client.get("/").bodyAsText()
+    val css = client.get("/app.css").bodyAsText()
+    val js = client.get("/app.js").bodyAsText()
+    return "$html\n$css\n$js"
 }
 
 internal fun ApplicationTestBuilder.websocketClient(): HttpClient = createClient {

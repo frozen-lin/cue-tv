@@ -25,6 +25,7 @@ import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
+import com.ohmytv.core.vision.VisionClient
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -116,7 +117,17 @@ class TvAgentController(
     val localConfirmationGate: AgentConfirmationGate? = null,
     /** 审计日志；默认不记录。 */
     val auditLogger: AuditLogger = NoopAuditLogger,
+    /** 可选视觉模型；为 null 时截图和观测返回结构化“视觉模型未配置”。 */
+    visionClient: VisionClient? = null,
 ) {
+    @Volatile
+    var visionClient: VisionClient? = visionClient
+        private set
+
+    /** 运行时注入或替换视觉模型；传 null 表示关闭视觉回退。 */
+    fun updateVisionClient(client: VisionClient?) {
+        visionClient = client
+    }
     @Volatile
     var llmClient: LlmClient? = llmClient
         private set

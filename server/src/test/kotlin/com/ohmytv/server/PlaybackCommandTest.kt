@@ -413,7 +413,7 @@ class PlaybackCommandTest {
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
-        val body = page.bodyAsText()
+        val body = webBundle()
         assertTrue(body.contains("id=\"btn-play-first\""))
         assertTrue(body.contains("id=\"playback-status\""))
         assertTrue(body.contains("id=\"btn-playpause\""))

@@ -159,7 +159,14 @@ class ShizukuDeviceGateway(
         return tapAt(centerX.toInt(), centerY.toInt())
     }
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult =
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult =
         failure("Shizuku 通道不支持文本输入，请启用无障碍服务")
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult {

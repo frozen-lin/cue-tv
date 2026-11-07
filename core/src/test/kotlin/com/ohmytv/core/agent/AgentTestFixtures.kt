@@ -156,7 +156,14 @@ class StubDevice(
         return actionResult
     }
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult {
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult {
         actions += "set_text:$nodeId:$text"
         return actionResult
     }

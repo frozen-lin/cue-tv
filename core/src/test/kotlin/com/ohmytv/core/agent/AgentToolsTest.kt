@@ -7,6 +7,8 @@ import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackStep
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.core.search.SearchOutcome
+import com.ohmytv.core.vision.VisionClient
+import com.ohmytv.core.vision.VisionDescription
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +27,8 @@ class AgentToolsTest {
         device: StubDevice = StubDevice(),
         search: StubSearch = StubSearch(),
         runner: RecordingPlaybackRunner = RecordingPlaybackRunner(),
+        vision: VisionClient? = null,
+        questionGate: AgentQuestionGate = UnavailableQuestionGate,
     ): AgentTools = AgentTools(
         device = device,
         search = search,
@@ -32,6 +36,8 @@ class AgentToolsTest {
         config = agentConfig(),
         targetPackageName = "com.huawei.himovceie",
         allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+        vision = vision,
+        questionGate = questionGate,
     )
 
     @Test
@@ -456,7 +462,7 @@ class AgentToolsTest {
         )
 
         assertTrue(result.success)
-        assertEquals("截图完成", result.summary)
+        assertTrue(result.summary.contains("截图完成"))
     }
 
     @Test
@@ -517,5 +523,116 @@ class AgentToolsTest {
 
         assertFalse(result.success)
         assertTrue(device.actions.isEmpty())
+    }
+
+    @Test
+    fun `截图配置视觉客户端时返回界面描述`() = runTest {
+        val device = StubDevice(
+            screenshotResult = Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = false),
+        )
+        val vision = FakeVisionClient()
+
+        val result = tools(device = device, vision = vision)
+            .execute(toolCall("screenshot", arguments("reason" to stringArg("验证"))), page)
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("界面上有搜索框"))
+        assertEquals(listOf("验证"), vision.reasons)
+    }
+
+    @Test
+    fun `未配置视觉客户端时截图返回结构化说明且不失败`() = runTest {
+        val device = StubDevice(
+            screenshotResult = Screenshot(bytes = byteArrayOf(1), isBlack = false),
+        )
+
+        val result = tools(device = device).execute(toolCall("screenshot"), page)
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("视觉模型未配置"))
+    }
+
+    @Test
+    fun `观测文本不足时附带视觉描述`() = runTest {
+        val sparse = observation(node("0.0", text = "首页"))
+        val device = StubDevice(
+            observation = sparse,
+            screenshotResult = Screenshot(bytes = byteArrayOf(1), isBlack = false),
+        )
+        val vision = FakeVisionClient()
+
+        val result = tools(device = device, vision = vision).execute(toolCall("observe"), sparse)
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("视觉描述"))
+        assertEquals(listOf("UI 树有效文本节点不足"), vision.reasons)
+    }
+
+    @Test
+    fun `观测文本充足时不调用视觉模型`() = runTest {
+        val rich = observation(
+            node("0.0", text = "首页"),
+            node("0.1", text = "搜索"),
+            node("0.2", text = "设置"),
+        )
+        val vision = FakeVisionClient()
+
+        val result = tools(device = StubDevice(observation = rich), vision = vision)
+            .execute(toolCall("observe"), rich)
+
+        assertTrue(result.success)
+        assertTrue(vision.reasons.isEmpty())
+    }
+
+    @Test
+    fun `ask_user 暂停后返回用户回答并继续任务`() = runTest {
+        val gate = object : AgentQuestionGate {
+            override suspend fun ask(request: AgentQuestionRequest): AgentAnswer =
+                AgentAnswer.Answered("第三集")
+        }
+
+        val result = tools(questionGate = gate)
+            .execute(toolCall("ask_user", arguments("question" to stringArg("看第几集？"))), page)
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("第三集"))
+        assertEquals(null, result.terminal)
+    }
+
+    @Test
+    fun `ask_user 超时返回结构化错误`() = runTest {
+        val gate = object : AgentQuestionGate {
+            override suspend fun ask(request: AgentQuestionRequest): AgentAnswer =
+                AgentAnswer.Timeout
+        }
+
+        val result = tools(questionGate = gate)
+            .execute(toolCall("ask_user", arguments("question" to stringArg("看第几集？"))), page)
+
+        assertFalse(result.success)
+        val terminal = assertIs<AgentTerminal.Fail>(result.terminal)
+        assertEquals(AgentErrorCode.USER_INPUT_TIMEOUT, terminal.errorCode)
+    }
+
+    @Test
+    fun `ask_user 没有可用通道时返回结构化错误`() = runTest {
+        val result = tools()
+            .execute(toolCall("ask_user", arguments("question" to stringArg("看第几集？"))), page)
+
+        assertFalse(result.success)
+        assertIs<AgentTerminal.Fail>(result.terminal)
+    }
+
+    private class FakeVisionClient : VisionClient {
+        val reasons = mutableListOf<String>()
+
+        override suspend fun describe(screenshot: Screenshot, reason: String): VisionDescription {
+            reasons += reason
+            return VisionDescription(
+                available = true,
+                description = "界面上有搜索框和结果列表",
+                suggestions = listOf("点击第一个结果"),
+            )
+        }
     }
 }

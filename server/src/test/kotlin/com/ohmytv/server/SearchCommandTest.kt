@@ -186,7 +186,7 @@ class SearchCommandTest {
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
-        val body = page.bodyAsText()
+        val body = webBundle()
         assertTrue(body.contains("id=\"search-keyword\""))
         assertTrue(body.contains("maxlength=\"100\""))
         assertTrue(body.contains("id=\"search-result\""))

@@ -14,6 +14,7 @@ internal class IpRateLimiter(
     private val windowMillis: Long,
 ) {
     private val requests = mutableMapOf<String, ArrayDeque<Long>>()
+    private var lastSweepMillis: Long = 0L
 
     init {
         require(maxRequests > 0) { "限流次数必须大于 0" }
@@ -22,10 +23,17 @@ internal class IpRateLimiter(
 
     fun allow(clientIp: String): Boolean = synchronized(requests) {
         val now = clock.nowMillis()
-        val queue = requests.getOrPut(clientIp) { ArrayDeque() }
-        while (queue.isNotEmpty() && now - queue.first() >= windowMillis) {
-            queue.removeFirst()
+        sweepExpired(now)
+        val existing = requests[clientIp]
+        if (existing != null) {
+            while (existing.isNotEmpty() && now - existing.first() >= windowMillis) {
+                existing.removeFirst()
+            }
+            if (existing.isEmpty()) {
+                requests.remove(clientIp)
+            }
         }
+        val queue = requests.getOrPut(clientIp) { ArrayDeque() }
         if (queue.size >= maxRequests) {
             false
         } else {
@@ -33,6 +41,19 @@ internal class IpRateLimiter(
             true
         }
     }
+
+    /** 定期清理长时间没有请求的 IP，避免限流表无界增长。 */
+    private fun sweepExpired(now: Long) {
+        if (lastSweepMillis != 0L && now - lastSweepMillis < windowMillis) {
+            return
+        }
+        lastSweepMillis = now
+        requests.entries.removeIf { (_, queue) ->
+            queue.isEmpty() || now - queue.last() >= windowMillis
+        }
+    }
+
+    internal fun trackedIpCount(): Int = synchronized(requests) { requests.size }
 }
 
 /**

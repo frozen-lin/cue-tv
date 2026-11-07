@@ -38,6 +38,8 @@ data class TvAgentConfig(
     val agentMaxConsecutiveNoChange: Int = 3,
     val agentMaxConsecutiveFailure: Int = 3,
     val agentConfirmationTimeoutMillis: Long = 15_000L,
+    /** Agent 等待用户回答提问的时限；超时返回结构化错误。 */
+    val agentQuestionTimeoutMillis: Long = 120_000L,
     val agentPlannerEnabled: Boolean = true,
     val agentNotetakerEnabled: Boolean = false,
     /** 成功路径缓存开关；默认开启，测试可通过注入空实现关闭。 */
@@ -57,6 +59,7 @@ data class TvAgentConfig(
         require(agentMaxConsecutiveNoChange > 0) { "连续无变化上限必须大于 0" }
         require(agentMaxConsecutiveFailure > 0) { "连续失败上限必须大于 0" }
         require(agentConfirmationTimeoutMillis > 0) { "确认超时必须大于 0" }
+        require(agentQuestionTimeoutMillis > 0) { "提问超时必须大于 0" }
     }
 
     /** 启动应用只允许目标包和显式白名单，避免变成任意应用启动器。 */
