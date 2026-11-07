@@ -11,3 +11,35 @@
 - [ ] 危险操作确认、广告弹窗自动关闭、暂停/继续/音量控制均通过真机验证。
 - [ ] 核心模块覆盖率不低于 85%，总体不低于 80%，并输出报告。
 - [ ] 交付说明包含安装、Shizuku 激活、LLM 配置、常见故障排查和已知限制。
+
+## Comments
+
+### 2026-11-08 离线收尾（电视关闭，真机项未执行）
+
+已完成离线可完成部分：
+
+- 新增离线 E2E 套件（JVM + Ktor test host + 真实 WebSocket + 假设备/假搜索/假 LLM/假时钟）：
+  - 连续 20 次“打开影视仓搜索庆余年并播放”：7 次正常源、6 次首源黑屏换源、5 次首源 VIP 跳过换源、2 次无可用来源（预期失败）。
+  - 结果：18/20 成功，成功率 90.0%；平均模拟耗时 600ms；失败原因为 `TOOL_FAILED: 没有可用来源`。
+  - 断言全部基于 WebSocket 消息和假设备动作序列，不读取 Agent 内部状态。
+- 新增关键流程离线 E2E：危险操作允许/拒绝/超时、广告/更新/评分弹窗自动关闭、暂停/继续/音量、取消、多轮追加指令、快路径命中与回退。
+- 新增 `tools/real-device-e2e.ps1`：参数校验、配对、WebSocket 认证、连续任务、报告输出和 `-DryRun`；危险操作默认拒绝，不执行 adb 或破坏性操作。
+- 新增文档：`docs/E2E-OFFLINE-REPORT.md`、`docs/COVERAGE.md`、`docs/DELIVERY.md`。
+
+离线验证：
+
+- `./gradlew test --console=plain`：core 520、server 150、testkit 7、app 134 次执行（app debug/release 各一遍，去重 67），0 失败、0 错误、0 跳过。
+- `./gradlew :app:assembleDebug --console=plain`：成功，产物 `app/build/outputs/apk/debug/app-debug.apk`。
+- 覆盖率：core 行 89.2%、server 行 87.8%、core+server 合计 88.9%；app 排除胶水层后行 33.7%，仍未达标，原因和后续项已写入 `docs/COVERAGE.md`。
+- 真机脚本：`-DryRun` 参数校验和计划输出通过；非法 IP、缺少凭证、同时提供两种凭证均返回非零退出码。
+
+因电视关闭，真机项未执行，验收项保持未勾选：
+
+- 真实电视上的 20 次连续任务与成功率。
+- 真实正常源、黑屏源、VIP/登录源的换源效果。
+- 真实危险确认层、广告/更新/评分弹窗、暂停/继续/音量/快进。
+- Shizuku 重启恢复、电视重启恢复、IP 变化二维码刷新。
+- 真实 LLM 配置错误、远程搜索 9978 回退、快路径与慢路径耗时对比。
+- `tools/real-device-e2e.ps1` 的非 DryRun 运行。
+
+电视恢复后的执行顺序见 `docs/DELIVERY.md` 第 9 节“真机验证清单”。
