@@ -1,0 +1,66 @@
+package com.ohmytv.core.device
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SensitiveTextRedactorTest {
+
+    @Test
+    fun `空文本归一化为空`() {
+        assertNull(SensitiveTextRedactor.redact(null))
+        assertNull(SensitiveTextRedactor.redact("   "))
+    }
+
+    @Test
+    fun `普通文本保持不变`() {
+        assertEquals("搜索 庆余年", SensitiveTextRedactor.redact("搜索 庆余年"))
+    }
+
+    @Test
+    fun `URL 和 m3u8 地址被隐藏`() {
+        val url = SensitiveTextRedactor.redact("播放地址 http://10.0.0.2:9978/live.m3u8?token=abc")
+        val m3u8 = SensitiveTextRedactor.redact("http://cdn.example.com/a.m3u8")
+
+        assertFalse(url!!.contains("10.0.0.2"))
+        assertFalse(url.contains("token=abc"))
+        assertTrue(url.contains(SensitiveTextRedactor.MASK))
+        assertFalse(m3u8!!.contains("cdn.example.com"))
+    }
+
+    @Test
+    fun `不带协议头的 m3u8 文件名也被隐藏`() {
+        val masked = SensitiveTextRedactor.redact("index.m3u8?sign=abc")
+
+        assertFalse(masked!!.contains("m3u8"))
+        assertFalse(masked.contains("sign=abc"))
+        assertTrue(masked.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
+    fun `token 等凭证键值被隐藏`() {
+        val masked = SensitiveTextRedactor.redact("access_token=abc123")
+        val password = SensitiveTextRedactor.redact("password: hunter2")
+
+        assertFalse(masked!!.contains("abc123"))
+        assertTrue(masked.contains(SensitiveTextRedactor.MASK))
+        assertFalse(password!!.contains("hunter2"))
+    }
+
+    @Test
+    fun `播放地址标签和 tvPlayUrl 节点整段隐藏`() {
+        assertEquals(
+            SensitiveTextRedactor.MASK,
+            SensitiveTextRedactor.redact("播放地址：abc"),
+        )
+        assertEquals(
+            SensitiveTextRedactor.MASK,
+            SensitiveTextRedactor.redactNodeText(
+                text = "magnet:?xt=urn:btih:0123",
+                resourceId = "com.huawei.himovceie:id/tvPlayUrl",
+            ),
+        )
+    }
+}

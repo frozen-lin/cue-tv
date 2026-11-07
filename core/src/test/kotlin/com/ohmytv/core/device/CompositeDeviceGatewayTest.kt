@@ -1,0 +1,288 @@
+package com.ohmytv.core.device
+
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class CompositeDeviceGatewayTest {
+
+    private val accessibilityStatus = DeviceStatus(
+        channel = DeviceChannel.ACCESSIBILITY,
+        available = true,
+        capabilities = DeviceCapabilities(
+            observe = true,
+            tap = true,
+            setText = true,
+            pressKey = true,
+            launchApp = true,
+        ),
+        message = "无障碍通道已就绪",
+    )
+
+    private val shizukuReadyStatus = DeviceStatus(
+        channel = DeviceChannel.SHIZUKU,
+        available = true,
+        capabilities = DeviceCapabilities(
+            observe = true,
+            tap = true,
+            pressKey = true,
+            launchApp = true,
+            screenshot = true,
+            mediaState = true,
+            dumpUi = true,
+            swipe = true,
+        ),
+        screenSize = ScreenSize(1920, 1080),
+    )
+
+    @Test
+    fun `Shizuku 可用时优先使用 Shizuku 并保留无障碍文本输入`() {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val status = composite.status()
+
+        assertEquals(DeviceChannel.SHIZUKU, status.channel)
+        assertTrue(status.available)
+        assertEquals(ShizukuState.READY, status.shizukuState)
+        assertTrue(status.capabilities.screenshot)
+        assertTrue(status.capabilities.setText)
+        assertEquals(ScreenSize(1920, 1080), status.screenSize)
+    }
+
+    @Test
+    fun `Shizuku 不可用时降级到无障碍并给出激活引导`() {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.BINDER_DEAD })
+
+        val status = composite.status()
+
+        assertEquals(DeviceChannel.ACCESSIBILITY, status.channel)
+        assertTrue(status.available)
+        assertEquals(ShizukuState.BINDER_DEAD, status.shizukuState)
+        assertFalse(status.capabilities.screenshot)
+        assertFalse(status.capabilities.mediaState)
+        assertTrue(status.capabilities.observe)
+        assertTrue(status.message!!.contains("降级"))
+        assertTrue(status.activationHint!!.contains("adb connect"))
+    }
+
+    @Test
+    fun `两个通道都不可用时返回无通道`() {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(
+            accessibilityStatus.copy(channel = DeviceChannel.NONE, available = false),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_INSTALLED })
+
+        val status = composite.status()
+
+        assertEquals(DeviceChannel.NONE, status.channel)
+        assertFalse(status.available)
+        assertTrue(status.activationHint!!.contains("adb connect"))
+    }
+
+    @Test
+    fun `观测与点击路由到最近一次观测来源`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        composite.observe()
+        composite.tap(nodeId = "0.0")
+
+        assertTrue(shizuku.calls.isEmpty())
+        assertEquals(listOf("observe"), accessibility.calls.filter { it == "observe" })
+        assertTrue(accessibility.calls.contains("tap:0.0"))
+    }
+
+    @Test
+    fun `Shizuku 观测后点击路由到 Shizuku`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.dumpUi("测试")
+        composite.tap(nodeId = "0.0")
+
+        assertEquals(listOf("dump", "tap:0.0"), shizuku.calls)
+        assertTrue(accessibility.calls.isEmpty())
+    }
+
+    @Test
+    fun `观测来源通道不可用时拒绝点击而不是跨通道`() = runBlocking {
+        var state = ShizukuState.NOT_RUNNING
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility) { state }
+        composite.observe()
+
+        // 无障碍来源失效，同时 Shizuku 变为可用；旧 nodeId 仍必须拒绝，不能跨通道复用。
+        accessibility.statusValue = accessibilityStatus.copy(available = false)
+        shizuku.statusValue = shizukuReadyStatus
+        state = ShizukuState.READY
+        val result = composite.tap(nodeId = "0.0")
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("重新读取"))
+        assertTrue(shizuku.calls.none { it.startsWith("tap") })
+    }
+
+    @Test
+    fun `尚未观测时拒绝按节点点击`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.tap(nodeId = "0.0")
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("先读取界面"))
+    }
+
+    @Test
+    fun `文本输入始终优先无障碍通道`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.setText("0.0", "庆余年", submit = false)
+
+        assertTrue(result.success)
+        assertEquals(listOf("setText:0.0"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `无障碍不可用时文本输入返回明确错误`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus.copy(available = false))
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.setText("0.0", "庆余年", submit = false)
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("无障碍"))
+    }
+
+    @Test
+    fun `按键启动和滑动在降级时按能力路由`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        assertTrue(composite.pressKey(Key.BACK).success)
+        assertTrue(composite.launchApp("com.huawei.himovceie").success)
+        val swipe = composite.swipe(SwipeDirection.UP, 500L)
+
+        assertEquals(listOf("key:BACK", "launch:com.huawei.himovceie"), accessibility.calls)
+        assertFalse(swipe.success)
+        assertTrue(swipe.error!!.contains("Shizuku"))
+    }
+
+    @Test
+    fun `坐标点击只有在 Shizuku 可用时支持`() = runBlocking {
+        var state = ShizukuState.READY
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility) { state }
+
+        assertTrue(composite.tap(x = 10, y = 20).success)
+        state = ShizukuState.NOT_RUNNING
+        shizuku.statusValue = shizukuReadyStatus.copy(available = false)
+        val degraded = composite.tap(x = 10, y = 20)
+
+        assertFalse(degraded.success)
+        assertTrue(degraded.error!!.contains("Shizuku"))
+    }
+
+    @Test
+    fun `降级时截图和媒体状态返回结构化错误`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val screenshot = composite.screenshot("测试")
+        val media = composite.mediaState()
+
+        assertNotNull(screenshot.error)
+        assertTrue(screenshot.isBlack)
+        assertEquals(PlaybackState.UNKNOWN, media.playbackState)
+    }
+
+    private fun composite(
+        shizuku: FakeGateway,
+        accessibility: FakeGateway,
+        state: () -> ShizukuState,
+    ) = CompositeDeviceGateway(shizuku, accessibility, state)
+
+    private class FakeGateway(
+        @Volatile var statusValue: DeviceStatus,
+        @Volatile var observation: Observation = Observation(),
+    ) : DeviceGateway {
+        val calls = mutableListOf<String>()
+
+        override fun status(): DeviceStatus = statusValue
+
+        override suspend fun launchApp(packageName: String): ActionResult {
+            calls += "launch:$packageName"
+            return ActionResult(success = true)
+        }
+
+        override suspend fun observe(): Observation {
+            calls += "observe"
+            return observation
+        }
+
+        override suspend fun dumpUi(reason: String?): Observation {
+            calls += "dump"
+            return observation
+        }
+
+        override suspend fun tap(
+            nodeId: String?,
+            x: Int?,
+            y: Int?,
+            expectedText: String?,
+            expectedResourceId: String?,
+            expectedBounds: Bounds?,
+        ): ActionResult {
+            calls += if (nodeId != null) "tap:$nodeId" else "tap:$x,$y"
+            return ActionResult(success = true)
+        }
+
+        override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult {
+            calls += "setText:$nodeId"
+            return ActionResult(success = true)
+        }
+
+        override suspend fun pressKey(key: Key, count: Int): ActionResult {
+            calls += "key:${key.name}"
+            return ActionResult(success = true)
+        }
+
+        override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult {
+            calls += "swipe:${direction.name}"
+            return ActionResult(success = true)
+        }
+
+        override suspend fun screenshot(reason: String): Screenshot {
+            calls += "screenshot"
+            return Screenshot(bytes = byteArrayOf(1), isBlack = false)
+        }
+
+        override suspend fun mediaState(): MediaState {
+            calls += "media"
+            return MediaState(playbackState = PlaybackState.PLAYING)
+        }
+
+        override suspend fun waitFor(ms: Long) {
+            calls += "wait:$ms"
+        }
+    }
+}
