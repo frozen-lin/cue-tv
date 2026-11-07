@@ -33,6 +33,11 @@ sealed interface ClientMessage {
     @SerialName("cancel")
     data object Cancel : ClientMessage
 
+    /** 搜索影视仓。关键词由服务端再次校验长度和字符。 */
+    @Serializable
+    @SerialName("search")
+    data class Search(val keyword: String) : ClientMessage
+
     /**
      * 直接设备操作。行走骨架阶段只开放固定动作，
      * [action] 取值见 [DeviceActionNames]。
@@ -69,6 +74,7 @@ object DeviceLimits {
     const val MAX_SET_TEXT_LENGTH: Int = 200
     const val MAX_EXPECTED_FIELD_LENGTH: Int = 300
     const val MAX_OBSERVATION_NODES: Int = 400
+    const val MAX_SEARCH_KEYWORD_LENGTH: Int = 100
 }
 
 /** 服务端到客户端消息。 */
@@ -109,6 +115,11 @@ sealed interface ServerMessage {
         val success: Boolean,
         val error: String? = null,
     ) : ServerMessage
+
+    /** 搜索结果。字段已脱敏，不包含播放地址或运行时凭证。 */
+    @Serializable
+    @SerialName("search_result")
+    data class SearchResult(val result: SearchResultDto) : ServerMessage
 }
 
 /** 屏幕坐标，单位为像素。 */
@@ -166,4 +177,26 @@ data class DeviceStatusDto(
     val activationHint: String? = null,
     /** 网页“启动影视仓”按钮使用的包名，由服务端配置决定。 */
     val targetPackageName: String? = null,
+)
+
+@Serializable
+data class SearchCardDto(
+    val title: String,
+    val source: String? = null,
+    val note: String? = null,
+    val nodeId: String? = null,
+)
+
+@Serializable
+data class SearchResultDto(
+    val success: Boolean,
+    val keyword: String,
+    val resultCount: Int? = null,
+    val totalSources: Int? = null,
+    val cards: List<SearchCardDto> = emptyList(),
+    val fallbackUsed: Boolean = false,
+    val source: String? = null,
+    val errorCode: String? = null,
+    val error: String? = null,
+    val suggestion: String? = null,
 )
