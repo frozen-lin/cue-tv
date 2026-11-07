@@ -5,11 +5,18 @@ import com.ohmytv.core.device.DeviceCapabilities
 import com.ohmytv.core.device.DeviceChannel
 import com.ohmytv.core.device.DeviceStatus
 import com.ohmytv.core.device.Key
+import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.device.PlaybackState
+import com.ohmytv.core.device.ScreenSize
+import com.ohmytv.core.device.Screenshot
+import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.device.SwipeDirection
 import com.ohmytv.core.device.UiNode
 import com.ohmytv.protocol.BoundsDto
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.DeviceActionNames
+import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.testkit.DeviceAction
 import com.ohmytv.testkit.FakeClock
@@ -444,6 +451,301 @@ class DeviceCommandTest {
         )
         assertEquals(listOf(DeviceAction.LaunchApp("com.ohmytv.mockapp")), device.actions)
         ws.close()
+    }
+
+    @Test
+    fun `设备状态返回 Shizuku 状态与屏幕尺寸`() = testApplication {
+        val device = FakeDeviceGateway(
+            deviceStatus = DeviceStatus(
+                channel = DeviceChannel.SHIZUKU,
+                available = true,
+                capabilities = DeviceCapabilities(
+                    observe = true,
+                    tap = true,
+                    pressKey = true,
+                    launchApp = true,
+                    screenshot = true,
+                    mediaState = true,
+                    dumpUi = true,
+                    swipe = true,
+                ),
+                shizukuState = ShizukuState.READY,
+                screenSize = ScreenSize(1920, 1080),
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.STATUS))
+
+        val message = assertIs<ServerMessage.DeviceStatus>(ws.receiveMessage())
+        assertEquals("shizuku", message.status.channel)
+        assertEquals("ready", message.status.shizukuState)
+        assertEquals(1920, message.status.screenWidth)
+        assertEquals(1080, message.status.screenHeight)
+        assertTrue(message.status.capabilities.dumpUi)
+        assertTrue(message.status.capabilities.swipe)
+        ws.close()
+    }
+
+    @Test
+    fun `截图动作返回 base64 与黑屏标记`() = testApplication {
+        val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2)
+        val device = FakeDeviceGateway(
+            screenshot = Screenshot(bytes = bytes, isBlack = true),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.SCREENSHOT, reason = "验证换源"),
+        )
+
+        val message = assertIs<ServerMessage.Screenshot>(ws.receiveMessage())
+        assertEquals("image/png", message.screenshot.mimeType)
+        assertEquals(
+            java.util.Base64.getEncoder().encodeToString(bytes),
+            message.screenshot.dataBase64,
+        )
+        assertTrue(message.screenshot.isBlack)
+        assertEquals("验证换源", message.screenshot.reason)
+        assertNull(message.screenshot.error)
+        assertEquals(listOf(DeviceAction.ScreenshotAction("验证换源")), device.actions)
+        ws.close()
+    }
+
+    @Test
+    fun `截图过大时返回结构化错误`() = testApplication {
+        val device = FakeDeviceGateway(
+            screenshot = Screenshot(
+                bytes = ByteArray(DeviceLimits.MAX_SCREENSHOT_BYTES + 1),
+                isBlack = false,
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.SCREENSHOT))
+
+        val message = assertIs<ServerMessage.Screenshot>(ws.receiveMessage())
+        assertNull(message.screenshot.dataBase64)
+        assertTrue(message.screenshot.error?.contains("过大") == true)
+        ws.close()
+    }
+
+    @Test
+    fun `截图原因过长被拒绝`() = testApplication {
+        val device = FakeDeviceGateway()
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(
+                action = DeviceActionNames.SCREENSHOT,
+                reason = "原".repeat(DeviceLimits.MAX_REASON_LENGTH + 1),
+            ),
+        )
+
+        val result = assertIs<ServerMessage.ActionResult>(ws.receiveMessage())
+        assertFalse(result.success)
+        assertTrue(device.actions.isEmpty())
+        ws.close()
+    }
+
+    @Test
+    fun `媒体状态动作返回播放信息`() = testApplication {
+        val device = FakeDeviceGateway(
+            mediaState = MediaState(
+                playbackState = PlaybackState.PLAYING,
+                positionMs = 12_345L,
+                durationMs = 7_200_000L,
+                volume = 6,
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.MEDIA_STATE))
+
+        val message = assertIs<ServerMessage.MediaState>(ws.receiveMessage())
+        assertEquals("playing", message.mediaState.playbackState)
+        assertEquals(12_345L, message.mediaState.positionMs)
+        assertEquals(7_200_000L, message.mediaState.durationMs)
+        assertEquals(6, message.mediaState.volume)
+        assertEquals(listOf(DeviceAction.ReadMediaState), device.actions)
+        ws.close()
+    }
+
+    @Test
+    fun `UI dump 动作返回观测并记录原因`() = testApplication {
+        val device = FakeDeviceGateway(
+            observation = Observation(
+                packageName = "com.huawei.himovceie",
+                nodes = listOf(
+                    UiNode(
+                        nodeId = "0.0",
+                        text = "搜索",
+                        bounds = Bounds(0, 0, 100, 50),
+                        clickable = true,
+                    ),
+                ),
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.DUMP_UI, reason = "Agent 观测"),
+        )
+
+        val message = assertIs<ServerMessage.Observation>(ws.receiveMessage())
+        assertEquals(listOf("0.0"), message.observation.nodes.map { it.nodeId })
+        assertEquals(listOf(DeviceAction.DumpUi("Agent 观测")), device.actions)
+        ws.close()
+    }
+
+    @Test
+    fun `滑动参数校验并转发`() = testApplication {
+        val device = FakeDeviceGateway()
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(
+                action = DeviceActionNames.SWIPE,
+                direction = "up",
+                durationMs = 500L,
+            ),
+        )
+        assertEquals(
+            ServerMessage.ActionResult(action = "swipe", success = true),
+            ws.receiveMessage(),
+        )
+        assertEquals(listOf(DeviceAction.Swipe(SwipeDirection.UP, 500L)), device.actions)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.SWIPE, direction = "diagonal", durationMs = 500L),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.SWIPE, direction = "up", durationMs = 99L),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.SWIPE, direction = "up"))
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+        ws.close()
+    }
+
+    @Test
+    fun `按键次数校验并转发`() = testApplication {
+        val device = FakeDeviceGateway()
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(
+                action = DeviceActionNames.PRESS_KEY,
+                key = "DPAD_DOWN",
+                count = 3,
+            ),
+        )
+        assertEquals(
+            ServerMessage.ActionResult(action = "press_key", success = true),
+            ws.receiveMessage(),
+        )
+        assertEquals(listOf(DeviceAction.PressKey(Key.DPAD_DOWN, 3)), device.actions)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.PRESS_KEY, key = "BACK", count = 0),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.PRESS_KEY, key = "BACK", count = 11),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+        ws.close()
+    }
+
+    @Test
+    fun `坐标点击校验屏幕范围并转发`() = testApplication {
+        val device = FakeDeviceGateway(
+            deviceStatus = FakeDeviceGateway.DEFAULT_STATUS.copy(
+                screenSize = ScreenSize(1920, 1080),
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.TAP, x = 960, y = 540),
+        )
+        assertEquals(
+            ServerMessage.ActionResult(action = "tap", success = true),
+            ws.receiveMessage(),
+        )
+        assertEquals(
+            listOf(DeviceAction.Tap(nodeId = null, x = 960, y = 540)),
+            device.actions,
+        )
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.TAP, x = 1920, y = 540),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.TAP, x = -1, y = 540),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+
+        ws.sendClientMessage(
+            ClientMessage.Device(action = DeviceActionNames.TAP, x = 100),
+        )
+        assertFalse(assertIs<ServerMessage.ActionResult>(ws.receiveMessage()).success)
+        ws.close()
+    }
+
+    @Test
+    fun `观测 DTO 脱敏播放地址与 URL`() = testApplication {
+        val device = FakeDeviceGateway(
+            observation = Observation(
+                nodes = listOf(
+                    UiNode(
+                        nodeId = "0.0",
+                        text = "http://10.0.0.2:9978/live.m3u8?token=abc",
+                        bounds = Bounds(0, 0, 100, 50),
+                    ),
+                    UiNode(
+                        nodeId = "0.1",
+                        text = "magnet:?xt=urn:btih:0123",
+                        resourceId = "com.huawei.himovceie:id/tvPlayUrl",
+                        bounds = Bounds(0, 60, 100, 110),
+                    ),
+                ),
+            ),
+        )
+        val ws = connect(device)
+
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.OBSERVE))
+
+        val message = assertIs<ServerMessage.Observation>(ws.receiveMessage())
+        val texts = message.observation.nodes.mapNotNull { it.text }
+        assertTrue(texts.isNotEmpty())
+        texts.forEach { text ->
+            assertFalse(text.contains("10.0.0.2"))
+            assertFalse(text.contains("token=abc"))
+            assertFalse(text.contains("magnet:"))
+        }
+        ws.close()
+    }
+
+    @Test
+    fun `网页包含 Shizuku 状态与完整控制按钮`() = testApplication {
+        startAgent()
+
+        val body = pairingClient().get("/").bodyAsText()
+
+        assertTrue(body.contains("Shizuku"))
+        assertTrue(body.contains("截图"))
+        assertTrue(body.contains("UI dump"))
+        assertTrue(body.contains("媒体状态"))
+        assertTrue(body.contains("方向"))
+        assertTrue(body.contains("adb connect"))
+        assertTrue(body.contains("start.sh"))
     }
 
     private suspend fun ApplicationTestBuilder.connect(

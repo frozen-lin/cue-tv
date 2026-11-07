@@ -10,6 +10,11 @@
     <string name="pairing_paired">手机已配对，等待连接</string>
     <string name="pairing_connected">手机已连接</string>
     <string name="pairing_disconnected">手机连接已断开，可用原会话重连</string>
+    <string name="shizuku_status_format">Shizuku：%1$s</string>
+    <string name="shizuku_authorize">授权 Shizuku</string>
+    <string name="shizuku_recheck">重新检测 Shizuku</string>
+    <string name="shizuku_permission_failed">无法请求授权，请先安装并启动 Shizuku 服务</string>
+    <string name="shizuku_activation_format">激活命令：\nadb connect %1$s:5555\nadb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh</string>
     <string name="last_text_none">最近收到：暂无</string>
     <string name="last_text_format">最近收到：%1$s</string>
     <string name="notification_channel_name">电视语音代理服务</string>

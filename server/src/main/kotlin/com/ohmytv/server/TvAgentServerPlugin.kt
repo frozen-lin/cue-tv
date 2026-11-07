@@ -18,7 +18,8 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSocketUpgrade
 import io.ktor.server.websocket.WebSockets
 
-private const val MAX_FRAME_SIZE_BYTES: Long = 64L * 1024L
+// 截图 base64 和大 UI 树会超过 64KB；局域网已配对的会话使用 4MB 上限。
+private const val MAX_FRAME_SIZE_BYTES: Long = 4L * 1024L * 1024L
 private const val NO_STORE = "no-store"
 private const val CONTENT_SECURITY_POLICY =
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +

@@ -81,6 +81,12 @@ data class ActionResult(
     val error: String? = null,
 )
 
+/** 屏幕尺寸，单位为像素。 */
+data class ScreenSize(
+    val width: Int,
+    val height: Int,
+)
+
 /** 当前生效的控制通道。 */
 enum class DeviceChannel {
     NONE,
@@ -97,6 +103,8 @@ data class DeviceCapabilities(
     val launchApp: Boolean = false,
     val screenshot: Boolean = false,
     val mediaState: Boolean = false,
+    val dumpUi: Boolean = false,
+    val swipe: Boolean = false,
 )
 
 /** 控制通道状态，包含降级原因和激活引导。 */
@@ -107,6 +115,10 @@ data class DeviceStatus(
     val message: String? = null,
     /** 通道不可用时的可操作引导，例如启用无障碍服务。 */
     val activationHint: String? = null,
+    /** Shizuku 的五状态；无障碍通道也会带上当前检测结果。 */
+    val shizukuState: ShizukuState? = null,
+    /** 已知屏幕尺寸，供坐标校验使用。 */
+    val screenSize: ScreenSize? = null,
 )
 
 /**
@@ -120,6 +132,12 @@ interface DeviceGateway {
     suspend fun launchApp(packageName: String): ActionResult
 
     suspend fun observe(): Observation
+
+    /**
+     * 显式读取 UI 树。Shizuku 通道会执行 uiautomator dump；
+     * 其他通道默认复用 [observe]。
+     */
+    suspend fun dumpUi(reason: String? = null): Observation = observe()
 
     /**
      * 点击节点。期望值来自上一次观测，用于在动态界面中拒绝过期节点路径。
