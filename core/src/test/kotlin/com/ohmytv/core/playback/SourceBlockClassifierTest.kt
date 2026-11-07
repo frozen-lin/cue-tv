@@ -86,6 +86,24 @@ class SourceBlockClassifierTest {
                 listOf(SourceTextSignal("付费说明：具体以页面为准")),
             ),
         )
+        assertNull(
+            SourceBlockClassifier.classifyTexts(
+                listOf(SourceTextSignal("登录后可同步观看记录")),
+            ),
+        )
+    }
+
+    @Test
+    fun `可点击的开通支付续费解锁按钮会被识别`() {
+        listOf("立即开通", "开通", "续费", "支付", "解锁", "升级会员").forEach { label ->
+            assertEquals(
+                SourceSkipReason.PURCHASE_REQUIRED,
+                SourceBlockClassifier.classifyTexts(
+                    listOf(SourceTextSignal(label, clickable = true)),
+                )?.reason,
+                "按钮 $label 应被识别为付费阻断",
+            )
+        }
     }
 
     @Test
@@ -100,6 +118,34 @@ class SourceBlockClassifierTest {
             SourceSkipReason.VIP_REQUIRED,
             SourceBlockClassifier.classifyTexts(
                 listOf(SourceTextSignal("VIP")),
+            )?.reason,
+        )
+    }
+
+    @Test
+    fun `来源名称包含付费或购买时判定为付费来源`() {
+        assertEquals(
+            SourceSkipReason.PURCHASE_REQUIRED,
+            SourceBlockClassifier.classifySourceName("需要付费")?.reason,
+        )
+        assertEquals(
+            SourceSkipReason.PURCHASE_REQUIRED,
+            SourceBlockClassifier.classifySourceName("购买专线")?.reason,
+        )
+    }
+
+    @Test
+    fun `完整标签购买和登录会被识别`() {
+        assertEquals(
+            SourceSkipReason.PURCHASE_REQUIRED,
+            SourceBlockClassifier.classifyTexts(
+                listOf(SourceTextSignal("购买")),
+            )?.reason,
+        )
+        assertEquals(
+            SourceSkipReason.LOGIN_REQUIRED,
+            SourceBlockClassifier.classifyTexts(
+                listOf(SourceTextSignal("登录")),
             )?.reason,
         )
     }

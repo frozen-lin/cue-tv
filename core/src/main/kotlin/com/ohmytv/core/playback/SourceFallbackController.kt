@@ -81,6 +81,7 @@ internal class SourceFallbackController(
         var lastObservation = currentObservation
         var lastDetail = currentDetail
         var playerVisible = initialOutcome.playerVisible
+        var previousSource = normalizeName(currentDetail.source)
         // 初始来源算一次；预过滤的 VIP/登录来源只记录，不占用设备尝试次数。
         var deviceAttempts = 1
 
@@ -172,13 +173,18 @@ internal class SourceFallbackController(
             val wait = awaitDetailForSource(
                 deadline = minOf(deadline, now() + config.sourceAttemptTimeoutMs),
                 expectedSource = chosen.name,
+                previousSource = previousSource,
                 isActive = isActive,
             )
             if (wait !is DetailWait.Ready) {
                 val timedOut = wait as? DetailWait.TimedOut
                 timedOut?.lastObservation?.let { last ->
                     lastObservation = last
-                    lastDetail = PlaybackUiParser.parse(last)
+                    val lastDetail = PlaybackUiParser.parse(last)
+                    playerVisible = lastDetail.playerVisible
+                    if (lastDetail.detailVisible) {
+                        previousSource = normalizeName(lastDetail.source) ?: previousSource
+                    }
                 }
                 val reason = if (timedOut?.sawDetail == true) {
                     SourceSkipReason.SOURCE_UNCHANGED
@@ -200,6 +206,7 @@ internal class SourceFallbackController(
 
             lastObservation = wait.observation
             lastDetail = wait.detail
+            previousSource = normalizeName(wait.detail.source) ?: previousSource
             playerVisible = wait.detail.playerVisible
 
             val outcome = attemptPlay(
@@ -345,9 +352,11 @@ internal class SourceFallbackController(
     private suspend fun awaitDetailForSource(
         deadline: Long,
         expectedSource: String,
+        previousSource: String?,
         isActive: () -> Boolean,
     ): DetailWait {
         val expected = normalizeName(expectedSource)
+        val previous = normalizeName(previousSource)
         var lastObservation: Observation? = null
         var sawDetail = false
         while (now() < deadline) {
@@ -356,14 +365,24 @@ internal class SourceFallbackController(
             ensureActive(isActive)
             val observation = safeObserve(isActive) ?: continue
             val detail = PlaybackUiParser.parse(observation)
-            if (!detail.detailVisible || detail.playerVisible) {
+            if (detail.playerVisible) {
+                // 有的来源点击后直接起播，不回到详情页；交给上层直接确认播放。
+                return DetailWait.Ready(observation, detail)
+            }
+            if (!detail.detailVisible) {
                 continue
             }
             sawDetail = true
             lastObservation = observation
             val source = normalizeName(detail.source)
-            if (source != null && expected != null && source.equals(expected, ignoreCase = true)) {
-                return DetailWait.Ready(observation, detail)
+            if (source != null && expected != null) {
+                val matchesExpected = source.equals(expected, ignoreCase = true) ||
+                    source.contains(expected, ignoreCase = true) ||
+                    expected.contains(source, ignoreCase = true)
+                val changed = previous == null || !source.equals(previous, ignoreCase = true)
+                if (matchesExpected && changed) {
+                    return DetailWait.Ready(observation, detail)
+                }
             }
         }
         return DetailWait.TimedOut(lastObservation, sawDetail)

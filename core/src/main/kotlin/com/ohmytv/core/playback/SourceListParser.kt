@@ -82,8 +82,14 @@ object SourceListParser {
 
     private fun parseRealSources(nodes: List<UiNode>): List<SourceEntry> {
         val hasSearchSummary = nodes.any { it.resourceName() == REAL_SEARCH_SUMMARY }
-        if (hasSearchSummary) {
-            // 搜索结果页同样有 mGridView + tvName，不能当作快速搜索页。
+        val hasSearchCardFields = nodes.any {
+            it.resourceName() == "tvYear" || it.resourceName() == "tvNote"
+        }
+        val hasQuickSearchNav = nodes.any {
+            it.resourceName() == "tvSearchWord" || it.resourceName() == "mGridViewWord"
+        }
+        if (hasSearchSummary && hasSearchCardFields && !hasQuickSearchNav) {
+            // 普通搜索结果页：mSearchTitle + tvYear/tvNote，不是快速搜索页。
             return emptyList()
         }
         val grid = nodes.firstOrNull { it.resourceName() == REAL_GRID } ?: return emptyList()

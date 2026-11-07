@@ -320,78 +320,94 @@ class PlaybackOrchestrator(
             )
         }
 
-        val episodes = detail.episodes
-        if (episodes.isEmpty()) {
-            return DetailAttempt.Failure(
-                step = step,
-                errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
-                message = "详情页没有可读的剧集列表",
-                suggestion = "请确认详情页已加载完成，或手动选择剧集后重试。",
-            )
-        }
         val requestedEpisode = request.episode
-        val episodeEntry = episodes.firstOrNull { it.index == requestedEpisode }
-            ?: episodes.getOrNull(requestedEpisode - 1)
-            ?: return DetailAttempt.Failure(
-                step = step,
-                errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
-                message = "没有找到第 $requestedEpisode 集",
-                suggestion = "请确认剧集序号在可见列表中，或先翻到对应剧集后重试。",
-            )
+        // 某些来源从快速搜索选中后会直接起播，此时跳过选剧集和按确认键。
+        if (!detail.playerVisible) {
+            val episodes = detail.episodes
+            if (episodes.isEmpty()) {
+                return DetailAttempt.Failure(
+                    step = step,
+                    errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                    message = "详情页没有可读的剧集列表",
+                    suggestion = "请确认详情页已加载完成，或手动选择剧集后重试。",
+                )
+            }
+            val episodeEntry = episodes.firstOrNull { it.index == requestedEpisode }
+                ?: episodes.getOrNull(requestedEpisode - 1)
+                ?: return DetailAttempt.Failure(
+                    step = step,
+                    errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                    message = "没有找到第 $requestedEpisode 集",
+                    suggestion = "请确认剧集序号在可见列表中，或先翻到对应剧集后重试。",
+                )
 
-        if (requestedEpisode > 1) {
-            step = PlaybackStep.SELECTING_EPISODE
+            if (requestedEpisode > 1) {
+                step = PlaybackStep.SELECTING_EPISODE
+                onProgress(
+                    PlaybackProgress(
+                        step = step,
+                        message = "正在选择第 $requestedEpisode 集",
+                        title = detail.title,
+                        source = detail.source,
+                        episode = requestedEpisode,
+                        attemptedSources = attemptedSources,
+                    ),
+                )
+                ensureActive(isActive)
+                val episodeTap = device.tap(
+                    nodeId = episodeEntry.nodeId,
+                    expectedText = episodeEntry.label,
+                    expectedBounds = episodeEntry.bounds,
+                )
+                if (!episodeTap.success) {
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                        message = episodeTap.error ?: "选择剧集失败",
+                        suggestion = "请在电视上手动选择剧集后重试。",
+                    )
+                }
+                ensureActive(isActive)
+                observation = device.observe()
+                detail = PlaybackUiParser.parse(observation)
+            }
+
+            step = PlaybackStep.STARTING
             onProgress(
                 PlaybackProgress(
                     step = step,
-                    message = "正在选择第 $requestedEpisode 集",
+                    message = "正在起播第 $requestedEpisode 集",
                     title = detail.title,
                     source = detail.source,
                     episode = requestedEpisode,
                     attemptedSources = attemptedSources,
                 ),
             )
-            ensureActive(isActive)
-            val episodeTap = device.tap(
-                nodeId = episodeEntry.nodeId,
-                expectedText = episodeEntry.label,
-                expectedBounds = episodeEntry.bounds,
-            )
-            if (!episodeTap.success) {
-                return DetailAttempt.Failure(
-                    step = step,
-                    errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
-                    message = episodeTap.error ?: "选择剧集失败",
-                    suggestion = "请在电视上手动选择剧集后重试。",
-                )
-            }
-            ensureActive(isActive)
-            observation = device.observe()
-            detail = PlaybackUiParser.parse(observation)
-        }
-
-        step = PlaybackStep.STARTING
-        onProgress(
-            PlaybackProgress(
-                step = step,
-                message = "正在起播第 $requestedEpisode 集",
-                title = detail.title,
-                source = detail.source,
-                episode = requestedEpisode,
-                attemptedSources = attemptedSources,
-            ),
-        )
-        if (!playbackAlreadyVisible(detail)) {
-            ensureActive(isActive)
-            val start = device.pressKey(Key.DPAD_CENTER)
-            if (!start.success) {
-                return DetailAttempt.Failure(
-                    step = step,
-                    errorCode = PlaybackErrorCode.PLAYBACK_NOT_STARTED,
-                    message = start.error ?: "起播按键失败",
-                    suggestion = "请在电视上手动起播后重试。",
-                    playerVisible = detail.playerVisible,
-                )
+            if (!playbackAlreadyVisible(detail)) {
+                ensureActive(isActive)
+                // 盲按确认键前先检查焦点，避免默认焦点落在付费/登录按钮上。
+                val focusBlock = focusedBlock(observation)
+                if (focusBlock != null) {
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.SOURCE_BLOCKED,
+                        message = blockMessage(focusBlock.reason),
+                        suggestion = "焦点在付费或登录控件上，已停止操作。",
+                        retryable = true,
+                        skipReason = focusBlock.reason,
+                        playerVisible = false,
+                    )
+                }
+                val start = device.pressKey(Key.DPAD_CENTER)
+                if (!start.success) {
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.PLAYBACK_NOT_STARTED,
+                        message = start.error ?: "起播按键失败",
+                        suggestion = "请在电视上手动起播后重试。",
+                        playerVisible = detail.playerVisible,
+                    )
+                }
             }
         }
 
@@ -420,7 +436,7 @@ class PlaybackOrchestrator(
                 mediaState = verification.mediaState,
                 retryable = verification.skipReason != null,
                 skipReason = verification.skipReason,
-                playerVisible = verification.snapshot.playerVisible,
+                playerVisible = verification.playerSeen,
             )
         }
 
@@ -670,6 +686,15 @@ class PlaybackOrchestrator(
 
     private fun playbackAlreadyVisible(snapshot: PlaybackUiSnapshot): Boolean =
         snapshot.playerVisible
+
+    /** 确认键可能激活当前焦点控件；焦点文本命中付费/登录时拒绝操作。 */
+    private fun focusedBlock(observation: Observation): SourceBlock? {
+        val focused = observation.flattenNodes().firstOrNull { it.focused } ?: return null
+        val text = focused.displayText() ?: return null
+        return SourceBlockClassifier.classifyTexts(
+            listOf(SourceTextSignal(text = text, clickable = focused.clickable)),
+        )
+    }
 
     private fun now(): Long = clock.nowMillis()
 

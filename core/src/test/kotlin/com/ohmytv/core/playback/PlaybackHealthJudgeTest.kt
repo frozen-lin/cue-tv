@@ -26,7 +26,7 @@ class PlaybackHealthJudgeTest {
         val assessment = PlaybackHealthJudge.assess(
             screenshotBlack = true,
             uiHasContent = true,
-            mediaState = PlaybackState.UNKNOWN,
+            mediaState = PlaybackState.IDLE,
         )
 
         assertTrue(assessment.failed)
@@ -35,6 +35,18 @@ class PlaybackHealthJudgeTest {
             setOf(PlaybackHealthSignal.BLACK_SCREENSHOT, PlaybackHealthSignal.NO_PLAYBACK),
             assessment.signals,
         )
+    }
+
+    @Test
+    fun `媒体状态未知不算无播放信号`() {
+        val assessment = PlaybackHealthJudge.assess(
+            screenshotBlack = true,
+            uiHasContent = true,
+            mediaState = PlaybackState.UNKNOWN,
+        )
+
+        assertFalse(assessment.failed)
+        assertEquals(setOf(PlaybackHealthSignal.BLACK_SCREENSHOT), assessment.signals)
     }
 
     @Test

@@ -212,21 +212,23 @@ object SourceBlockClassifier {
 
     private val PURCHASE_STRONG_PHRASES = listOf(
         "试看结束", "立即购买", "付费观看", "开通付费", "购买后观看", "付费后观看",
+        "立即开通", "确认支付", "微信支付", "支付宝支付",
     )
     private val LOGIN_PHRASES = listOf(
-        "请登录", "请先登录", "登录后", "立即登录", "去登录", "登录观看",
+        "请登录", "请先登录", "立即登录", "去登录", "登录观看",
     )
     private val VIP_PHRASES = listOf(
         "vip专享", "vip会员", "会员专享", "仅限会员", "开通会员", "开通vip",
-        "会员付费", "会员内容",
     )
     private val VIP_NAME_KEYWORDS = listOf("vip", "会员")
     private val LOGIN_NAME_KEYWORDS = listOf("登录")
-    private val PURCHASE_SHORT_KEYWORDS = listOf("购买", "付费", "充值")
+    private val PURCHASE_SHORT_KEYWORDS = listOf(
+        "购买", "付费", "充值", "开通", "续费", "支付", "解锁", "升级会员",
+    )
     private val VIP_SHORT_KEYWORDS = listOf("vip", "会员")
     private val LOGIN_SHORT_KEYWORDS = listOf("登录")
     private val EXACT_LABELS = setOf(
-        "vip", "会员", "登录", "购买", "付费", "充值",
+        "vip", "会员", "登录", "购买", "付费", "充值", "开通", "支付",
     )
 }
 
@@ -246,7 +248,8 @@ object PlaybackHealthJudge {
             if (!uiHasContent) {
                 add(PlaybackHealthSignal.NO_UI_CONTENT)
             }
-            if (mediaState != null && !mediaState.isPlaybackPositive()) {
+            if (mediaState == PlaybackState.IDLE) {
+                // UNKNOWN 表示读取失败或无法判断，不能当作“没有播放”的证据。
                 add(PlaybackHealthSignal.NO_PLAYBACK)
             }
         }
@@ -270,11 +273,6 @@ object PlaybackHealthJudge {
             val text = node.displayText()
             !text.isNullOrBlank() && node.resourceName() != "tvPlayUrl"
         }
-    }
-
-    private fun PlaybackState.isPlaybackPositive(): Boolean = when (this) {
-        PlaybackState.PLAYING, PlaybackState.PAUSED, PlaybackState.BUFFERING -> true
-        else -> false
     }
 
     private const val MIN_SIGNALS_FOR_FAILURE = 2

@@ -49,6 +49,12 @@ class SourceFallbackCommandTest {
                     PlaybackServerFixtures.detailObservation(
                         source = "来源：热播 $secret",
                         quickSearch = true,
+                        playerVisible = true,
+                        fullscreen = true,
+                    ),
+                    PlaybackServerFixtures.detailObservation(
+                        source = "来源：热播 $secret",
+                        quickSearch = true,
                     ),
                     PlaybackServerFixtures.quickSearchObservation(
                         listOf("热播 $secret", "玩偶哥哥┃4K弹幕"),
@@ -59,7 +65,8 @@ class SourceFallbackCommandTest {
                     ),
                 ),
                 mediaStates = listOf(
-                    MediaState(playbackState = PlaybackState.UNKNOWN),
+                    MediaState(playbackState = PlaybackState.IDLE),
+                    MediaState(playbackState = PlaybackState.IDLE),
                     MediaState(playbackState = PlaybackState.PLAYING, positionMs = 1_000L),
                 ),
                 screenshots = listOf(
@@ -144,10 +151,19 @@ class SourceFallbackCommandTest {
                     PlaybackServerFixtures.detailObservation(
                         source = "来源：热播┃多线",
                         quickSearch = true,
+                        playerVisible = true,
+                        fullscreen = true,
+                    ),
+                    PlaybackServerFixtures.detailObservation(
+                        source = "来源：热播┃多线",
+                        quickSearch = true,
                     ),
                     PlaybackServerFixtures.quickSearchEmptyObservation(),
                 ),
-                mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+                mediaStates = listOf(
+                    MediaState(playbackState = PlaybackState.IDLE),
+                    MediaState(playbackState = PlaybackState.IDLE),
+                ),
                 screenshots = listOf(Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = true)),
             ),
             deviceStatus = com.ohmytv.testkit.FakeDeviceGateway.DEFAULT_STATUS.copy(

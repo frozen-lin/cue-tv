@@ -102,6 +102,7 @@ internal fun realDetailObservation(
     source: String = "来源：玩偶哥哥┃4K弹幕",
     quickSearch: Boolean = false,
     blockedButton: String? = null,
+    blockedButtonFocused: Boolean = false,
 ): Observation {
     val nodes = mutableListOf<UiNode>()
     nodes += fixtureNode(
@@ -182,6 +183,7 @@ internal fun realDetailObservation(
             className = "android.widget.Button",
             bounds = Bounds(1400, 1000, 1700, 1060),
             clickable = true,
+            focused = blockedButtonFocused,
         )
     }
     return Observation(packageName = "com.huawei.himovceie", nodes = nodes)

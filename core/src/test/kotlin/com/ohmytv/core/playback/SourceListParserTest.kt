@@ -52,6 +52,27 @@ class SourceListParserTest {
     }
 
     @Test
+    fun `快速搜索页即使带搜索摘要也能解析`() {
+        val base = realQuickSearchObservation(
+            listOf(QuickSourceFixture("玩偶哥哥┃4K弹幕")),
+        )
+        val observation = base.copy(
+            nodes = base.nodes + fixtureNode(
+                nodeId = "0.0",
+                text = "搜索(1/32)",
+                resourceId = "com.huawei.himovceie:id/mSearchTitle",
+                bounds = com.ohmytv.core.device.Bounds(0, 0, 400, 40),
+            ),
+        )
+
+        val snapshot = SourceListParser.parse(observation)
+
+        assertTrue(snapshot.found)
+        assertEquals(1, snapshot.sources.size)
+        assertEquals("玩偶哥哥┃4K弹幕", snapshot.sources.single().name)
+    }
+
+    @Test
     fun `搜索结果页不会被误判为快速搜索页`() {
         val snapshot = SourceListParser.parse(realSearchObservation())
 
