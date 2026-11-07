@@ -15,6 +15,8 @@ object SensitiveTextRedactor {
         "(?i)(access_token|token|secret|password|api_key|apikey|authorization)\\s*[=:]\\s*\\S+",
     )
     private val PLAY_URL_RESOURCE = Regex("(?i)tvPlayUrl")
+    // 裸 Key（没有 api_key= 标签）也可能出现在设置页或日志片段中。
+    private val BARE_API_KEY_PATTERN = Regex("\\b(sk|rk|pk)-[A-Za-z0-9_-]{8,}\\b")
 
     fun redact(text: String?): String? {
         val trimmed = text?.trim().orEmpty()
@@ -28,6 +30,7 @@ object SensitiveTextRedactor {
         result = URL_PATTERN.replace(result, MASK)
         result = M3U8_PATTERN.replace(result, MASK)
         result = CREDENTIAL_PATTERN.replace(result, MASK)
+        result = BARE_API_KEY_PATTERN.replace(result, MASK)
         return result
     }
 

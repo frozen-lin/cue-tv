@@ -50,6 +50,14 @@ class SensitiveTextRedactorTest {
     }
 
     @Test
+    fun `裸 API Key 被隐藏`() {
+        val masked = SensitiveTextRedactor.redact("key sk-abcdefgh12345678")
+
+        assertFalse(masked!!.contains("abcdefgh"))
+        assertTrue(masked.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
     fun `播放地址标签和 tvPlayUrl 节点整段隐藏`() {
         assertEquals(
             SensitiveTextRedactor.MASK,
