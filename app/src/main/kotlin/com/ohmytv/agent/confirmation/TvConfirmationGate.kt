@@ -31,6 +31,11 @@ class TvConfirmationGate(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
+            try {
+                ui.dismiss()
+            } catch (_: Exception) {
+                // 忽略关闭失败。
+            }
             return AgentConfirmationDecision.DENIED
         }
         return try {

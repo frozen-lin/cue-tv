@@ -76,11 +76,11 @@ object PopupClassifier {
             if (AD_STRONG.any { it in text }) {
                 return PopupKind.ADVERTISEMENT
             }
+            // 只有广告短标签可以直接命中；更新和评分必须出现明确弹窗短语，
+            // 避免把详情页的“评分”或设置页的“更新”当成弹窗。
             val label = raw.trim()
-            if (label.length <= MAX_SHORT_LABEL_LENGTH) {
-                if (text in UPDATE_EXACT) return PopupKind.UPDATE
-                if (text in RATING_EXACT) return PopupKind.RATING
-                if (text in AD_EXACT) return PopupKind.ADVERTISEMENT
+            if (label.length <= MAX_SHORT_LABEL_LENGTH && text in AD_EXACT) {
+                return PopupKind.ADVERTISEMENT
             }
         }
         return null
@@ -117,11 +117,9 @@ object PopupClassifier {
     private val UPDATE_STRONG = listOf(
         "发现新版本", "版本更新", "版本升级", "立即更新", "新版本",
     )
-    private val UPDATE_EXACT = setOf("更新")
     private val RATING_STRONG = listOf(
         "给个好评", "喜欢这个应用吗", "给我们评分", "五星好评", "请给我们评分",
     )
-    private val RATING_EXACT = setOf("评分", "好评")
 }
 
 /** 一次弹窗关闭尝试的结果。 */

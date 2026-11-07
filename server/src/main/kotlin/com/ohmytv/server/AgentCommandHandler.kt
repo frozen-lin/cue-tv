@@ -156,17 +156,6 @@ internal class AgentCommandHandler(
         request: AgentConfirmationRequest,
         decision: AgentConfirmationDecision,
     ) {
-        controller.auditLogger.log(
-            AuditEvent(
-                timestampMs = clock.nowMillis(),
-                path = AuditPath.SLOW,
-                type = AuditEventType.CONFIRM_RESULT,
-                resultSummary = request.action,
-                success = decision == AgentConfirmationDecision.APPROVED,
-                confirmationId = request.id,
-                detail = decision.name,
-            ),
-        )
         try {
             send(
                 ServerMessage.ConfirmResult(

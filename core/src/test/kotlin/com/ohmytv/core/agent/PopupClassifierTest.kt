@@ -85,6 +85,16 @@ class PopupClassifierTest {
     }
 
     @Test
+    fun `详情页评分和取消按钮不会被当成评分弹窗`() {
+        val page = observation(
+            node("0.0", text = "评分 8.5"),
+            node("0.1", text = "取消", clickable = true),
+        )
+
+        assertNull(PopupClassifier.classify(page))
+    }
+
+    @Test
     fun `普通页面的取消按钮不会被当成弹窗`() {
         val page = observation(
             node("0.0", text = "首页"),

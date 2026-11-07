@@ -41,9 +41,10 @@ internal class ConfirmationPanelView(
         addView(titleView("需要确认"))
         addView(bodyView("动作：${request.action}", 24f, Color.WHITE))
         addView(bodyView(request.reason, 20f, COLOR_MUTED))
+        val timeoutSeconds = (machine.timeoutMs / 1_000L).coerceAtLeast(1L)
         addView(
             bodyView(
-                "使用遥控器方向键选择，按确认键执行；15 秒无操作将自动拒绝。",
+                "使用遥控器方向键选择，按确认键执行；${timeoutSeconds} 秒无操作将自动拒绝。",
                 18f,
                 COLOR_INFO,
             ),
