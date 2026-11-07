@@ -12,6 +12,8 @@ enum class PlaybackStep {
     VERIFYING,
     PLAYING,
     FULLSCREEN,
+    /** 正在打开快速搜索并切换到其他来源。 */
+    SWITCHING_SOURCE,
     DONE,
 }
 
@@ -26,6 +28,12 @@ enum class PlaybackErrorCode {
     DETAIL_NOT_REACHED,
     EPISODE_NOT_FOUND,
     PLAYBACK_NOT_STARTED,
+    /** 当前来源被 VIP、登录或购买提示阻断。 */
+    SOURCE_BLOCKED,
+    /** 快速搜索页没有其他可用来源。 */
+    NO_USABLE_SOURCE,
+    /** 已尝试所有来源，均无法播放。 */
+    ALL_SOURCES_FAILED,
     TIMEOUT,
     INTERNAL_ERROR,
 }
@@ -55,6 +63,10 @@ data class PlaybackProgress(
     val episode: Int? = null,
     val mediaState: MediaState? = null,
     val fullscreen: Boolean = false,
+    /** 已尝试的来源及跳过原因，供网页展示。 */
+    val attemptedSources: List<SourceAttempt> = emptyList(),
+    /** 最终成功播放的来源。 */
+    val finalSource: String? = null,
 )
 
 /** 编排最终结果。 */
@@ -71,6 +83,10 @@ data class PlaybackResult(
     val error: String? = null,
     val suggestion: String? = null,
     val warnings: List<String> = emptyList(),
+    /** 已尝试的来源及跳过原因。 */
+    val attemptedSources: List<SourceAttempt> = emptyList(),
+    /** 最终成功播放的来源。 */
+    val finalSource: String? = null,
 )
 
 /** 播放编排的超时和轮询参数；所有步骤都必须有界。 */
@@ -81,6 +97,14 @@ data class PlaybackConfig(
     val fullscreenTimeoutMs: Long = 4_000L,
     val overallTimeoutMs: Long = 45_000L,
     val maxConsecutiveObservationErrors: Int = 3,
+    /** 换源时最多尝试的来源数量（含首个来源）。 */
+    val maxSources: Int = 6,
+    /** 单个来源的等待和起播确认超时。 */
+    val sourceAttemptTimeoutMs: Long = 20_000L,
+    /** 换源阶段的总超时，避免来源多时无限延长。 */
+    val fallbackOverallTimeoutMs: Long = 120_000L,
+    /** 关闭后只保留原有单源行为，便于兼容和排查。 */
+    val sourceFallbackEnabled: Boolean = true,
 ) {
     init {
         require(detailTimeoutMs > 0) { "详情页超时必须大于 0" }
@@ -89,5 +113,8 @@ data class PlaybackConfig(
         require(fullscreenTimeoutMs > 0) { "全屏确认超时必须大于 0" }
         require(overallTimeoutMs > 0) { "总超时必须大于 0" }
         require(maxConsecutiveObservationErrors > 0) { "观测错误上限必须大于 0" }
+        require(maxSources > 0) { "最大来源数必须大于 0" }
+        require(sourceAttemptTimeoutMs > 0) { "单源超时必须大于 0" }
+        require(fallbackOverallTimeoutMs > 0) { "换源总超时必须大于 0" }
     }
 }

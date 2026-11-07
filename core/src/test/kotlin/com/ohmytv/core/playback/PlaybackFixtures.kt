@@ -99,6 +99,9 @@ internal fun realDetailObservation(
     playerVisible: Boolean = false,
     fullscreen: Boolean = false,
     previewFullscreen: Boolean = false,
+    source: String = "来源：玩偶哥哥┃4K弹幕",
+    quickSearch: Boolean = false,
+    blockedButton: String? = null,
 ): Observation {
     val nodes = mutableListOf<UiNode>()
     nodes += fixtureNode(
@@ -109,7 +112,7 @@ internal fun realDetailObservation(
     )
     nodes += fixtureNode(
         nodeId = "0.1",
-        text = "来源：玩偶哥哥┃4K弹幕",
+        text = source,
         resourceId = "com.huawei.himovceie:id/tvSite",
         bounds = Bounds(825, 69, 1200, 103),
     )
@@ -161,11 +164,36 @@ internal fun realDetailObservation(
         resourceId = "com.huawei.himovceie:id/tvPlayUrl",
         bounds = Bounds(0, 0, 1, 1),
     )
+    if (quickSearch) {
+        nodes += fixtureNode(
+            nodeId = "0.10",
+            text = "快速搜索",
+            resourceId = "com.huawei.himovceie:id/tvQuickSearch",
+            className = "android.widget.Button",
+            bounds = Bounds(1600, 1000, 1880, 1060),
+            clickable = true,
+        )
+    }
+    if (blockedButton != null) {
+        nodes += fixtureNode(
+            nodeId = "0.11",
+            text = blockedButton,
+            resourceId = "com.huawei.himovceie:id/vipButton",
+            className = "android.widget.Button",
+            bounds = Bounds(1400, 1000, 1700, 1060),
+            clickable = true,
+        )
+    }
     return Observation(packageName = "com.huawei.himovceie", nodes = nodes)
 }
 
 /** 假影视仓详情页：剧集按钮与显式播放按钮。 */
-internal fun mockDetailObservation(episodeCount: Int = 3): Observation {
+internal fun mockDetailObservation(
+    episodeCount: Int = 3,
+    source: String = "玩偶哥哥 | 4K弹幕",
+    quickSearch: Boolean = false,
+    blockedButton: String? = null,
+): Observation {
     val nodes = mutableListOf<UiNode>()
     nodes += fixtureNode(
         nodeId = "0.0",
@@ -175,7 +203,7 @@ internal fun mockDetailObservation(episodeCount: Int = 3): Observation {
     )
     nodes += fixtureNode(
         nodeId = "0.1",
-        text = "玩偶哥哥 | 4K弹幕",
+        text = source,
         resourceId = "com.ohmytv.mockapp:id/mock_source_name",
         bounds = Bounds(40, 110, 600, 150),
     )
@@ -204,6 +232,26 @@ internal fun mockDetailObservation(episodeCount: Int = 3): Observation {
         bounds = Bounds(40, 700, 300, 780),
         clickable = true,
     )
+    if (quickSearch) {
+        nodes += fixtureNode(
+            nodeId = "0.4",
+            text = "快速搜索",
+            resourceId = "com.ohmytv.mockapp:id/mock_quick_search",
+            className = "android.widget.Button",
+            bounds = Bounds(40, 800, 300, 860),
+            clickable = true,
+        )
+    }
+    if (blockedButton != null) {
+        nodes += fixtureNode(
+            nodeId = "0.5",
+            text = blockedButton,
+            resourceId = "com.ohmytv.mockapp:id/mock_buy_button",
+            className = "android.widget.Button",
+            bounds = Bounds(40, 880, 300, 940),
+            clickable = true,
+        )
+    }
     return Observation(packageName = "com.ohmytv.mockapp", nodes = nodes)
 }
 
@@ -235,7 +283,91 @@ internal fun mockPlayerObservation(playing: Boolean = true): Observation = Obser
     ),
 )
 
-/** 测试用设备状态：可根据需要打开媒体状态和截图能力。 */
+/** 快速搜索页中的一个来源。 */
+internal data class QuickSourceFixture(
+    val source: String,
+    val title: String = "庆余年 第一季",
+    val note: String = "完结",
+)
+
+/** 真实影视仓快速搜索页：mGridView + 每行 tvName 文本。 */
+internal fun realQuickSearchObservation(
+    sources: List<QuickSourceFixture> = listOf(
+        QuickSourceFixture("玩偶哥哥┃4K弹幕"),
+        QuickSourceFixture("热播┃多线"),
+    ),
+): Observation {
+    val nodes = mutableListOf<UiNode>()
+    nodes += fixtureNode(
+        nodeId = "0.1",
+        text = "庆余年",
+        resourceId = "com.huawei.himovceie:id/tvSearchWord",
+        bounds = Bounds(30, 105, 270, 169),
+        clickable = true,
+    )
+    nodes += fixtureNode(
+        nodeId = "0.2",
+        resourceId = "com.huawei.himovceie:id/mGridView",
+        className = "android.widget.GridView",
+        bounds = Bounds(270, 105, 1920, 1080),
+    )
+    sources.forEachIndexed { index, item ->
+        val cardPath = "0.2.$index"
+        nodes += fixtureNode(
+            nodeId = cardPath,
+            bounds = Bounds(294, 300 + index * 70, 1880, 370 + index * 70),
+            clickable = true,
+        )
+        nodes += fixtureNode(
+            nodeId = "$cardPath.0",
+            text = "${item.source}  ${item.title}  ${item.note}",
+            resourceId = "com.huawei.himovceie:id/tvName",
+            bounds = Bounds(294, 300 + index * 70, 1880, 370 + index * 70),
+        )
+    }
+    return Observation(packageName = "com.huawei.himovceie", nodes = nodes)
+}
+
+/** 快速搜索空状态。 */
+internal fun realQuickSearchEmptyObservation(): Observation = Observation(
+    packageName = "com.huawei.himovceie",
+    nodes = listOf(
+        fixtureNode(
+            nodeId = "0.0",
+            text = "其他数据源中的相关资源, 没有找到可以尝试选词重搜",
+            bounds = Bounds(443, 166, 1477, 208),
+        ),
+        fixtureNode(
+            nodeId = "0.2",
+            resourceId = "com.huawei.himovceie:id/mGridView",
+            className = "android.widget.GridView",
+            bounds = Bounds(443, 313, 1477, 913),
+        ),
+    ),
+)
+
+/** 假影视仓的来源选择面板。 */
+internal fun mockSourcePanelObservation(
+    sources: List<String> = listOf(
+        "玩偶哥哥 | 4K弹幕 · 可用",
+        "热播 | 多线 · 黑屏源",
+        "VIP专享 | 会员 · VIP",
+    ),
+): Observation = Observation(
+    packageName = "com.ohmytv.mockapp",
+    nodes = sources.mapIndexed { index, label ->
+        fixtureNode(
+            nodeId = "0.1.$index",
+            text = label,
+            resourceId = "com.ohmytv.mockapp:id/mock_source_item_$index",
+            className = "android.widget.Button",
+            bounds = Bounds(40, 300 + index * 70, 1880, 360 + index * 70),
+            clickable = true,
+        )
+    },
+)
+
+
 internal fun playbackStatus(
     mediaState: Boolean = true,
     screenshot: Boolean = true,

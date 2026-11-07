@@ -28,6 +28,8 @@ data class PlaybackUiSnapshot(
     val episodes: List<EpisodeEntry> = emptyList(),
     val previewNodeId: String? = null,
     val playButtonNodeId: String? = null,
+    /** 详情页“快速搜索”入口，换源时使用。 */
+    val quickSearchNodeId: String? = null,
     val playerStateText: String? = null,
     val stateNodeId: String? = null,
 )
@@ -67,6 +69,7 @@ object PlaybackUiParser {
     )
     private val EPISODE_NUMBER_PATTERN = Regex("(\\d+)")
     private val MOCK_EPISODE_PREFIX = "mock_episode_"
+    private val QUICK_SEARCH_IDS = setOf("tvQuickSearch", "mock_quick_search")
 
     fun parse(observation: Observation): PlaybackUiSnapshot {
         val nodes = observation.flattenNodes()
@@ -101,6 +104,7 @@ object PlaybackUiParser {
             episodes = parseEpisodes(nodes),
             previewNodeId = previewNode?.nodeId,
             playButtonNodeId = nodes.firstOrNull { it.resourceName() == "mock_play_button" }?.nodeId,
+            quickSearchNodeId = nodes.firstOrNull { it.resourceName() in QUICK_SEARCH_IDS }?.nodeId,
             playerStateText = stateNode?.displayText(),
             stateNodeId = stateNode?.nodeId,
         )
