@@ -1,0 +1,200 @@
+package com.onmytv.server
+
+import com.onmytv.core.device.DeviceGateway
+import com.onmytv.core.llm.LlmClient
+import com.onmytv.core.pairing.IssuedPairingToken
+import com.onmytv.core.pairing.PairingFailure
+import com.onmytv.core.pairing.PairingResult
+import com.onmytv.core.pairing.PairingTokenStore
+import com.onmytv.core.session.ControlSessionRegistry
+import com.onmytv.core.session.SessionStore
+import com.onmytv.core.session.SessionValidation
+import com.onmytv.core.time.Clock
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** TV 端连接状态，供 Android UI 直接展示。 */
+enum class TvConnectionState {
+    AWAITING_PAIRING,
+    PAIRED,
+    CONNECTED,
+    DISCONNECTED,
+}
+
+/** 暴露给 TV 端 UI 的事件。 */
+sealed interface TvAgentEvent {
+    data class PairingSucceeded(val clientIp: String) : TvAgentEvent
+
+    data class PairingRejected(val message: String) : TvAgentEvent
+
+    data class TextReceived(val text: String) : TvAgentEvent
+
+    data class CancelRequested(val clientIp: String) : TvAgentEvent
+
+    data class SessionClosed(val reason: String) : TvAgentEvent
+
+    data class ServerFailed(val message: String) : TvAgentEvent
+}
+
+sealed interface PairingOutcome {
+    data class Success(
+        val sessionToken: String,
+        val sessionExpiresAtMillis: Long,
+    ) : PairingOutcome
+
+    data class Failure(
+        val reason: PairingFailure,
+        val message: String,
+    ) : PairingOutcome
+}
+
+/**
+ * 服务器状态中心。
+ *
+ * Ktor 路由只负责协议转换，配对、会话、单连接闸门和 UI 事件都收敛在这里。
+ * 该对象不依赖 Android，可在 JVM 测试宿主与应用中复用。
+ */
+class TvAgentController(
+    private val clock: Clock,
+    val config: TvAgentConfig = TvAgentConfig(),
+    /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
+    val deviceGateway: DeviceGateway? = null,
+    /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
+    val llmClient: LlmClient? = null,
+) {
+    private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
+    private val sessionStore = SessionStore(clock, config.sessionTtlMillis)
+    private val controlRegistry = ControlSessionRegistry()
+    private val pairingRateLimiter = IpRateLimiter(clock, maxRequests = 10, windowMillis = 60_000L)
+    private val webSocketRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
+    private val unauthenticatedConnections = UnauthenticatedConnectionLimiter(maxConnections = 8)
+
+    private val _pairingToken = MutableStateFlow<String?>(null)
+    val pairingToken: StateFlow<String?> = _pairingToken.asStateFlow()
+
+    private val _pairingExpiresAtMillis = MutableStateFlow<Long?>(null)
+    val pairingExpiresAtMillis: StateFlow<Long?> = _pairingExpiresAtMillis.asStateFlow()
+
+    private val _lastText = MutableStateFlow<String?>(null)
+    val lastText: StateFlow<String?> = _lastText.asStateFlow()
+
+    private val _connection = MutableStateFlow(TvConnectionState.AWAITING_PAIRING)
+    val connection: StateFlow<TvConnectionState> = _connection.asStateFlow()
+
+    private val _serverError = MutableStateFlow<String?>(null)
+    val serverError: StateFlow<String?> = _serverError.asStateFlow()
+
+    private val _events = MutableSharedFlow<TvAgentEvent>(extraBufferCapacity = 32)
+    val events: SharedFlow<TvAgentEvent> = _events.asSharedFlow()
+
+    /** 签发新的配对令牌，并更新二维码所需的明文令牌。令牌轮换不改变连接状态。 */
+    fun issuePairingToken(): IssuedPairingToken {
+        val issued = pairingStore.issue()
+        publishPairingToken(issued)
+        return issued
+    }
+
+    /** 兑换配对令牌。成功后会创建 24 小时控制会话。 */
+    fun redeemPairing(rawToken: String, clientIp: String): PairingOutcome {
+        return when (val result = pairingStore.redeem(rawToken, clientIp)) {
+            is PairingResult.Success -> {
+                val session = sessionStore.create()
+                // 已使用的二维码立即换成新令牌，避免电视长时间展示失效二维码。
+                publishPairingToken(pairingStore.issue())
+                // 已有手机在控制时，新设备的配对不能把界面状态改回“等待连接”。
+                if (_connection.value != TvConnectionState.CONNECTED) {
+                    _connection.value = TvConnectionState.PAIRED
+                }
+                _events.tryEmit(TvAgentEvent.PairingSucceeded(clientIp))
+                PairingOutcome.Success(
+                    sessionToken = session.token,
+                    sessionExpiresAtMillis = session.expiresAtMillis,
+                )
+            }
+
+            is PairingResult.Failure -> {
+                val message = pairingFailureMessage(result.reason)
+                _events.tryEmit(TvAgentEvent.PairingRejected(message))
+                PairingOutcome.Failure(reason = result.reason, message = message)
+            }
+        }
+    }
+
+    fun validateSession(rawToken: String): SessionValidation = sessionStore.validate(rawToken)
+
+    fun revokeSession(rawToken: String) = sessionStore.revoke(rawToken)
+
+    /** 尝试让某个 WebSocket 连接取得控制权。 */
+    fun beginControl(sessionId: String, connectionId: String): Boolean =
+        controlRegistry.tryAcquire(sessionId, connectionId)
+
+    /** 当前连接是否仍持有控制权。同一会话的新连接接管后，旧连接会失去控制权。 */
+    fun isControlOwner(connectionId: String): Boolean =
+        controlRegistry.isActiveConnection(connectionId)
+
+    /** 连接结束时释放控制权，只有持有者调用才会生效。 */
+    fun endControl(connectionId: String) {
+        controlRegistry.release(connectionId)
+    }
+
+    fun onConnectionOpened() {
+        _connection.value = TvConnectionState.CONNECTED
+    }
+
+    fun onConnectionClosed(reason: String) {
+        // 如果同一会话的新连接已经接管，旧连接的关闭不能把 UI 改回未连接。
+        if (!controlRegistry.isActive() && _connection.value == TvConnectionState.CONNECTED) {
+            _connection.value = TvConnectionState.DISCONNECTED
+        }
+        _events.tryEmit(TvAgentEvent.SessionClosed(reason))
+    }
+
+    private fun publishPairingToken(issued: IssuedPairingToken) {
+        _pairingToken.value = issued.token
+        _pairingExpiresAtMillis.value = issued.expiresAtMillis
+    }
+
+    fun onTextReceived(text: String) {
+        _lastText.value = text
+        _events.tryEmit(TvAgentEvent.TextReceived(text))
+    }
+
+    fun onCancelRequested(clientIp: String) {
+        _events.tryEmit(TvAgentEvent.CancelRequested(clientIp))
+    }
+
+    fun nowMillis(): Long = clock.nowMillis()
+
+    fun allowPairingRequest(clientIp: String): Boolean = pairingRateLimiter.allow(clientIp)
+
+    fun allowWebSocketUpgrade(clientIp: String): Boolean = webSocketRateLimiter.allow(clientIp)
+
+    fun tryAcquireUnauthenticatedConnection(): Boolean =
+        unauthenticatedConnections.tryAcquire()
+
+    fun releaseUnauthenticatedConnection() {
+        unauthenticatedConnections.release()
+    }
+
+    fun unauthenticatedConnectionCount(): Int = unauthenticatedConnections.activeCount()
+
+    fun reportServerError(message: String) {
+        _serverError.value = message
+        _events.tryEmit(TvAgentEvent.ServerFailed(message))
+    }
+
+    fun clearServerError() {
+        _serverError.value = null
+    }
+
+    private fun pairingFailureMessage(reason: PairingFailure): String = when (reason) {
+        PairingFailure.UNKNOWN_TOKEN -> "配对失败：令牌无效，请重新扫码"
+        PairingFailure.EXPIRED -> "配对失败：令牌已过期，请重新扫码"
+        PairingFailure.ALREADY_USED -> "配对失败：令牌已被使用，请重新扫码"
+        PairingFailure.IP_MISMATCH -> "配对失败：令牌与当前设备不匹配"
+    }
+}

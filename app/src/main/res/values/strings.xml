@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">电视语音代理</string>
-    <string name="starting">电视语音代理启动中</string>
+    <string name="pair_scan_hint">用手机扫描二维码，无需安装 App</string>
+    <string name="address_unknown">未获取到局域网 IP，请检查网络连接</string>
+    <string name="address_unavailable">访问地址：不可用</string>
+    <string name="address_format">访问地址：http://%1$s:%2$d</string>
+    <string name="pairing_starting">服务启动中</string>
+    <string name="pairing_waiting">等待手机扫码配对</string>
+    <string name="pairing_paired">手机已配对，等待连接</string>
+    <string name="pairing_connected">手机已连接</string>
+    <string name="pairing_disconnected">手机连接已断开，可用原会话重连</string>
+    <string name="last_text_none">最近收到：暂无</string>
+    <string name="last_text_format">最近收到：%1$s</string>
+    <string name="notification_channel_name">电视语音代理服务</string>
+    <string name="notification_channel_description">在局域网内提供手机配对与文字控制服务</string>
+    <string name="notification_title">电视语音代理</string>
+    <string name="notification_text">局域网服务运行中，等待手机连接</string>
 </resources>

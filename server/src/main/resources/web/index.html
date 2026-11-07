@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0d1117">
+    <title>电视语音代理</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0d1117;
+            --panel: #161b22;
+            --border: #30363d;
+            --text: #e6edf3;
+            --muted: #8b949e;
+            --accent: #3fb950;
+            --warn: #d29922;
+            --error: #f85149;
+            --info: #58a6ff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Microsoft YaHei", sans-serif;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            padding: max(20px, env(safe-area-inset-top)) 16px
+                max(24px, env(safe-area-inset-bottom));
+        }
+
+        main {
+            width: 100%;
+            max-width: 640px;
+        }
+
+        header {
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            margin: 0 0 6px;
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+
+        .hint {
+            margin: 0;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 16px;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+
+        .status-dot {
+            flex: 0 0 auto;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--muted);
+        }
+
+        .status[data-kind="ok"] .status-dot { background: var(--accent); }
+        .status[data-kind="warn"] .status-dot { background: var(--warn); }
+        .status[data-kind="error"] .status-dot { background: var(--error); }
+        .status[data-kind="info"] .status-dot { background: var(--info); }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 108px;
+            resize: vertical;
+            padding: 14px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: #0b0f14;
+            color: var(--text);
+            font-size: 18px;
+            line-height: 1.5;
+            font-family: inherit;
+            outline: none;
+        }
+
+        textarea:focus {
+            border-color: var(--info);
+        }
+
+        button {
+            width: 100%;
+            min-height: 52px;
+            border: 0;
+            border-radius: 12px;
+            background: var(--accent);
+            color: #06110a;
+            font-size: 18px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+        }
+
+        button:active {
+            filter: brightness(0.9);
+        }
+
+        .log-title {
+            margin: 0 0 10px;
+            color: var(--muted);
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .log {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 36vh;
+            overflow-y: auto;
+        }
+
+        .log-entry {
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 15px;
+            line-height: 1.55;
+            word-break: break-word;
+            white-space: pre-wrap;
+        }
+
+        .log-entry .role {
+            display: block;
+            margin-bottom: 4px;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .log-entry[data-role="me"] {
+            border-color: rgba(88, 166, 255, 0.45);
+        }
+
+        .log-entry[data-role="tv"] {
+            border-color: rgba(63, 185, 80, 0.45);
+        }
+
+        .log-empty {
+            color: var(--muted);
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>电视语音代理</h1>
+        <p class="hint">用手机输入法的语音键把话转成文字，检查后点发送。电视端会显示并回执这段文字。</p>
+    </header>
+
+    <section class="panel">
+        <div id="status" class="status" data-kind="warn" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="status-text">正在连接电视</span>
+        </div>
+    </section>
+
+    <section class="panel">
+        <form id="send-form">
+            <label class="hint" for="text">发送给电视的文字</label>
+            <textarea id="text" name="text" placeholder="例如：打开影视仓搜索庆余年并播放"
+                      maxlength="1000" autocomplete="off" autocapitalize="off"
+                      spellcheck="false"></textarea>
+            <button type="submit">发送</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <p class="log-title">消息记录</p>
+        <div id="log" class="log">
+            <p class="log-empty">还没有消息</p>
+        </div>
+    </section>
+</main>
+
+<script>
+    (function () {
+        var statusEl = document.getElementById('status');
+        var statusTextEl = document.getElementById('status-text');
+        var logEl = document.getElementById('log');
+        var form = document.getElementById('send-form');
+        var input = document.getElementById('text');
+
+        var MAX_TEXT_LENGTH = 1000;
+        var MAX_LOG_ENTRIES = 200;
+
+        var socket = null;
+        var retryCount = 0;
+        var stopped = false;
+
+        function setStatus(text, kind) {
+            statusEl.setAttribute('data-kind', kind || 'info');
+            statusTextEl.textContent = text;
+        }
+
+        function appendLog(role, text) {
+            var empty = logEl.querySelector('.log-empty');
+            if (empty) {
+                empty.remove();
+            }
+            var entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.setAttribute('data-role', role);
+            var roleEl = document.createElement('span');
+            roleEl.className = 'role';
+            roleEl.textContent = role === 'me' ? '手机发送' : '电视回执';
+            var textEl = document.createElement('span');
+            textEl.textContent = text;
+            entry.appendChild(roleEl);
+            entry.appendChild(textEl);
+            logEl.appendChild(entry);
+            while (logEl.children.length > MAX_LOG_ENTRIES) {
+                logEl.removeChild(logEl.firstElementChild);
+            }
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        function scheduleReconnect() {
+            if (stopped) {
+                return;
+            }
+            var delayMs = Math.min(10000, 500 * Math.pow(2, retryCount));
+            retryCount += 1;
+            setStatus('连接已断开，' + (delayMs / 1000).toFixed(1) + ' 秒后重连', 'warn');
+            window.setTimeout(connect, delayMs);
+        }
+
+        function connect() {
+            if (stopped) {
+                return;
+            }
+            var scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+            socket = new WebSocket(scheme + '://' + window.location.host + '/ws');
+
+            socket.onopen = function () {
+                retryCount = 0;
+                setStatus('已连接电视', 'ok');
+            };
+
+            socket.onmessage = function (event) {
+                var message;
+                try {
+                    message = JSON.parse(event.data);
+                } catch (error) {
+                    return;
+                }
+                if (message.type === 'state') {
+                    if (message.state === 'connected') {
+                        setStatus('已连接电视', 'ok');
+                    } else if (message.state === 'received') {
+                        setStatus('电视已收到文字', 'ok');
+                        appendLog('tv', message.detail || '');
+                    } else if (message.state === 'cancelled') {
+                        setStatus('已发送取消请求', 'ok');
+                    } else {
+                        setStatus(message.detail || message.state || '状态已更新', 'info');
+                    }
+                } else if (message.type === 'error') {
+                    setStatus(message.message || '电视端返回错误', 'error');
+                }
+            };
+
+            socket.onclose = function (event) {
+                socket = null;
+                if (stopped) {
+                    return;
+                }
+                if (event.code === 4401) {
+                    setStatus('会话已失效，请重新扫描电视上的二维码', 'error');
+                    return;
+                }
+                if (event.code === 1008) {
+                    var occupied = event.reason && event.reason.indexOf('已有其他设备') >= 0;
+                    setStatus(
+                        occupied ? '已有其他设备在控制电视，本页已停止连接'
+                            : '未被授权，请重新扫描电视上的二维码',
+                        'error'
+                    );
+                    return;
+                }
+                scheduleReconnect();
+            };
+
+            socket.onerror = function () {
+                // 浏览器随后会触发 onclose，由 onclose 统一处理重连。
+            };
+        }
+
+        form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var text = input.value.trim();
+            if (!text) {
+                setStatus('请先输入要发送的文字', 'warn');
+                return;
+            }
+            if (text.length > MAX_TEXT_LENGTH) {
+                setStatus('文字不能超过 ' + MAX_TEXT_LENGTH + ' 个字符', 'warn');
+                return;
+            }
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            socket.send(JSON.stringify({ type: 'text', text: text }));
+            appendLog('me', text);
+            setStatus('已发送，等待电视回执', 'info');
+            input.value = '';
+            input.focus();
+        });
+
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                form.requestSubmit();
+            }
+        });
+
+        window.addEventListener('beforeunload', function () {
+            stopped = true;
+            if (socket) {
+                socket.close();
+            }
+        });
+
+        connect();
+    })();
+</script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+package com.onmytv.server
+
+import io.ktor.http.ContentType
+import io.ktor.http.Cookie
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.call
+import io.ktor.server.application.install
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSocketUpgrade
+import io.ktor.server.websocket.WebSockets
+
+private const val MAX_FRAME_SIZE_BYTES: Long = 64L * 1024L
+private const val NO_STORE = "no-store"
+private const val CONTENT_SECURITY_POLICY =
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
+        "connect-src 'self' ws: wss:; img-src 'self' data:; " +
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+/**
+ * 在 Ktor Application 中安装 TV 端服务器。
+ *
+ * 测试宿主与生产服务器共用这一个入口，保证协议边界只有一份实现。
+ */
+fun Application.installTvAgent(
+    config: TvAgentConfig = TvAgentConfig(),
+    controller: TvAgentController = TvAgentController(RealClock(), config),
+) {
+    install(WebSockets) {
+        maxFrameSize = MAX_FRAME_SIZE_BYTES
+    }
+    routing {
+        installHomeRoute(controller, config)
+        installWebSocketRoute(controller, config)
+    }
+}
+
+private fun Route.installHomeRoute(controller: TvAgentController, config: TvAgentConfig) {
+    get("/") {
+        val clientIp = call.request.local.remoteAddress
+        if (call.rejectIfNotLan(clientIp)) {
+            return@get
+        }
+        val pairToken = call.request.queryParameters["pair"]
+        if (pairToken == null) {
+            call.respondWebPage()
+        } else {
+            call.redeemPairing(pairToken, clientIp, controller, config)
+        }
+    }
+}
+
+private suspend fun ApplicationCall.redeemPairing(
+    pairToken: String,
+    clientIp: String,
+    controller: TvAgentController,
+    config: TvAgentConfig,
+) {
+    if (!controller.allowPairingRequest(clientIp)) {
+        respondTooManyRequests()
+        return
+    }
+    when (val outcome = controller.redeemPairing(pairToken, clientIp)) {
+        is PairingOutcome.Success -> {
+            response.cookies.append(
+                Cookie(
+                    name = config.sessionCookieName,
+                    value = outcome.sessionToken,
+                    maxAge = (config.sessionTtlMillis / 1000L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong())
+                        .toInt(),
+                    path = "/",
+                    httpOnly = true,
+                    extensions = mapOf("SameSite" to "Strict"),
+                ),
+            )
+            response.headers.append(HttpHeaders.CacheControl, NO_STORE)
+            respondRedirect("/", permanent = false)
+        }
+
+        is PairingOutcome.Failure -> respondForbidden(outcome.message)
+    }
+}
+
+private suspend fun ApplicationCall.respondWebPage() {
+    applySecurityHeaders()
+    respondText(
+        text = WebAssets.indexHtml,
+        contentType = ContentType.Text.Html.withCharset(Charsets.UTF_8),
+    )
+}
+
+private fun Route.installWebSocketRoute(controller: TvAgentController, config: TvAgentConfig) {
+    get("/ws") {
+        val clientIp = call.request.local.remoteAddress
+        if (call.rejectIfNotLan(clientIp)) {
+            return@get
+        }
+        if (!call.validateOrigin(config.port)) {
+            return@get
+        }
+        if (!controller.allowWebSocketUpgrade(clientIp)) {
+            call.respondTooManyRequests()
+            return@get
+        }
+
+        val cookieToken = call.request.cookies[config.sessionCookieName]
+        call.respond(
+            WebSocketUpgrade(call, null, false) {
+                WebSocketConnectionHandler(
+                    session = this,
+                    clientIp = clientIp,
+                    cookieToken = cookieToken,
+                    controller = controller,
+                    config = config,
+                ).run()
+            },
+        )
+    }
+}
+
+private suspend fun ApplicationCall.rejectIfNotLan(clientIp: String): Boolean {
+    if (NetworkAccess.isPrivateOrLoopback(clientIp)) {
+        return false
+    }
+    respondForbidden("仅允许在局域网内访问")
+    return true
+}
+
+/**
+ * Origin 必须存在，且 host 为私有/回环 IP 或 localhost，端口等于服务端口。
+ * 不读取 Host 头，避免 DNS 重绑定伪造同源。
+ */
+private suspend fun ApplicationCall.validateOrigin(expectedPort: Int): Boolean {
+    val origin = request.headers[HttpHeaders.Origin]
+    if (origin != null && NetworkAccess.isSameOrigin(origin, expectedPort)) {
+        return true
+    }
+    respondForbidden("来源站点不被允许")
+    return false
+}
+
+private fun ApplicationCall.applySecurityHeaders() {
+    response.headers.append(HttpHeaders.CacheControl, NO_STORE)
+    response.headers.append("X-Content-Type-Options", "nosniff")
+    response.headers.append("X-Frame-Options", "DENY")
+    response.headers.append("Referrer-Policy", "no-referrer")
+    response.headers.append("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+}
+
+private suspend fun ApplicationCall.respondForbidden(message: String) {
+    response.headers.append(HttpHeaders.CacheControl, NO_STORE)
+    respondText(
+        text = message,
+        contentType = ContentType.Text.Plain.withCharset(Charsets.UTF_8),
+        status = HttpStatusCode.Forbidden,
+    )
+}
+
+private suspend fun ApplicationCall.respondTooManyRequests() {
+    response.headers.append(HttpHeaders.CacheControl, NO_STORE)
+    respondText(
+        text = "请求过于频繁，请稍后再试",
+        contentType = ContentType.Text.Plain.withCharset(Charsets.UTF_8),
+        status = HttpStatusCode.TooManyRequests,
+    )
+}
