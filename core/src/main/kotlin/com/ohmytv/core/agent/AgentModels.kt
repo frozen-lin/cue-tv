@@ -127,6 +127,13 @@ data class AgentState(
         get() = observations.lastOrNull()
 }
 
+/** 任务执行路径：快路径命中、快路径回退或慢路径。 */
+enum class AgentExecutionPath(val wireValue: String) {
+    FAST_PATH_HIT("fast_path_hit"),
+    FAST_PATH_FALLBACK("fast_path_fallback"),
+    SLOW_PATH("slow_path"),
+}
+
 /** 单步进度事件，供网页展示。 */
 data class AgentProgress(
     val step: Int,
@@ -135,6 +142,10 @@ data class AgentProgress(
     val summary: String? = null,
     val outcome: AgentOutcome? = null,
     val mediaState: MediaState? = null,
+    /** 本次任务使用的执行路径；旧调用方不传时为 null。 */
+    val path: AgentExecutionPath? = null,
+    /** 缓存状态，取值与 [path] 相同，便于网页兼容展示。 */
+    val cacheStatus: AgentExecutionPath? = null,
 )
 
 /** 与 [AgentProgress] 等价的命名，便于服务端映射协议消息。 */
@@ -151,6 +162,10 @@ data class AgentResult(
     val source: String? = null,
     val episode: Int? = null,
     val playbackState: String? = null,
+    /** 本次任务使用的执行路径；旧调用方不传时为 null。 */
+    val path: AgentExecutionPath? = null,
+    /** 缓存状态，取值与 [path] 相同。 */
+    val cacheStatus: AgentExecutionPath? = null,
 )
 
 /** Executor 选出的一个工具调用。 */

@@ -219,6 +219,10 @@ sealed interface ServerMessage {
         /** A 符合预期、B 进入错误页面、C 无变化或失败。 */
         val outcome: String? = null,
         val mediaState: MediaStateDto? = null,
+        /** 本次任务执行路径：fast_path_hit、fast_path_fallback、slow_path。 */
+        val path: String? = null,
+        /** 缓存状态，取值与 [path] 相同，便于网页展示。 */
+        val cacheStatus: String? = null,
     ) : ServerMessage
 
     @Serializable

@@ -40,6 +40,8 @@ data class TvAgentConfig(
     val agentConfirmationTimeoutMillis: Long = 15_000L,
     val agentPlannerEnabled: Boolean = true,
     val agentNotetakerEnabled: Boolean = false,
+    /** 成功路径缓存开关；默认开启，测试可通过注入空实现关闭。 */
+    val cacheEnabled: Boolean = true,
 ) {
     init {
         require(port in 1..65535) { "端口必须在 1..65535 之间" }

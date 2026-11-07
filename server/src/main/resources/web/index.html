@@ -558,6 +558,7 @@
             <span id="agent-status-text">还没有 Agent 任务</span>
         </div>
         <p id="agent-detail" class="hint"></p>
+        <p id="agent-cache-status" class="hint" hidden></p>
         <div id="agent-steps" class="agent-steps"></div>
         <div class="button-row">
             <button type="button" id="btn-agent-cancel" disabled>取消任务</button>
@@ -680,6 +681,7 @@
         var agentStatusEl = document.getElementById('agent-status');
         var agentStatusTextEl = document.getElementById('agent-status-text');
         var agentDetailEl = document.getElementById('agent-detail');
+        var agentCacheStatusEl = document.getElementById('agent-cache-status');
         var agentStepsEl = document.getElementById('agent-steps');
         var agentCancelBtn = document.getElementById('btn-agent-cancel');
         var confirmLayerEl = document.getElementById('confirm-layer');
@@ -765,6 +767,11 @@
             TIMEOUT: '超时',
             DETAIL_NOT_REACHED: '未进入详情页',
             OTHER: '其他原因'
+        };
+        var AGENT_PATH_LABELS = {
+            fast_path_hit: '本次执行：快路径命中，已复用成功路径',
+            fast_path_fallback: '本次执行：快路径回退，已改用慢路径',
+            slow_path: '本次执行：慢路径，由 LLM 规划'
         };
 
         function setStatus(text, kind) {
@@ -1094,6 +1101,20 @@
         function setAgentStatus(text, kind) {
             agentStatusEl.setAttribute('data-kind', kind || 'info');
             agentStatusTextEl.textContent = text;
+        }
+
+        function setAgentCacheStatus(path) {
+            if (!agentCacheStatusEl) {
+                return;
+            }
+            var label = AGENT_PATH_LABELS[path];
+            if (!label) {
+                agentCacheStatusEl.hidden = true;
+                agentCacheStatusEl.textContent = '';
+                return;
+            }
+            agentCacheStatusEl.hidden = false;
+            agentCacheStatusEl.textContent = label;
         }
 
         function setAgentRunning(running) {
@@ -1757,6 +1778,7 @@
                         hideConfirm();
                     }
                 } else if (message.type === 'agent_step') {
+                    setAgentCacheStatus(message.path || message.cacheStatus);
                     appendAgentStep(message);
                     agentDetailEl.textContent = message.summary || message.thought || '';
                 } else if (message.type === 'confirm_request') {
@@ -1899,6 +1921,7 @@
                 return;
             }
             socket.send(JSON.stringify({ type: 'text', text: text }));
+            setAgentCacheStatus('');
             appendLog('me', text);
             setStatus('已发送，等待电视回执', 'info');
             input.value = '';

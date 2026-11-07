@@ -12,6 +12,9 @@ import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
 import com.ohmytv.agent.shizuku.ShizukuShellRunner
 import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
+import com.ohmytv.core.cache.DefaultTaskCache
+import com.ohmytv.core.cache.FileTaskCacheStore
+import com.ohmytv.core.cache.TaskCacheMatcher
 import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
@@ -49,6 +52,7 @@ import java.io.File
  */
 object TvAgentRuntime {
     private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
+    private const val CACHE_FILE_NAME: String = "task-cache.json"
     private val DEFAULT_TARGET_PACKAGE: String = TargetAppDetector.DEFAULT_CANDIDATES.first()
 
     private val lock = Any()
@@ -173,6 +177,15 @@ object TvAgentRuntime {
                 ui = AndroidTvConfirmationUi(appContext),
                 timeoutMs = config.agentConfirmationTimeoutMillis,
             )
+            val taskCache = if (config.cacheEnabled) {
+                DefaultTaskCache(
+                    store = FileTaskCacheStore(File(appContext.filesDir, CACHE_FILE_NAME)),
+                    matcher = TaskCacheMatcher(),
+                    clock = RealClock(),
+                )
+            } else {
+                null
+            }
             controllerRef = TvAgentController(
                 clock = RealClock(),
                 config = currentConfig,
@@ -180,6 +193,8 @@ object TvAgentRuntime {
                 llmClient = null,
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
+                taskCache = taskCache,
+                targetAppVersion = targetAppVersion(appContext),
                 settingsRepository = repository,
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
@@ -285,6 +300,12 @@ object TvAgentRuntime {
     }
 
     fun isServerRunning(): Boolean = synchronized(lock) { server != null }
+
+    /** 目标应用版本用于缓存失效；读取失败时返回 null，缓存不做版本约束。 */
+    @Suppress("DEPRECATION")
+    private fun targetAppVersion(context: Context): String? = runCatching {
+        context.packageManager.getPackageInfo(config.targetPackageName, 0).versionName
+    }.getOrNull()
 
     private fun displaySize(context: Context): ScreenSize {
         val metrics = context.resources.displayMetrics
