@@ -1,0 +1,15 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+
+# Phase 0 产物可能包含运行时凭证，不纳入版本控制
+docs/phase0-artifacts/
+
+# 系统文件
+.DS_Store
+Thumbs.db

@@ -1,0 +1,65 @@
+# 电视语音代理
+
+本项目在 Android TV 上把用户的自然语言意图转化为对第三方 App 的操作。以下是本项目特有的术语。
+
+## 交互
+
+**语音代理（Agent）**：
+把用户意图拆成动作并在电视上执行的循环。
+_Avoid_: 助手, 机器人
+
+**执行器（TV executor）**：
+TV 端 App，负责控制通道、观测和 Agent 循环。
+_Avoid_: TV 客户端, 服务端
+
+**动作原语（Action primitive）**：
+Agent 可调用的最小操作，例如 `press_key`、`set_text`。
+_Avoid_: 操作, 指令
+
+**观测（Observation）**：
+Agent 用来判断当前画面的 UI 节点树或截图。
+_Avoid_: 屏幕状态
+
+## 执行
+
+**控制通道（Control channel）**：
+执行动作的底层能力来源，目前有 Shizuku 和无障碍两种。
+_Avoid_: 驱动, 接口
+
+**降级模式（Degraded mode）**：
+Shizuku 不可用时仅使用无障碍能力运行的状态。
+_Avoid_: 离线模式
+
+**危险操作（Dangerous action）**：
+需要用户在电视上确认的操作，包括安装/卸载、支付/会员、登录/注销、删除内容。
+_Avoid_: 敏感操作
+
+## 规划
+
+**快路径（Fast path）**：
+直接回放已缓存动作脚本的执行方式。
+_Avoid_: 缓存模式
+
+**慢路径（Slow path）**：
+由 LLM 逐步观察和规划的开放式 Agent 循环。
+_Avoid_: AI 模式
+
+**成功路径缓存（Task cache）**：
+把成功完成的任务动作序列保存为可复用脚本的机制。
+_Avoid_: 脚本, 宏
+
+## 配对
+
+**配对令牌（Pairing token）**：
+二维码中携带的一次性凭证，用于换取手机与 TV 的控制会话。
+_Avoid_: 密码, 密钥
+
+**控制会话（Control session）**：
+手机与 TV 之间经过认证的 WebSocket 连接，同一时间只允许一个。
+_Avoid_: 连接
+
+## 目标应用
+
+**影视仓**：
+本项目的首个目标 App，TVBox 的魔改分支。
+_Avoid_: TVBox（指代本项目的目标应用时）
