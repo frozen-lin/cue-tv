@@ -1,0 +1,260 @@
+package com.ohmytv.server
+
+import com.ohmytv.core.session.SessionValidation
+import com.ohmytv.protocol.ClientMessage
+import com.ohmytv.protocol.ProtocolJson
+import com.ohmytv.protocol.ServerMessage
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
+import io.ktor.websocket.send
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+private const val MAX_TEXT_LENGTH: Int = 1_000
+private const val WS_PING_PERIOD_MILLIS: Long = 10_000L
+private const val WS_TIMEOUT_MILLIS: Long = 30_000L
+
+/** 会话失效或认证失败使用的私有关闭码。 */
+internal const val UNAUTHORIZED_CLOSE_CODE: Short = 4401
+
+/**
+ * 单个 WebSocket 连接的完整生命周期。
+ *
+ * 认证、保活、消息循环和清理彼此独立，避免单个函数过长。
+ */
+internal class WebSocketConnectionHandler(
+    private val session: WebSocketSession,
+    private val clientIp: String,
+    private val cookieToken: String?,
+    private val controller: TvAgentController,
+    private val config: TvAgentConfig,
+) {
+    private val connectionId = UUID.randomUUID().toString()
+    private val lastActivityMillis = AtomicLong(System.currentTimeMillis())
+    private val sessionExpiresAtMillis = AtomicLong(0L)
+    private var opened = false
+    private var unauthenticatedSlotHeld = false
+
+    suspend fun run(): Unit = coroutineScope {
+        if (!controller.tryAcquireUnauthenticatedConnection()) {
+            rejectAndClose("未认证连接数过多，请稍后再试", CloseReason.Codes.TRY_AGAIN_LATER.code)
+            return@coroutineScope
+        }
+        unauthenticatedSlotHeld = true
+        val keepAliveJob = launch { keepAliveLoop() }
+        try {
+            if (authenticate()) {
+                runMessageLoop()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            runCatching { sendMessage(ServerMessage.Error("连接异常，请重新连接")) }
+        } finally {
+            keepAliveJob.cancel()
+            cleanup()
+        }
+    }
+
+    private suspend fun authenticate(): Boolean {
+        val cookieOutcome = if (cookieToken != null) {
+            authenticateWithToken(cookieToken)
+        } else {
+            AuthOutcome.INVALID
+        }
+        return when (cookieOutcome) {
+            AuthOutcome.SUCCESS -> true
+            AuthOutcome.REJECTED -> false
+            AuthOutcome.INVALID -> authenticateFromFirstFrame()
+        }
+    }
+
+    private suspend fun authenticateFromFirstFrame(): Boolean {
+        val firstFrame = withTimeoutOrNull(config.authTimeoutMillis) {
+            session.incoming.receive()
+        }
+        if (firstFrame == null) {
+            rejectAndClose("连接未在规定时间内认证，已关闭", UNAUTHORIZED_CLOSE_CODE)
+            return false
+        }
+        val firstMessage = decodeClientMessage(firstFrame)
+        if (firstMessage !is ClientMessage.Auth) {
+            rejectAndClose("首条消息必须是认证消息", UNAUTHORIZED_CLOSE_CODE)
+            return false
+        }
+        return when (authenticateWithToken(firstMessage.session)) {
+            AuthOutcome.SUCCESS -> true
+            AuthOutcome.INVALID -> {
+                rejectAndClose("认证失败，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
+                false
+            }
+
+            AuthOutcome.REJECTED -> false
+        }
+    }
+
+    private suspend fun authenticateWithToken(rawSessionToken: String): AuthOutcome {
+        val validation = controller.validateSession(rawSessionToken)
+        if (validation !is SessionValidation.Valid) {
+            return AuthOutcome.INVALID
+        }
+        if (!controller.beginControl(validation.sessionId, connectionId)) {
+            rejectAndClose("已有其他设备正在控制电视")
+            return AuthOutcome.REJECTED
+        }
+        opened = true
+        sessionExpiresAtMillis.set(validation.expiresAtMillis)
+        releaseUnauthenticatedSlot()
+        controller.onConnectionOpened()
+        sendMessage(ServerMessage.State(state = "connected"))
+        return AuthOutcome.SUCCESS
+    }
+
+    private suspend fun runMessageLoop() {
+        for (frame in session.incoming) {
+            lastActivityMillis.set(System.currentTimeMillis())
+            if (!controller.isControlOwner(connectionId)) {
+                rejectAndClose("控制权已被同一会话的新连接接管")
+                break
+            }
+            if (sessionExpired()) {
+                rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
+                break
+            }
+            if (handleFrame(frame) == FrameResult.STOP) {
+                break
+            }
+        }
+    }
+
+    private suspend fun handleFrame(frame: Frame): FrameResult = when (frame) {
+        is Frame.Text -> {
+            handleClientMessage(decodeClientMessage(frame))
+            FrameResult.CONTINUE
+        }
+
+        is Frame.Binary -> {
+            sendMessage(ServerMessage.Error("仅支持文本消息"))
+            FrameResult.CONTINUE
+        }
+
+        is Frame.Ping -> {
+            runCatching { session.send(Frame.Pong(frame.data)) }
+            FrameResult.CONTINUE
+        }
+
+        is Frame.Close -> {
+            runCatching { session.close() }
+            FrameResult.STOP
+        }
+
+        else -> FrameResult.CONTINUE
+    }
+
+    private suspend fun handleClientMessage(message: ClientMessage?) {
+        when (message) {
+            null -> sendMessage(ServerMessage.Error("无法识别的消息"))
+            // 已认证后重复 auth 直接忽略，避免旧客户端误判状态。
+            is ClientMessage.Auth -> Unit
+            is ClientMessage.Text -> handleText(message.text)
+            is ClientMessage.Cancel -> {
+                controller.onCancelRequested(clientIp)
+                sendMessage(ServerMessage.State(state = "cancelled", detail = "已收到取消请求"))
+            }
+
+            is ClientMessage.Confirm -> sendMessage(ServerMessage.Error("当前版本还不支持确认操作"))
+        }
+    }
+
+    private suspend fun handleText(text: String) {
+        when {
+            text.isBlank() -> sendMessage(ServerMessage.Error("文字内容不能为空"))
+            text.length > MAX_TEXT_LENGTH -> {
+                sendMessage(ServerMessage.Error("文字不能超过 $MAX_TEXT_LENGTH 个字符"))
+            }
+
+            else -> {
+                controller.onTextReceived(text)
+                sendMessage(ServerMessage.State(state = "received", detail = text))
+            }
+        }
+    }
+
+    private suspend fun keepAliveLoop() {
+        while (true) {
+            delay(WS_PING_PERIOD_MILLIS)
+            if (sessionExpired()) {
+                runCatching { rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE) }
+                break
+            }
+            if (System.currentTimeMillis() - lastActivityMillis.get() >= WS_TIMEOUT_MILLIS) {
+                runCatching { rejectAndClose("连接超时，已关闭") }
+                break
+            }
+            runCatching { session.send(Frame.Ping(ByteArray(0))) }
+        }
+    }
+
+    private suspend fun cleanup() {
+        releaseUnauthenticatedSlot()
+        controller.endControl(connectionId)
+        if (opened) {
+            controller.onConnectionClosed("手机连接已断开")
+        }
+        runCatching { session.close() }
+    }
+
+    private fun releaseUnauthenticatedSlot() {
+        if (unauthenticatedSlotHeld) {
+            unauthenticatedSlotHeld = false
+            controller.releaseUnauthenticatedConnection()
+        }
+    }
+
+    private fun sessionExpired(): Boolean {
+        val expiresAt = sessionExpiresAtMillis.get()
+        return expiresAt > 0 && controller.nowMillis() >= expiresAt
+    }
+
+    private suspend fun sendMessage(message: ServerMessage) {
+        session.send(Frame.Text(ProtocolJson.encodeToString(ServerMessage.serializer(), message)))
+    }
+
+    private suspend fun rejectAndClose(
+        message: String,
+        code: Short = CloseReason.Codes.VIOLATED_POLICY.code,
+    ) {
+        runCatching { sendMessage(ServerMessage.Error(message)) }
+        runCatching { session.close(CloseReason(code, message)) }
+    }
+
+    private fun decodeClientMessage(frame: Frame): ClientMessage? {
+        if (frame !is Frame.Text) {
+            return null
+        }
+        return runCatching {
+            ProtocolJson.decodeFromString(ClientMessage.serializer(), frame.readText())
+        }.getOrNull()
+    }
+}
+
+private enum class AuthOutcome {
+    SUCCESS,
+    INVALID,
+    REJECTED,
+}
+
+private enum class FrameResult {
+    CONTINUE,
+    STOP,
+}

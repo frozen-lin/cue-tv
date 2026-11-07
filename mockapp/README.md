@@ -4,7 +4,7 @@
 不使用随机数，所有关键控件都有稳定的 `resource-id` 和中文文本，便于
 `uiautomator dump`、Espresso 和无障碍节点读取。
 
-包名：`com.onmytv.mockapp`　启动 Activity：`.MockHomeActivity`
+包名：`com.ohmytv.mockapp`　启动 Activity：`.MockHomeActivity`
 
 ## 页面与 resource-id
 
@@ -110,7 +110,7 @@
 ```bash
 ./gradlew :mockapp:assembleDebug
 adb install -r mockapp/build/outputs/apk/debug/mockapp-debug.apk
-adb shell am start -n com.onmytv.mockapp/.MockHomeActivity
+adb shell am start -n com.ohmytv.mockapp/.MockHomeActivity
 ```
 
 真机地址：`10.17.245.199:5555`。设备掉线时先执行：

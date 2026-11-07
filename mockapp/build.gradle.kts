@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.onmytv.mockapp"
+    namespace = "com.ohmytv.mockapp"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.onmytv.mockapp"
+        applicationId = "com.ohmytv.mockapp"
         minSdk = 26
         targetSdk = 29
         versionCode = 1

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.onmytv.agent"
+    namespace = "com.ohmytv.agent"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.onmytv.agent"
+        applicationId = "com.ohmytv.agent"
         minSdk = 26
         targetSdk = 29
         versionCode = 1
