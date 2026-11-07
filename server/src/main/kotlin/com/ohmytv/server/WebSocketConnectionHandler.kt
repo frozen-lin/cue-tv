@@ -2,6 +2,7 @@ package com.ohmytv.server
 
 import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.protocol.ClientMessage
+import com.ohmytv.protocol.DeviceActionNames
 import com.ohmytv.protocol.ProtocolJson
 import com.ohmytv.protocol.ServerMessage
 import io.ktor.websocket.CloseReason
@@ -21,6 +22,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_TEXT_LENGTH: Int = 1_000
+private const val MAX_DEVICE_COMMANDS_PER_SECOND: Int = 10
 private const val WS_PING_PERIOD_MILLIS: Long = 10_000L
 private const val WS_TIMEOUT_MILLIS: Long = 30_000L
 
@@ -40,6 +42,11 @@ internal class WebSocketConnectionHandler(
     private val config: TvAgentConfig,
 ) {
     private val connectionId = UUID.randomUUID().toString()
+    private val deviceCommands = DeviceCommandHandler(controller.deviceGateway, config)
+    private val deviceCommandLimiter = ConnectionCommandLimiter(
+        maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
+        windowMillis = 1_000L,
+    )
     private val lastActivityMillis = AtomicLong(System.currentTimeMillis())
     private val sessionExpiresAtMillis = AtomicLong(0L)
     private var opened = false
@@ -173,7 +180,24 @@ internal class WebSocketConnectionHandler(
             }
 
             is ClientMessage.Confirm -> sendMessage(ServerMessage.Error("当前版本还不支持确认操作"))
+            is ClientMessage.Device -> handleDeviceCommand(message)
         }
+    }
+
+    private suspend fun handleDeviceCommand(message: ClientMessage.Device) {
+        val allowed = message.action == DeviceActionNames.STATUS ||
+            deviceCommandLimiter.allow(controller.nowMillis())
+        if (!allowed) {
+            sendMessage(
+                ServerMessage.ActionResult(
+                    action = message.action,
+                    success = false,
+                    error = "操作过于频繁，请稍后再试",
+                ),
+            )
+            return
+        }
+        sendMessage(deviceCommands.execute(message))
     }
 
     private suspend fun handleText(text: String) {

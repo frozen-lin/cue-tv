@@ -32,6 +32,43 @@ sealed interface ClientMessage {
     @Serializable
     @SerialName("cancel")
     data object Cancel : ClientMessage
+
+    /**
+     * 直接设备操作。行走骨架阶段只开放固定动作，
+     * [action] 取值见 [DeviceActionNames]。
+     */
+    @Serializable
+    @SerialName("device")
+    data class Device(
+        val action: String,
+        val nodeId: String? = null,
+        val packageName: String? = null,
+        val key: String? = null,
+        val text: String? = null,
+        val submit: Boolean = false,
+        /** 点击前用于确认界面未变化的期望值，来自上一次观测。 */
+        val expectedText: String? = null,
+        val expectedResourceId: String? = null,
+        val expectedBounds: BoundsDto? = null,
+    ) : ClientMessage
+}
+
+/** 手机端可以发送的设备动作名称。 */
+object DeviceActionNames {
+    const val STATUS: String = "status"
+    const val LAUNCH_APP: String = "launch_app"
+    const val OBSERVE: String = "observe"
+    const val TAP: String = "tap"
+    const val SET_TEXT: String = "set_text"
+    const val PRESS_KEY: String = "press_key"
+}
+
+/** 协议与设备通道共用的限制，避免两端常量漂移。 */
+object DeviceLimits {
+    const val MAX_NODE_PATH_SEGMENTS: Int = 25
+    const val MAX_SET_TEXT_LENGTH: Int = 200
+    const val MAX_EXPECTED_FIELD_LENGTH: Int = 300
+    const val MAX_OBSERVATION_NODES: Int = 400
 }
 
 /** 服务端到客户端消息。 */
@@ -56,4 +93,77 @@ sealed interface ServerMessage {
     @Serializable
     @SerialName("error")
     data class Error(val message: String) : ServerMessage
+
+    @Serializable
+    @SerialName("device_status")
+    data class DeviceStatus(val status: DeviceStatusDto) : ServerMessage
+
+    @Serializable
+    @SerialName("observation")
+    data class Observation(val observation: ObservationDto) : ServerMessage
+
+    @Serializable
+    @SerialName("action_result")
+    data class ActionResult(
+        val action: String,
+        val success: Boolean,
+        val error: String? = null,
+    ) : ServerMessage
 }
+
+/** 屏幕坐标，单位为像素。 */
+@Serializable
+data class BoundsDto(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+)
+
+/**
+ * 扁平化的 UI 节点。nodeId 是从根节点出发的子节点下标路径，
+ * 客户端点击时服务端会用当前 UI 树重新解析，避免使用过期坐标。
+ */
+@Serializable
+data class UiNodeDto(
+    val nodeId: String,
+    val depth: Int,
+    val text: String? = null,
+    val contentDescription: String? = null,
+    val resourceId: String? = null,
+    val className: String? = null,
+    val bounds: BoundsDto,
+    val clickable: Boolean = false,
+    val focused: Boolean = false,
+)
+
+@Serializable
+data class ObservationDto(
+    val packageName: String? = null,
+    val nodes: List<UiNodeDto> = emptyList(),
+    val timestampMs: Long = 0L,
+    val truncated: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class DeviceCapabilitiesDto(
+    val observe: Boolean = false,
+    val tap: Boolean = false,
+    val setText: Boolean = false,
+    val pressKey: Boolean = false,
+    val launchApp: Boolean = false,
+    val screenshot: Boolean = false,
+    val mediaState: Boolean = false,
+)
+
+@Serializable
+data class DeviceStatusDto(
+    val channel: String,
+    val available: Boolean,
+    val capabilities: DeviceCapabilitiesDto = DeviceCapabilitiesDto(),
+    val message: String? = null,
+    val activationHint: String? = null,
+    /** 网页“启动影视仓”按钮使用的包名，由服务端配置决定。 */
+    val targetPackageName: String? = null,
+)

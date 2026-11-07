@@ -25,6 +25,10 @@ android {
         jvmTarget = "17"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/AL2.0",
@@ -43,4 +47,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
+
+    testImplementation(kotlin("test"))
+    testImplementation(libs.junit4)
 }

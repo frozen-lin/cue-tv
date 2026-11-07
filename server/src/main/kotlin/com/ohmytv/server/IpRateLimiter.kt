@@ -36,6 +36,36 @@ internal class IpRateLimiter(
 }
 
 /**
+ * 单条已认证连接上的设备命令限流。
+ *
+ * 观测会遍历整棵无障碍节点树并产生大量 binder IPC，必须限制频率，
+ * 避免已认证连接把电视端刷成 CPU/IPC 放大器。
+ */
+internal class ConnectionCommandLimiter(
+    private val maxCommands: Int,
+    private val windowMillis: Long,
+) {
+    private val timestamps = ArrayDeque<Long>()
+
+    init {
+        require(maxCommands > 0) { "命令限流次数必须大于 0" }
+        require(windowMillis > 0) { "命令限流窗口必须大于 0" }
+    }
+
+    fun allow(nowMillis: Long): Boolean = synchronized(timestamps) {
+        while (timestamps.isNotEmpty() && nowMillis - timestamps.first() >= windowMillis) {
+            timestamps.removeFirst()
+        }
+        if (timestamps.size >= maxCommands) {
+            false
+        } else {
+            timestamps.addLast(nowMillis)
+            true
+        }
+    }
+}
+
+/**
  * 未认证 WebSocket 连接数上限，防止局域网内大量半认证连接占用资源。
  */
 internal class UnauthenticatedConnectionLimiter(private val maxConnections: Int) {

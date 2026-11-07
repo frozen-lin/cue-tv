@@ -61,7 +61,7 @@ sealed interface PairingOutcome {
 class TvAgentController(
     private val clock: Clock,
     val config: TvAgentConfig = TvAgentConfig(),
-    /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
+    /** 控制通道。网页设备指令和后续 Agent 循环共用同一个网关。 */
     val deviceGateway: DeviceGateway? = null,
     /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
     val llmClient: LlmClient? = null,

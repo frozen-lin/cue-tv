@@ -13,10 +13,13 @@ class NetworkAccessTest {
         assertTrue(NetworkAccess.isPrivateOrLoopback("192.168.1.30"))
         assertTrue(NetworkAccess.isPrivateOrLoopback("127.0.0.1"))
         assertTrue(NetworkAccess.isPrivateOrLoopback("localhost"))
+        assertTrue(NetworkAccess.isPrivateOrLoopback("::1"))
 
         assertFalse(NetworkAccess.isPrivateOrLoopback("172.32.0.1"))
         assertFalse(NetworkAccess.isPrivateOrLoopback("8.8.8.8"))
         assertFalse(NetworkAccess.isPrivateOrLoopback("example.com"))
+        assertFalse(NetworkAccess.isPrivateOrLoopback("1.2.3.999"))
+        assertFalse(NetworkAccess.isPrivateOrLoopback("999.999.999.999"))
         assertFalse(NetworkAccess.isPrivateOrLoopback(""))
     }
 

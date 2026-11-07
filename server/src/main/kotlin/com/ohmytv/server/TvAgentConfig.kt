@@ -16,6 +16,10 @@ data class TvAgentConfig(
     /** WebSocket 建立后等待认证消息的时限。 */
     val authTimeoutMillis: Long = 5_000L,
     val sessionCookieName: String = DEFAULT_SESSION_COOKIE_NAME,
+    /** 影视仓包名。Phase 0 已确认；工单 11 会改为运行时发现。 */
+    val targetPackageName: String = "com.huawei.himovceie",
+    /** 额外允许启动的包名，例如调试用的假影视仓。 */
+    val extraAllowedLaunchPackages: Set<String> = emptySet(),
 ) {
     init {
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
@@ -23,5 +27,10 @@ data class TvAgentConfig(
         require(sessionTtlMillis > 0) { "会话有效期必须大于 0" }
         require(authTimeoutMillis > 0) { "认证超时时间必须大于 0" }
         require(sessionCookieName.isNotBlank()) { "会话 Cookie 名称不能为空" }
+        require(targetPackageName.isNotBlank()) { "目标包名不能为空" }
     }
+
+    /** 启动应用只允许目标包和显式白名单，避免变成任意应用启动器。 */
+    fun isLaunchAllowed(packageName: String): Boolean =
+        packageName == targetPackageName || packageName in extraAllowedLaunchPackages
 }

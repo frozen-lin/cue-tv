@@ -9,7 +9,7 @@
 **Status:** ready-for-agent
 
 - [x] `settings.gradle.kts` 的 `rootProject.name` 改为 `oh-my-tv-agent`
-- [ ] 会话退出后重命名仓库目录：`Rename-Item F:\ai-projects\on-my-tv-agent oh-my-tv-agent`
+- [x] 会话退出后重命名仓库目录：`Rename-Item F:\ai-projects\on-my-tv-agent oh-my-tv-agent`
 - [x] 包名与 applicationId 从 `com.onmytv.*` 改为 `com.ohmytv.*`，并移动源码目录
 - [x] 全量 JVM 测试、两个 APK 构建、假影视仓真机仪器测试全部通过
 - [x] 卸载电视上的旧包 `com.onmytv.agent` 与 `com.onmytv.mockapp`
@@ -18,4 +18,5 @@
 ## Comments
 
 - 2026-11-07：已记录为跨会话待办，并写入记忆索引；目录改名需在会话退出后执行。
-- 2026-11-07：包名与源码目录已改为 `com.ohmytv.*`，两个 `applicationId` 同步更新；server 43 个测试、testkit 6 个测试、mockapp 真机仪器测试 8/8 全部通过；改名后的 `com.ohmytv.agent` 在真机完成二维码配对与 WebSocket 文本回显；电视上只保留 `com.ohmytv.agent`。仅剩仓库文件夹改名，需会话退出后执行。
+- 2026-11-07：包名与源码目录已改为 `com.ohmytv.*`，两个 `applicationId` 同步更新；server 43 个测试、testkit 6 个测试、mockapp 真机仪器测试 8/8 全部通过；改名后的 `com.ohmytv.agent` 在真机完成二维码配对与 WebSocket 文本回显；电视上只保留 `com.ohmytv.agent`。
+- 2026-11-07：仓库目录已由 `on-my-tv-agent` 改为 `oh-my-tv-agent`，工单全部完成。旧构建缓存中的路径引用已通过 `gradlew clean` 清除。

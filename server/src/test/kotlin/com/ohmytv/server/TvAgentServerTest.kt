@@ -345,34 +345,34 @@ class TvAgentServerTest {
     }
 }
 
-private fun ApplicationTestBuilder.startAgent(
+internal fun ApplicationTestBuilder.startAgent(
     clock: FakeClock = FakeClock(),
     authTimeoutMillis: Long = 1_000L,
     deviceGateway: DeviceGateway? = null,
     llmClient: LlmClient? = null,
+    config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
 ): TvAgentController {
-    val config = TvAgentConfig(authTimeoutMillis = authTimeoutMillis)
     val controller = TvAgentController(clock, config, deviceGateway, llmClient)
     application { installTvAgent(config, controller) }
     return controller
 }
 
-private fun ApplicationTestBuilder.pairingClient(): HttpClient = createClient {
+internal fun ApplicationTestBuilder.pairingClient(): HttpClient = createClient {
     followRedirects = false
 }
 
-private fun ApplicationTestBuilder.websocketClient(): HttpClient = createClient {
+internal fun ApplicationTestBuilder.websocketClient(): HttpClient = createClient {
     install(WebSockets)
 }
 
-private suspend fun HttpClient.pairAndGetCookie(controller: TvAgentController): String {
+internal suspend fun HttpClient.pairAndGetCookie(controller: TvAgentController): String {
     val token = controller.issuePairingToken().token
     val response = get("/?pair=$token")
     check(response.status == HttpStatusCode.Found) { "配对应成功，实际状态 ${response.status}" }
     return checkNotNull(response.sessionCookie()) { "配对响应缺少会话 Cookie" }
 }
 
-private fun HttpResponse.sessionCookie(): String? {
+internal fun HttpResponse.sessionCookie(): String? {
     return headers.getAll(HttpHeaders.SetCookie)
         .orEmpty()
         .asSequence()
@@ -382,7 +382,7 @@ private fun HttpResponse.sessionCookie(): String? {
         ?.substringBefore(';')
 }
 
-private suspend fun HttpClient.openSession(
+internal suspend fun HttpClient.openSession(
     cookie: String? = null,
     origin: String = "http://localhost:8080",
 ): DefaultClientWebSocketSession =
@@ -393,12 +393,12 @@ private suspend fun HttpClient.openSession(
         }
     }
 
-private suspend fun DefaultClientWebSocketSession.receiveMessage(): ServerMessage {
+internal suspend fun DefaultClientWebSocketSession.receiveMessage(): ServerMessage {
     val frame = withTimeout(5_000) { incoming.receive() }
     check(frame is Frame.Text) { "期望文本帧，实际收到 $frame" }
     return ProtocolJson.decodeFromString(ServerMessage.serializer(), frame.readText())
 }
 
-private suspend fun DefaultClientWebSocketSession.sendClientMessage(message: ClientMessage) {
+internal suspend fun DefaultClientWebSocketSession.sendClientMessage(message: ClientMessage) {
     send(Frame.Text(ProtocolJson.encodeToString(ClientMessage.serializer(), message)))
 }

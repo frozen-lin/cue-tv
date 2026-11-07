@@ -1,5 +1,8 @@
 package com.ohmytv.agent
 
+import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
+import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
+import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -12,8 +15,22 @@ import com.ohmytv.server.TvAgentServer
  * 使用 generation 计数避免服务重建时旧的异步 stop 误停新服务器。
  */
 object TvAgentRuntime {
-    val config: TvAgentConfig = TvAgentConfig()
-    val controller: TvAgentController = TvAgentController(RealClock(), config)
+    private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
+
+    val config: TvAgentConfig = TvAgentConfig(
+        // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
+        extraAllowedLaunchPackages = if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet(),
+    )
+    val controller: TvAgentController = TvAgentController(
+        clock = RealClock(),
+        config = config,
+        deviceGateway = AccessibilityDeviceGateway(
+            sessionProvider = {
+                TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
+            },
+            config = config,
+        ),
+    )
 
     private val lock = Any()
     private var server: TvAgentServer? = null

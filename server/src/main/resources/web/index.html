@@ -179,6 +179,89 @@
             color: var(--muted);
             font-size: 14px;
         }
+
+        .button-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .button-row button {
+            flex: 1 1 140px;
+            min-height: 44px;
+            border: 1px solid var(--border);
+            background: #21262d;
+            color: var(--text);
+            font-size: 15px;
+        }
+
+        .button-row button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .device-hint {
+            margin: 12px 0 0;
+            padding: 10px 12px;
+            border: 1px solid rgba(210, 153, 34, 0.5);
+            border-radius: 10px;
+            color: var(--warn);
+            font-size: 14px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
+
+        .tree {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 12px;
+            max-height: 52vh;
+            overflow-y: auto;
+        }
+
+        .tree-row {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 13px;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+
+        .tree-row[data-focused="true"] {
+            border-color: var(--accent);
+        }
+
+        .tree-row[data-clickable="true"] .tree-text {
+            color: var(--info);
+        }
+
+        .tree-meta {
+            margin-top: 3px;
+            color: var(--muted);
+            font-size: 11px;
+            word-break: break-all;
+        }
+
+        .tree-row button {
+            width: auto;
+            min-height: 32px;
+            margin-top: 6px;
+            padding: 0 14px;
+            font-size: 13px;
+        }
+
+        .tree-error {
+            border: 1px solid rgba(248, 81, 73, 0.5);
+            border-radius: 8px;
+            padding: 10px 12px;
+            color: var(--error);
+            font-size: 14px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
     </style>
 </head>
 <body>
@@ -206,6 +289,25 @@
     </section>
 
     <section class="panel">
+        <p class="log-title">电视控制</p>
+        <div id="device-status" class="status" data-kind="warn" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="device-status-text">正在读取设备状态</span>
+        </div>
+        <div class="button-row">
+            <button type="button" id="btn-launch" disabled>启动影视仓</button>
+            <button type="button" id="btn-observe" disabled>读取界面</button>
+            <button type="button" id="btn-back" disabled>返回</button>
+            <button type="button" id="btn-home" disabled>主页</button>
+            <button type="button" id="btn-refresh-status">重新检测</button>
+        </div>
+        <p id="device-hint" class="device-hint" hidden></p>
+        <div id="ui-tree" class="tree">
+            <p class="log-empty">还没有读取界面</p>
+        </div>
+    </section>
+
+    <section class="panel">
         <p class="log-title">消息记录</p>
         <div id="log" class="log">
             <p class="log-empty">还没有消息</p>
@@ -220,6 +322,15 @@
         var logEl = document.getElementById('log');
         var form = document.getElementById('send-form');
         var input = document.getElementById('text');
+        var deviceStatusEl = document.getElementById('device-status');
+        var deviceStatusTextEl = document.getElementById('device-status-text');
+        var deviceHintEl = document.getElementById('device-hint');
+        var uiTreeEl = document.getElementById('ui-tree');
+        var launchBtn = document.getElementById('btn-launch');
+        var observeBtn = document.getElementById('btn-observe');
+        var backBtn = document.getElementById('btn-back');
+        var homeBtn = document.getElementById('btn-home');
+        var refreshStatusBtn = document.getElementById('btn-refresh-status');
 
         var MAX_TEXT_LENGTH = 1000;
         var MAX_LOG_ENTRIES = 200;
@@ -227,6 +338,9 @@
         var socket = null;
         var retryCount = 0;
         var stopped = false;
+        var deviceAvailable = false;
+        var targetPackageName = '';
+        var observeTimer = null;
 
         function setStatus(text, kind) {
             statusEl.setAttribute('data-kind', kind || 'info');
@@ -255,6 +369,191 @@
             logEl.scrollTop = logEl.scrollHeight;
         }
 
+        function setDeviceStatus(text, kind) {
+            deviceStatusEl.setAttribute('data-kind', kind || 'info');
+            deviceStatusTextEl.textContent = text;
+        }
+
+        function setDeviceButtonsEnabled(enabled) {
+            launchBtn.disabled = !enabled;
+            observeBtn.disabled = !enabled;
+            backBtn.disabled = !enabled;
+            homeBtn.disabled = !enabled;
+        }
+
+        function sendDevice(action, payload) {
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setDeviceStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (!deviceAvailable && action !== 'status') {
+                setDeviceStatus('设备控制不可用，请先启用无障碍服务', 'warn');
+                return;
+            }
+            var message = { type: 'device', action: action };
+            if (payload) {
+                Object.keys(payload).forEach(function (key) {
+                    message[key] = payload[key];
+                });
+            }
+            socket.send(JSON.stringify(message));
+        }
+
+        function requestDeviceStatus() {
+            sendDevice('status');
+        }
+
+        function requestObservation() {
+            sendDevice('observe');
+        }
+
+        function scheduleObservation(delayMs) {
+            if (observeTimer) {
+                window.clearTimeout(observeTimer);
+            }
+            observeTimer = window.setTimeout(function () {
+                observeTimer = null;
+                requestObservation();
+            }, delayMs);
+        }
+
+        function renderDeviceStatus(status) {
+            deviceAvailable = !!status.available;
+            if (status.targetPackageName) {
+                targetPackageName = status.targetPackageName;
+            }
+            setDeviceButtonsEnabled(deviceAvailable);
+            var channelName = status.channel === 'accessibility' ? '无障碍通道'
+                : status.channel === 'shizuku' ? 'Shizuku 通道' : '无可用通道';
+            if (status.available) {
+                var detail = status.message ? '：' + status.message : '';
+                setDeviceStatus(channelName + '已就绪' + detail, 'ok');
+            } else {
+                setDeviceStatus(channelName + '不可用：' + (status.message || '未知原因'), 'error');
+            }
+            if (status.activationHint) {
+                deviceHintEl.hidden = false;
+                deviceHintEl.textContent = status.activationHint;
+            } else {
+                deviceHintEl.hidden = true;
+                deviceHintEl.textContent = '';
+            }
+        }
+
+        function renderObservation(observation) {
+            uiTreeEl.textContent = '';
+            if (observation.error) {
+                var errorEl = document.createElement('div');
+                errorEl.className = 'tree-error';
+                errorEl.textContent = observation.error;
+                uiTreeEl.appendChild(errorEl);
+            }
+            var nodes = observation.nodes || [];
+            nodes.forEach(function (node) {
+                uiTreeEl.appendChild(buildNodeRow(node));
+            });
+            if (!nodes.length && !observation.error) {
+                var emptyEl = document.createElement('p');
+                emptyEl.className = 'log-empty';
+                emptyEl.textContent = '当前界面没有可读节点';
+                uiTreeEl.appendChild(emptyEl);
+            }
+            if (observation.truncated) {
+                var truncatedEl = document.createElement('p');
+                truncatedEl.className = 'log-empty';
+                truncatedEl.textContent = '节点过多，已截断显示';
+                uiTreeEl.appendChild(truncatedEl);
+            }
+        }
+
+        function buildNodeRow(node) {
+            var row = document.createElement('div');
+            row.className = 'tree-row';
+            var depth = Math.min(node.depth || 0, 12);
+            row.style.paddingLeft = (10 + depth * 14) + 'px';
+            if (node.focused) {
+                row.setAttribute('data-focused', 'true');
+            }
+            if (node.clickable) {
+                row.setAttribute('data-clickable', 'true');
+            }
+
+            var label = document.createElement('div');
+            label.className = 'tree-text';
+            label.textContent = node.text || node.contentDescription || node.className || '(无文本)';
+            row.appendChild(label);
+
+            var meta = document.createElement('div');
+            meta.className = 'tree-meta';
+            var parts = [];
+            if (node.resourceId) {
+                parts.push(node.resourceId);
+            }
+            if (node.className) {
+                parts.push(node.className);
+            }
+            if (node.bounds) {
+                parts.push('[' + node.bounds.left + ',' + node.bounds.top + '][' +
+                    node.bounds.right + ',' + node.bounds.bottom + ']');
+            }
+            parts.push('id=' + node.nodeId);
+            if (node.focused) {
+                parts.push('已聚焦');
+            }
+            meta.textContent = parts.join(' · ');
+            row.appendChild(meta);
+
+            if (node.clickable) {
+                var tapButton = document.createElement('button');
+                tapButton.type = 'button';
+                tapButton.textContent = '点击';
+                tapButton.addEventListener('click', function () {
+                    setDeviceStatus('正在点击节点 ' + node.nodeId, 'info');
+                    sendDevice('tap', {
+                        nodeId: node.nodeId,
+                        expectedText: node.text || node.contentDescription || null,
+                        expectedResourceId: node.resourceId || null,
+                        expectedBounds: node.bounds || null,
+                    });
+                });
+                row.appendChild(tapButton);
+            }
+            return row;
+        }
+
+        function handleActionResult(message) {
+            if (message.success) {
+                setDeviceStatus('操作成功：' + actionLabel(message.action), 'ok');
+                if (message.action !== 'observe' && message.action !== 'status') {
+                    scheduleObservation(700);
+                }
+            } else {
+                setDeviceStatus(message.error || '设备操作失败', 'error');
+                if ((message.error || '').indexOf('无障碍服务未启用') >= 0) {
+                    requestDeviceStatus();
+                }
+            }
+        }
+
+        function actionLabel(action) {
+            if (action === 'launch_app') {
+                return '已启动应用';
+            }
+            if (action === 'tap') {
+                return '已点击节点';
+            }
+            if (action === 'set_text') {
+                return '已输入文本';
+            }
+            if (action === 'press_key') {
+                return '已发送按键';
+            }
+            if (action === 'observe') {
+                return '已读取界面';
+            }
+            return action;
+        }
+
         function scheduleReconnect() {
             if (stopped) {
                 return;
@@ -275,6 +574,7 @@
             socket.onopen = function () {
                 retryCount = 0;
                 setStatus('已连接电视', 'ok');
+                requestDeviceStatus();
             };
 
             socket.onmessage = function (event) {
@@ -297,11 +597,23 @@
                     }
                 } else if (message.type === 'error') {
                     setStatus(message.message || '电视端返回错误', 'error');
+                } else if (message.type === 'device_status') {
+                    renderDeviceStatus(message.status || {});
+                } else if (message.type === 'observation') {
+                    renderObservation(message.observation || {});
+                } else if (message.type === 'action_result') {
+                    handleActionResult(message);
                 }
             };
 
             socket.onclose = function (event) {
                 socket = null;
+                deviceAvailable = false;
+                if (observeTimer) {
+                    window.clearTimeout(observeTimer);
+                    observeTimer = null;
+                }
+                setDeviceButtonsEnabled(false);
                 if (stopped) {
                     return;
                 }
@@ -325,6 +637,35 @@
                 // 浏览器随后会触发 onclose，由 onclose 统一处理重连。
             };
         }
+
+        launchBtn.addEventListener('click', function () {
+            if (!targetPackageName) {
+                setDeviceStatus('尚未获取目标应用包名，请重新检测', 'warn');
+                return;
+            }
+            setDeviceStatus('正在启动影视仓', 'info');
+            sendDevice('launch_app', { packageName: targetPackageName });
+        });
+
+        observeBtn.addEventListener('click', function () {
+            setDeviceStatus('正在读取界面', 'info');
+            requestObservation();
+        });
+
+        backBtn.addEventListener('click', function () {
+            setDeviceStatus('正在发送返回键', 'info');
+            sendDevice('press_key', { key: 'BACK' });
+        });
+
+        homeBtn.addEventListener('click', function () {
+            setDeviceStatus('正在回到主页', 'info');
+            sendDevice('press_key', { key: 'HOME' });
+        });
+
+        refreshStatusBtn.addEventListener('click', function () {
+            setDeviceStatus('正在重新检测设备状态', 'info');
+            requestDeviceStatus();
+        });
 
         form.addEventListener('submit', function (event) {
             event.preventDefault();

@@ -1,7 +1,9 @@
 package com.ohmytv.testkit
 
 import com.ohmytv.core.device.ActionResult
+import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.DeviceStatus
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -18,9 +20,14 @@ import com.ohmytv.core.device.SwipeDirection
  * 脚本耗尽后的行为见 [DeviceScript]：每一类重复返回最后一个元素；
  * 列表为空时返回该类默认值。
  */
-class ScriptedDeviceGateway(script: DeviceScript = DeviceScript()) : DeviceGateway {
+class ScriptedDeviceGateway(
+    script: DeviceScript = DeviceScript(),
+    @Volatile var deviceStatus: DeviceStatus = FakeDeviceGateway.DEFAULT_STATUS,
+) : DeviceGateway {
 
     private val lock = Any()
+
+    override fun status(): DeviceStatus = deviceStatus
     private val observationCursor = Cursor(script.observations, Observation())
     private val screenshotCursor = Cursor(
         script.screenshots,
@@ -45,8 +52,16 @@ class ScriptedDeviceGateway(script: DeviceScript = DeviceScript()) : DeviceGatew
         observationCursor.next()
     }
 
-    override suspend fun tap(nodeId: String?, x: Int?, y: Int?): ActionResult =
-        record(DeviceAction.Tap(nodeId, x, y))
+    override suspend fun tap(
+        nodeId: String?,
+        x: Int?,
+        y: Int?,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult = record(
+        DeviceAction.Tap(nodeId, x, y, expectedText, expectedResourceId, expectedBounds),
+    )
 
     override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult =
         record(DeviceAction.SetText(nodeId, text, submit))

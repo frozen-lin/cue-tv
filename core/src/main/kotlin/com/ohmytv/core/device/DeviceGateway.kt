@@ -26,6 +26,10 @@ data class Observation(
     val packageName: String? = null,
     val nodes: List<UiNode> = emptyList(),
     val timestampMs: Long = 0L,
+    /** 节点过多被截断时为 true，调用方仍可安全使用已有节点。 */
+    val truncated: Boolean = false,
+    /** 读取失败时的结构化错误；为空表示读取成功。 */
+    val error: String? = null,
 )
 
 /** 截图结果。部分视频源使用 Surface 渲染时只能得到黑屏。 */
@@ -77,16 +81,57 @@ data class ActionResult(
     val error: String? = null,
 )
 
+/** 当前生效的控制通道。 */
+enum class DeviceChannel {
+    NONE,
+    ACCESSIBILITY,
+    SHIZUKU,
+}
+
+/** 控制通道支持的动作能力，供网页和 Agent 判断可用范围。 */
+data class DeviceCapabilities(
+    val observe: Boolean = false,
+    val tap: Boolean = false,
+    val setText: Boolean = false,
+    val pressKey: Boolean = false,
+    val launchApp: Boolean = false,
+    val screenshot: Boolean = false,
+    val mediaState: Boolean = false,
+)
+
+/** 控制通道状态，包含降级原因和激活引导。 */
+data class DeviceStatus(
+    val channel: DeviceChannel,
+    val available: Boolean,
+    val capabilities: DeviceCapabilities = DeviceCapabilities(),
+    val message: String? = null,
+    /** 通道不可用时的可操作引导，例如启用无障碍服务。 */
+    val activationHint: String? = null,
+)
+
 /**
  * 控制通道统一接口。Shizuku 与无障碍通道都实现该接口，
  * 具体能力差异由实现返回明确错误。
  */
 interface DeviceGateway {
+    /** 同步返回当前通道状态，不触发任何设备操作。 */
+    fun status(): DeviceStatus
+
     suspend fun launchApp(packageName: String): ActionResult
 
     suspend fun observe(): Observation
 
-    suspend fun tap(nodeId: String? = null, x: Int? = null, y: Int? = null): ActionResult
+    /**
+     * 点击节点。期望值来自上一次观测，用于在动态界面中拒绝过期节点路径。
+     */
+    suspend fun tap(
+        nodeId: String? = null,
+        x: Int? = null,
+        y: Int? = null,
+        expectedText: String? = null,
+        expectedResourceId: String? = null,
+        expectedBounds: Bounds? = null,
+    ): ActionResult
 
     suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult
 

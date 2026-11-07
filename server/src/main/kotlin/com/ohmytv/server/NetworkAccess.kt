@@ -12,7 +12,7 @@ import java.net.URI
  */
 object NetworkAccess {
     private val ipv4Pattern = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
-    private val ipv6Pattern = Regex("""^[0-9a-fA-F:.]+$""")
+    private val ipv6LoopbackLiterals = setOf("::1", "0:0:0:0:0:0:0:1")
 
     fun isPrivateOrLoopback(rawHost: String): Boolean {
         val host = normalizeHost(rawHost)
@@ -61,11 +61,25 @@ object NetworkAccess {
         return host.substringBefore('%')
     }
 
+    /**
+     * 只解析严格合法的 IP 字面量。
+     *
+     * 先做完整格式校验再调用 [InetAddress.getByName]，避免
+     * `1.2.3.999` 这类非法字面量被当成主机名触发阻塞式 DNS 查询。
+     * IPv6 只支持回环字面量，与规格的局域网 IPv4 约束一致。
+     */
     private fun parseLiteral(host: String): InetAddress? {
-        val isIpv4 = ipv4Pattern.matches(host)
-        val isIpv6 = host.contains(':') && ipv6Pattern.matches(host)
-        if (!isIpv4 && !isIpv6) {
+        if (host in ipv6LoopbackLiterals) {
+            return runCatching { InetAddress.getByName(host) }.getOrNull()
+        }
+        if (!ipv4Pattern.matches(host)) {
             return null
+        }
+        host.split('.').forEach { segment ->
+            val value = segment.toIntOrNull() ?: return null
+            if (value !in 0..255) {
+                return null
+            }
         }
         return runCatching { InetAddress.getByName(host) }.getOrNull()
     }
