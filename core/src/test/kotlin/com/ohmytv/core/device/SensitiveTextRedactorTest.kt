@@ -50,6 +50,53 @@ class SensitiveTextRedactorTest {
     }
 
     @Test
+    fun `独立 API Key 和 Bearer 令牌被隐藏`() {
+        val apiKey = SensitiveTextRedactor.redact("sk-" + "abcdefghijklmnop")
+        val bearer = SensitiveTextRedactor.redact("Authorization: Bearer " + "abc.def.ghi")
+
+        assertFalse(apiKey!!.contains("abcdefghijklmnop"))
+        assertFalse(bearer!!.contains("abc.def.ghi"))
+        assertTrue(apiKey.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
+    fun `JWT 令牌被隐藏`() {
+        val jwt = "eyJ" + "hbGciOiJIUzI1NiJ9" +
+            ".eyJzdWIiOiIxMjM0NTY3ODkwIn0" +
+            ".signaturepart"
+
+        val masked = SensitiveTextRedactor.redact("凭证 $jwt")
+
+        assertFalse(masked!!.contains("hbGciOiJIUzI1NiJ9"))
+        assertTrue(masked.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
+    fun `配对令牌和会话令牌被隐藏`() {
+        val pairing = SensitiveTextRedactor.redact(
+            "配对令牌: " + "PAIRINGTOKENVALUE",
+        )
+        val session = SensitiveTextRedactor.redact(
+            "session_token=" + "SESSIONTOKENVALUE",
+        )
+
+        assertFalse(pairing!!.contains("PAIRINGTOKENVALUE"))
+        assertFalse(session!!.contains("SESSIONTOKENVALUE"))
+        assertTrue(pairing.contains(SensitiveTextRedactor.MASK))
+        assertTrue(session.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
+    fun `裸 tvPlayUrl 字段被隐藏`() {
+        val masked = SensitiveTextRedactor.redact(
+            "tvPlayUrl=" + "http://example.test/secret",
+        )
+
+        assertFalse(masked!!.contains("tvPlayUrl"))
+        assertFalse(masked.contains("example.test"))
+    }
+
+    @Test
     fun `播放地址标签和 tvPlayUrl 节点整段隐藏`() {
         assertEquals(
             SensitiveTextRedactor.MASK,
