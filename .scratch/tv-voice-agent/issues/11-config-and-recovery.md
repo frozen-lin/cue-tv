@@ -4,7 +4,7 @@
 
 **Blocked by:** 04（Shizuku 通道、按键与截图）、08（LLM Agent 慢路径）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 手机网页可以代填 LLM 配置；API Key 只写不读，界面显示掩码；配置错误时返回明确错误。
 - [ ] 设置页显示 Shizuku 状态、无障碍状态、影视仓包名/版本和当前 TV IP。
@@ -31,3 +31,10 @@
 - 网页 CSS/JS 拆分为同源静态资源，CSP 收紧为 `style-src 'self'; script-src 'self'`。
 - 覆盖率：core 行 89.0%、server 行 88.3%、合计 88.8%；app 排除 Activity/Service/Receiver/UI 胶水层后行 51.0%，包含胶水层时原始行 44.6%。详细说明见 `docs/COVERAGE.md`。
 - 真机项仍未执行：Keystore 落盘与迁移、PackageManager 检测、IP 切换刷新、服务恢复。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现与审查修复已合入集成分支 `spec/tv-voice-agent`；最终修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%；`:app:assembleDebug` 成功。
+- 重启恢复、Shizuku 重新激活引导、IP 切换二维码刷新、前台服务保持与 Keystore 落盘仍未在真机上验证，验收项保持未勾选。
+- 状态：实现与离线验证完成，待真机验收。

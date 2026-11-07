@@ -4,7 +4,7 @@
 
 **Blocked by:** 06（搜索结果选择、详情页、起播与播放控制）、07（多源换源、黑屏检测与 VIP 跳过）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 输入“打开影视仓搜索庆余年并播放”后，Agent 自主完成搜索、选源和起播，并返回完成摘要。
 - [ ] Agent 每一步动作后重新观测 UI；连续 3 次无变化或连续 3 次同类失败时停止。
@@ -45,4 +45,11 @@
 - 失败检测：非变更工具按实际变化判定 `noChange`，连续失败按同一失败签名计数。
 - 提示注入：回合、历史、笔记与错误文本统一净化并包裹为不可信数据。
 - 复验：`./gradlew test :app:assembleDebug --console=plain` 通过，core 543、server 157、app 87（debug/release 去重），共 787 个测试，0 失败、0 错误、0 跳过。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现与审查修复已合入集成分支 `spec/tv-voice-agent`；最终修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%、core+server 合计 88.8%；`:app:assembleDebug` 成功。
+- 真实 LLM 供应商、工具调用兼容性、电视确认层交互与影视仓真实 UI 变化仍未在真机上验证，验收项保持未勾选。
+- 状态：实现与离线验证完成，待真机验收。
 

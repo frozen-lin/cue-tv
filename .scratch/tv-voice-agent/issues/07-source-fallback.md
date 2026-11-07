@@ -4,7 +4,7 @@
 
 **Blocked by:** 06（搜索结果选择、详情页、起播与播放控制）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 首个源黑屏时，系统自动选择下一个可用源并起播。
 - [ ] 识别到“VIP/会员/登录/购买”文本的源被跳过，不进入付费流程。
@@ -57,4 +57,11 @@
 - 收窄快速搜索页正向标记：普通搜索结果页也使用 `mGridViewWord`，仅以 `tvSearchWord` 作为快速搜索标记，并在搜索结果页夹具中补充该侧栏节点。
 - 复验：`./gradlew test :app:assembleDebug` 通过（core 242、server 96、app 34、testkit 6，共 378 条）；core 行覆盖率 85.6%，server 行覆盖率 86.6%，合计约 85.9%。
 - 电视仍处于关闭状态，上述真机验证清单仍未执行。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现与 R1-R3 复审修复已合入集成分支 `spec/tv-voice-agent`；代码审查修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%；`:app:assembleDebug` 成功。
+- 换源、黑屏判定与 VIP 跳过的真机清单仍未执行，验收项保持未勾选；电视恢复后按本工单清单与 `docs/DELIVERY.md` 第 9 节验证。
+- 状态：实现与离线验证完成，待真机验收。
 

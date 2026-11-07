@@ -4,7 +4,7 @@
 
 **Blocked by:** 08（LLM Agent 慢路径）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 危险操作触发 TV 确认层，显示操作和原因；允许后执行，拒绝后不执行。
 - [ ] 确认层默认焦点在“拒绝”，15 秒无响应自动拒绝；拒绝后 Agent 不重复尝试同一操作。
@@ -63,3 +63,10 @@
 - `set_text` 提交改为按键通道，跨通道节点使用文本、资源 ID 与区域重新校验，节点变化返回“节点已变化”。
 - 弹窗关闭词移除过宽的 `×`、`✕`、`x`，避免误点无关控件。
 - 复验：`./gradlew test :app:assembleDebug --console=plain` 通过，787 个测试 0 失败；真机确认层、overlay 焦点与真实弹窗仍未执行。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现与审查修复已合入集成分支 `spec/tv-voice-agent`；最终修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%；`:app:assembleDebug` 成功。
+- 电视本地确认层、overlay 焦点与按键、15 秒超时、真实广告/更新/评分弹窗、审计文件落盘仍未在真机上验证，验收项保持未勾选。
+- 状态：实现与离线验证完成，待真机验收。

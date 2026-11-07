@@ -4,7 +4,7 @@
 
 **Blocked by:** 无（可立即开始）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] TV App 启动后显示二维码、TV IP 和连接状态；二维码内容为 `http://<TV_IP>:8080/?pair=<token>`。
 - [x] 手机扫码后打开网页，输入文字并发送，TV 界面和网页状态区都显示该文字。
@@ -15,3 +15,10 @@
 ## Comments
 
 - 2026-11-07：实现完成。server 模块 43 个 JVM 测试全部通过；APK 安装到真机后显示二维码与访问地址，从电视截图解出配对令牌，经 curl 配对取得会话 Cookie，再通过 WebSocket 发送“打开影视仓搜索庆余年并播放”，收到 `state=received`，电视界面同步显示该文字。修复了代码审查的 2 个 HIGH（Origin 不再信任 Host、拆分超长函数）和限流、启动失败、异步停止、会话过期等 MEDIUM。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现已合入集成分支 `spec/tv-voice-agent`；代码审查修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%；`:app:assembleDebug` 成功。
+- 配对、网页回显、重连与单控制会话此前已在真机验证；电视关闭后未再执行任何真机操作。
+- 状态：完成。

@@ -4,7 +4,7 @@
 
 **Blocked by:** 03（设备网关与无障碍观测）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] TV App 能检测 Shizuku 未安装、未运行、未授权、可用和 binder 断开五种状态。
 - [x] Shizuku 可用时，网页可以注入方向、确认、返回、播放暂停和音量键，并获取截图和 UI dump。
@@ -23,3 +23,10 @@
   - 降级与恢复：杀掉 `shizuku_server` 后 TV 显示“连接已断开”，网页降级为无障碍（`channel=accessibility`，`screenshot/swipe=false`），方向/播放/音量键返回明确错误，UI dump 仍可用；重启 server 后无需重启 App 自动恢复 READY。force-stop App 后重启显示“未运行”并给出激活命令，恢复 server 后再次自动恢复。
   - 脱敏：真机 UI dump 中 `http://`、`m3u8`、`token=`、`magnet:` 均为 0 命中；播放地址文本替换为 `[已隐藏]`；App 日志无播放地址或凭证。
   - 备注：本机 Shizuku 13.6.0 未生成 `start.sh`，实际 ADB 启动命令为 `adb shell /data/app/moe.shizuku.privileged.api-.../lib/arm/libshizuku.so`（路径随安装变化）；界面仍按工单要求显示 `start.sh`。已启用 `com.ohmytv.agent` 无障碍服务用于降级验证。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现已合入集成分支 `spec/tv-voice-agent`；代码审查修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%、core+server 合计 88.8%；`:app:assembleDebug` 成功。
+- 电视关闭后未再执行任何 adb 或真机操作；此前已验证的 READY、UNAUTHORIZED、BINDER_DEAD、NOT_RUNNING 与按键、截图、UI dump、媒体状态结论仍然有效，NOT_INSTALLED 仍仅由 JVM 测试覆盖。
+- 状态：实现与离线验证完成，待电视恢复后做最终 APK 回归。

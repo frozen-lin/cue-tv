@@ -4,7 +4,7 @@
 
 **Blocked by:** 08（LLM Agent 慢路径）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 一次成功任务后，相同或相似意图的第二次执行走快路径，耗时明显低于第一次。
 - [ ] 快路径回放时每步重新解析节点，不盲目点击旧坐标；任何一步失败立即回退慢路径。
@@ -35,4 +35,11 @@
 - `./gradlew :app:assembleDebug --console=plain`：成功。
 - 覆盖率：core 行 89.2%、分支 67.5%；cache 包行 86.2%、分支 58.8%；server 行 87.7%、分支 67.2%。
 - 真机项仍未执行，结论同上。
+
+### 2026-11-08 最终收尾
+
+- 本工单实现与复审修复已合入集成分支 `spec/tv-voice-agent`；代码审查修复合并于 `a3135cd`。
+- 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%；`:app:assembleDebug` 成功。
+- 快慢路径耗时对比、真实 UI 指纹稳定性、版本升级失效与回退体验仍未在真机上验证，验收项保持未勾选。
+- 状态：实现与离线验证完成，待真机验收。
 

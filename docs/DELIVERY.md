@@ -10,6 +10,7 @@
 - 手机网页：由 TV App 内置提供，无需安装手机 App。
 - 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`。
 - 覆盖率报告：`docs/COVERAGE.md`。
+- 代码审查与修复记录：`docs/CODE-REVIEW.md`。
 - 真机 E2E 脚本：`tools/real-device-e2e.ps1`。
 - 现有 Phase 0 记录：`docs/phase0-findings.md`。
 
