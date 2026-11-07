@@ -825,7 +825,8 @@
         function showConfirm(request) {
             pendingConfirmId = request.id || '';
             confirmActionEl.textContent = '动作：' + (request.action || '未知');
-            confirmReasonEl.textContent = request.reason || '';
+            confirmReasonEl.textContent = (request.reason || '') +
+                '\n电视端也会弹出确认层；15 秒内未操作将自动拒绝。';
             confirmLayerEl.hidden = false;
             confirmDenyBtn.focus();
         }
@@ -848,6 +849,7 @@
                 id: pendingConfirmId,
                 approved: !!approved
             }));
+            setAgentStatus(approved ? '已回传：允许' : '已回传：拒绝', 'info');
             hideConfirm();
         }
 
@@ -1446,6 +1448,14 @@
                 } else if (message.type === 'confirm_request') {
                     setAgentStatus('等待确认：' + (message.action || '危险操作'), 'warn');
                     showConfirm(message);
+                } else if (message.type === 'confirm_result') {
+                    var confirmLabel = message.result === 'approved' ? '已允许'
+                        : message.result === 'timeout' ? '超时拒绝' : '已拒绝';
+                    var confirmDetail = message.action ? '：' + message.action : '';
+                    setAgentStatus(confirmLabel + confirmDetail,
+                        message.result === 'approved' ? 'ok' : 'warn');
+                    appendLog('tv', confirmLabel + confirmDetail);
+                    hideConfirm();
                 } else if (message.type === 'device_status') {
                     renderDeviceStatus(message.status || {});
                 } else if (message.type === 'observation') {

@@ -1,5 +1,10 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentConfirmationDecision
+import com.ohmytv.core.agent.AgentConfirmationGate
+import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.InMemoryAuditLogger
 import com.ohmytv.core.device.ActionResult
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.MediaState
@@ -155,6 +160,262 @@ class AgentCommandTest {
 
         assertTrue(messages.any { it is ServerMessage.ConfirmRequest })
         assertTrue(device.actions.any { it is DeviceAction.Tap && it.nodeId == "0.1" })
+        assertIs<ServerMessage.TaskDone>(messages.last())
+        ws.close()
+    }
+
+    @Test
+    fun `拒绝后网页收到确认结果`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+        var requestId = ""
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent { request ->
+            requestId = request.id
+            ws.sendClientMessage(ClientMessage.Confirm(request.id, approved = false))
+        }
+
+        val result = messages.filterIsInstance<ServerMessage.ConfirmResult>().single()
+        assertEquals("denied", result.result)
+        assertFalse(result.approved)
+        assertEquals(requestId, result.id)
+        assertTrue(device.actions.none { it is DeviceAction.Tap })
+        ws.close()
+    }
+
+    @Test
+    fun `允许后网页收到确认结果`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent { request ->
+            ws.sendClientMessage(ClientMessage.Confirm(request.id, approved = true))
+        }
+
+        val result = messages.filterIsInstance<ServerMessage.ConfirmResult>().single()
+        assertEquals("approved", result.result)
+        assertTrue(result.approved)
+        assertTrue(device.actions.any { it is DeviceAction.Tap && it.nodeId == "0.1" })
+        ws.close()
+    }
+
+    @Test
+    fun `确认超时网页收到超时结果`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(confirmationTimeout = 100L),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent()
+
+        val result = messages.filterIsInstance<ServerMessage.ConfirmResult>().single()
+        assertEquals("timeout", result.result)
+        assertFalse(result.approved)
+        assertTrue(device.actions.none { it is DeviceAction.Tap })
+        ws.close()
+    }
+
+    @Test
+    fun `拒绝后同一危险动作不重复请求确认`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent { request ->
+            ws.sendClientMessage(ClientMessage.Confirm(request.id, approved = false))
+        }
+
+        assertEquals(1, messages.count { it is ServerMessage.ConfirmRequest })
+        assertTrue(device.actions.none { it is DeviceAction.Tap })
+        assertIs<ServerMessage.TaskDone>(messages.last())
+        ws.close()
+    }
+
+    @Test
+    fun `本地确认层允许时执行动作并通知网页`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent()
+
+        val result = messages.filterIsInstance<ServerMessage.ConfirmResult>().single()
+        assertEquals("approved", result.result)
+        assertTrue(device.actions.any { it is DeviceAction.Tap && it.nodeId == "0.1" })
+        ws.close()
+    }
+
+    @Test
+    fun `本地确认层拒绝时不执行动作`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.DENIED),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent()
+
+        val result = messages.filterIsInstance<ServerMessage.ConfirmResult>().single()
+        assertEquals("denied", result.result)
+        assertTrue(device.actions.none { it is DeviceAction.Tap })
+        ws.close()
+    }
+
+    @Test
+    fun `审计日志记录确认和动作结果`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val audit = InMemoryAuditLogger()
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+            auditLogger = audit,
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        ws.receiveAgent { request ->
+            ws.sendClientMessage(ClientMessage.Confirm(request.id, approved = false))
+        }
+
+        val types = audit.events().map { it.type }
+        assertTrue(AuditEventType.TASK_START in types)
+        assertTrue(AuditEventType.CONFIRM_REQUEST in types)
+        assertTrue(AuditEventType.CONFIRM_RESULT in types)
+        assertTrue(AuditEventType.ACTION in types)
+        assertTrue(AuditEventType.TASK_END in types)
+        ws.close()
+    }
+
+    @Test
+    fun `广告弹窗自动关闭且不触发确认`() = testApplication {
+        val popup = Observation(
+            packageName = "com.huawei.himovceie",
+            nodes = listOf(
+                UiNode(
+                    nodeId = "0.0",
+                    text = "广告",
+                    bounds = Bounds(0, 0, 200, 100),
+                ),
+                UiNode(
+                    nodeId = "0.9",
+                    text = "关闭",
+                    bounds = Bounds(0, 100, 200, 200),
+                    clickable = true,
+                ),
+            ),
+        )
+        val normal = Observation(
+            packageName = "com.huawei.himovceie",
+            nodes = listOf(
+                UiNode(
+                    nodeId = "0.1",
+                    text = "播放",
+                    bounds = Bounds(0, 0, 200, 100),
+                    clickable = true,
+                ),
+            ),
+        )
+        val device = ScriptedDeviceGateway(
+            script = DeviceScript(
+                observations = listOf(popup, normal, normal, normal, normal),
+            ),
+        )
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        val messages = ws.receiveAgent()
+
+        assertEquals(0, messages.count { it is ServerMessage.ConfirmRequest })
+        assertEquals(
+            listOf("0.9", "0.1"),
+            device.actions.filterIsInstance<DeviceAction.Tap>().map { it.nodeId },
+        )
         assertIs<ServerMessage.TaskDone>(messages.last())
         ws.close()
     }
@@ -438,6 +699,10 @@ class AgentCommandTest {
         assertTrue(body.contains("agent_step"))
         assertTrue(body.contains("type: 'confirm'"))
         assertTrue(body.contains("type: 'cancel'"))
+        assertTrue(body.contains("confirm_result"))
+        assertTrue(body.contains("已拒绝"))
+        assertTrue(body.contains("已允许"))
+        assertTrue(body.contains("超时拒绝"))
     }
 
     private suspend fun ApplicationTestBuilder.openAgentSession(
@@ -518,6 +783,17 @@ class AgentCommandTest {
         message = LlmMessage(role = "assistant", content = content),
         finishReason = "stop",
     )
+
+    private class ImmediateDecisionGate(
+        private val decision: AgentConfirmationDecision,
+    ) : AgentConfirmationGate {
+        override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean =
+            decision == AgentConfirmationDecision.APPROVED
+
+        override suspend fun requestDecision(
+            request: AgentConfirmationRequest,
+        ): AgentConfirmationDecision = decision
+    }
 
     private class RecordingRunner(
         private val result: PlaybackResult = playbackSuccess(1),

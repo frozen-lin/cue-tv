@@ -1,6 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.agent.AgentConfig
+import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentConfirmationRequest
 import com.ohmytv.core.agent.AgentErrorCode
@@ -9,6 +10,10 @@ import com.ohmytv.core.agent.AgentProgress
 import com.ohmytv.core.agent.AgentResult
 import com.ohmytv.core.agent.AgentTask
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.agent.CompositeConfirmationGate
+import com.ohmytv.core.audit.AuditEvent
+import com.ohmytv.core.audit.AuditEventType
+import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
@@ -45,9 +50,16 @@ internal class AgentCommandHandler(
     private var job: Job? = null
     private val cancelled = AtomicBoolean(false)
     private val cancelNoticeSent = AtomicBoolean(false)
-    private val confirmationGate = DeferredConfirmationGate(
+    private val remoteConfirmationGate = DeferredConfirmationGate(
         send = send,
         timeoutMs = config.agentConfirmationTimeoutMillis,
+    )
+    private val confirmationGate = ReportingConfirmationGate(
+        delegate = CompositeConfirmationGate(
+            remote = remoteConfirmationGate,
+            local = controller.localConfirmationGate,
+        ),
+        onDecision = ::reportConfirmationDecision,
     )
 
     fun isActive(): Boolean = job?.isActive == true
@@ -132,10 +144,42 @@ internal class AgentCommandHandler(
         controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
     }
 
-    /** 回传确认结果；没有待确认项时返回明确错误。 */
+    /** 回传手机确认结果；没有待确认项时返回明确错误。 */
     suspend fun confirm(id: String, approved: Boolean) {
-        if (!confirmationGate.resolve(id, approved)) {
+        if (!remoteConfirmationGate.resolve(id, approved)) {
             send(ServerMessage.Error("没有待确认的操作", "NO_PENDING_CONFIRMATION"))
+        }
+    }
+
+    /** 把最终确认结果推送给手机网页，并记录审计。 */
+    private suspend fun reportConfirmationDecision(
+        request: AgentConfirmationRequest,
+        decision: AgentConfirmationDecision,
+    ) {
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = clock.nowMillis(),
+                path = AuditPath.SLOW,
+                type = AuditEventType.CONFIRM_RESULT,
+                resultSummary = request.action,
+                success = decision == AgentConfirmationDecision.APPROVED,
+                confirmationId = request.id,
+                detail = decision.name,
+            ),
+        )
+        try {
+            send(
+                ServerMessage.ConfirmResult(
+                    id = request.id,
+                    result = decision.name.lowercase(),
+                    approved = decision == AgentConfirmationDecision.APPROVED,
+                    action = request.action,
+                ),
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // 连接已断开时不再尝试推送，任务结果不受影响。
         }
     }
 
@@ -154,6 +198,7 @@ internal class AgentCommandHandler(
                 // 控制权被同会话新连接接管后，旧连接必须立即停止操作电视。
                 isCancelled = { cancelled.get() || !controller.isControlOwner(connectionId) },
                 onProgress = { progress -> sendProgress(progress) },
+                auditLogger = controller.auditLogger,
             )
             loop.run(task)
         } catch (error: CancellationException) {
@@ -165,6 +210,16 @@ internal class AgentCommandHandler(
             throw error
         } catch (error: Exception) {
             logger.log(Level.WARNING, "Agent 任务执行失败", error)
+            controller.auditLogger.log(
+                AuditEvent(
+                    timestampMs = clock.nowMillis(),
+                    path = AuditPath.SLOW,
+                    type = AuditEventType.ERROR,
+                    resultSummary = "Agent 执行失败",
+                    success = false,
+                    detail = error.javaClass.simpleName,
+                ),
+            )
             AgentResult(
                 success = false,
                 summary = "Agent 执行失败",
@@ -254,7 +309,12 @@ internal class DeferredConfirmationGate(
 ) : AgentConfirmationGate {
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
-    override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean {
+    override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean =
+        requestDecision(request) == AgentConfirmationDecision.APPROVED
+
+    override suspend fun requestDecision(
+        request: AgentConfirmationRequest,
+    ): AgentConfirmationDecision {
         val deferred = CompletableDeferred<Boolean>()
         pending[request.id] = deferred
         return try {
@@ -265,7 +325,11 @@ internal class DeferredConfirmationGate(
                     reason = request.reason,
                 ),
             )
-            withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
+            when (withTimeoutOrNull(timeoutMs) { deferred.await() }) {
+                null -> AgentConfirmationDecision.TIMEOUT
+                true -> AgentConfirmationDecision.APPROVED
+                false -> AgentConfirmationDecision.DENIED
+            }
         } finally {
             pending.remove(request.id)
         }
@@ -275,5 +339,27 @@ internal class DeferredConfirmationGate(
     fun resolve(id: String, approved: Boolean): Boolean {
         val deferred = pending[id] ?: return false
         return deferred.complete(approved)
+    }
+}
+
+/**
+ * 在确认门返回后把最终结果回传网页。
+ *
+ * 只有这里负责发送 `confirm_result`，避免本地确认层和手机确认同时返回时重复推送。
+ */
+private class ReportingConfirmationGate(
+    private val delegate: AgentConfirmationGate,
+    private val onDecision: suspend (AgentConfirmationRequest, AgentConfirmationDecision) -> Unit,
+) : AgentConfirmationGate {
+
+    override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean =
+        requestDecision(request) == AgentConfirmationDecision.APPROVED
+
+    override suspend fun requestDecision(
+        request: AgentConfirmationRequest,
+    ): AgentConfirmationDecision {
+        val decision = delegate.requestDecision(request)
+        onDecision(request, decision)
+        return decision
     }
 }
