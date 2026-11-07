@@ -1,0 +1,260 @@
+# 交付说明
+
+日期：2026-11-08
+
+本文档面向电视恢复后的安装、配置、使用和真机验收。当前电视已关闭，文档中的真机步骤均未执行，不得视为已通过。
+
+## 1. 交付物
+
+- TV 端 APK：`app/build/outputs/apk/debug/app-debug.apk`。
+- 手机网页：由 TV App 内置提供，无需安装手机 App。
+- 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`。
+- 覆盖率报告：`docs/COVERAGE.md`。
+- 真机 E2E 脚本：`tools/real-device-e2e.ps1`。
+- 现有 Phase 0 记录：`docs/phase0-findings.md`。
+
+## 2. 安装与首次启动
+
+前提：手机和电视在同一局域网，电视已开启 ADB 调试。
+
+```bash
+adb connect <TV_IP>:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+安装后启动“电视语音代理”：
+
+1. App 启动前台服务，显示二维码和访问地址，例如 `http://<TV_IP>:8080/?pair=<一次性令牌>`。
+2. 如果地址显示“不可用”，检查电视网络连接和 Wi-Fi 状态。
+3. 二维码令牌 10 分钟过期且只能使用一次；过期后电视会自动刷新二维码。
+
+## 3. 启用无障碍
+
+路径：电视“设置” -> “无障碍” -> “电视语音代理无障碍控制” -> 启用。
+
+启用后 App 可以：
+
+- 读取当前界面的节点树。
+- 点击节点、返回、回到主页。
+- 使用 `ACTION_SET_TEXT` 输入文本。
+
+无障碍不可用时，网页会显示当前能力范围和启用提示；Shizuku 可用时优先使用 Shizuku 通道。
+
+## 4. 安装与激活 Shizuku（Android 10）
+
+Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状态读取能力。没有 Shizuku 时仍可使用无障碍完成部分操作。
+
+1. 安装 Shizuku APK（本机安装包位于 `docs/phase0-artifacts/`，该目录被 `.gitignore` 忽略，不提交）：
+
+   ```bash
+   adb connect <TV_IP>:5555
+   adb install -r <Shizuku_APK_路径>
+   ```
+
+2. 在电视上打开 Shizuku，按页面提示启动服务。常见方式：
+
+   ```bash
+   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
+   ```
+
+   注意：本机使用的 Shizuku 13.6.0 可能不生成 `start.sh`。如果该命令不存在，以 Shizuku 页面实际显示的启动命令为准。Phase 0 观察到的实际命令形如：
+
+   ```bash
+   adb shell /data/app/moe.shizuku.privileged.api-.../lib/arm/libshizuku.so
+   ```
+
+   安装路径会随版本和安装方式变化，不要硬编码。
+
+3. 回到“电视语音代理”，点击“授权 Shizuku”，在电视授权弹窗中选择“始终允许”。
+4. 在设置页确认 Shizuku 状态为 READY；网页设备状态会显示 `shizukuState=ready`。
+5. 电视重启后 Shizuku 会失效，需要重新执行上述启动和授权步骤；App 会显示重新激活引导。
+
+## 5. 配置 LLM
+
+入口：TV App“设置与自检”页，或手机网页的配置面板。
+
+需要填写：
+
+- `base_url`：OpenAI 兼容接口根地址，例如 `https://<你的服务商>/v1`。必须以 `http://` 或 `https://` 开头；公网地址建议使用 HTTPS。
+- `api_key`：服务商密钥。只写不读，界面只显示掩码；留空表示保留已保存的 Key。
+- `model`：模型名。系统不设默认模型，必须显式填写。
+
+保存后 Agent 立即使用新配置。点击“测试连接”可以验证配置。
+
+### 工具调用与 JSON 回退
+
+- 优先使用 OpenAI 兼容的 tool calling。
+- 模型明确不支持工具调用时，自动回退到 JSON 输出解析，例如 `{"tool":"observe","arguments":{}}`。
+- 两种方式都失败时返回 `LLM_TOOL_CALL_UNSUPPORTED` 或 `LLM_BAD_RESPONSE`。
+
+### 常见配置错误
+
+| 错误码 | 含义 | 处理 |
+| --- | --- | --- |
+| `LLM_UNAUTHORIZED` | 401，Key 无效或过期 | 重新填写 API Key |
+| `LLM_TIMEOUT` | 请求超时 | 检查网络、base_url、服务商状态；适当缩短任务 |
+| `LLM_TOOL_CALL_UNSUPPORTED` | 模型不支持工具调用且 JSON 回退失败 | 换支持工具调用的模型，或使用能输出指定 JSON 的模型 |
+| `LLM_BAD_RESPONSE` | 返回无法解析 | 检查模型是否被代理改写、是否返回空内容 |
+| `LLM_NOT_CONFIGURED` | 未配置 | 填写 base_url、api_key、model |
+
+API Key 使用 Android Keystore 加密存储；配置接口要求会话 Cookie，且只允许局域网访问。
+
+## 6. 手机网页配对与使用
+
+1. 手机扫描电视上的二维码，浏览器打开 `http://<TV_IP>:8080/?pair=<令牌>`。
+2. 配对成功后服务端下发 `tv_session` Cookie，24 小时内有效。
+3. 同一时间只允许一台手机控制电视；第二台设备会被拒绝或只读。
+4. 断线后可用同一个会话 Cookie 重连，不需要重新扫码；服务端会补推最近任务状态。
+5. 在输入框中输入文字，检查后点击“发送”。可以用手机输入法的语音键把话转成文字。
+
+网页支持：
+
+- 查看 Agent 步骤、快路径命中/回退状态。
+- 取消当前任务。
+- 危险操作确认：显示操作和原因，允许或拒绝。
+- 播放控制：暂停/继续、音量加/减、快进（待真机确认）、返回。
+- 搜索、选择结果、播放第一个结果。
+
+## 7. 常见故障排查
+
+| 现象 | 可能原因 | 处理 |
+| --- | --- | --- |
+| Shizuku 显示“连接已断开”或 binder dead | Shizuku 服务被系统杀死 | 重新启动 Shizuku 服务并授权；在设置页点“重新检测” |
+| 无障碍不可用 | 未启用或系统关闭服务 | 设置 -> 无障碍 -> 启用电视语音代理无障碍控制 |
+| 启动影视仓失败 | 包名或版本变化 | App 会运行时检测包名；如仍失败，在设置页确认影视仓包名/版本，必要时更新目标包名 |
+| 远程搜索 9978 不可用 | 影视仓未运行、端口变化、防火墙 | 检查 `http://<TV_IP>:9978/`；确认同一局域网；系统会回退到 UI 搜索 |
+| 首个源黑屏 | 源本身不可用或 Surface 渲染 | 系统会结合截图、UI 树和媒体状态判断并自动换源；Surface 渲染黑屏不应误换源 |
+| 所有来源失败 | 来源都不可用 | 网页显示 `NO_USABLE_SOURCE` 或 `ALL_SOURCES_FAILED`，不会无限重试 |
+| 来源被跳过 | 命中 VIP、会员、登录、购买提示 | 这是预期行为，系统不会自动登录或支付 |
+| 快进没有效果 | 影视仓快进方式尚未确认 | 网页标记为“快进（待验证）”；优先使用暂停/继续和音量 |
+| Agent 步数或超时 | 任务太复杂或 LLM 无进展 | 默认 30 步、5 分钟；检查错误码 `STEP_LIMIT`、`TOTAL_TIMEOUT`、`NO_PROGRESS`、`REPEATED_FAILURE` |
+| WebSocket 403 | Origin 或来源地址不合法 | 使用电视二维码给出的地址；服务端只接受私有网段和匹配的 Origin |
+| WebSocket 4401 | 会话过期或认证失败 | 重新扫码配对 |
+| HTTP 429 | 请求过于频繁 | 等待限流窗口后重试 |
+| 网页一直空白 | 连接断开或未认证 | 刷新页面；用原会话重连；检查电视前台服务是否运行 |
+
+## 8. 已知限制
+
+- 只支持局域网 HTTP，不提供 HTTPS；不要在不可信网络使用。
+- 电视重启后需要重新激活 Shizuku。
+- 部分视频源使用 Surface 渲染，截图可能黑屏；黑屏判定已结合多信号，但仍需真机回归。
+- 真机完整回归尚未执行（电视关闭）；快进方式未确认。
+- app 模块的 Activity、Service、Shizuku、Keystore 和确认 UI 属于 Android 胶水层，未计入 JVM 覆盖率；排除胶水层后 app 行覆盖率为 33.7%，仍低于 85%，详见 `docs/COVERAGE.md`。
+- 成功路径缓存为 app 私有目录明文 JSON，未加密。
+- 不同 LLM 服务商的工具调用格式可能存在差异；模型不支持工具调用时依赖 JSON 回退。
+- 电视在视频播放期间内存紧张时，系统可能杀死代理进程；需要后续工单改善保活或降低内存占用。
+- 不提供公网访问、多用户、多电视、手机原生 App、TTS 或自动支付/登录。
+- 第一版只保证 Android Chrome 的局域网网页体验。
+
+## 9. 电视恢复后的真机验证清单
+
+按顺序执行；每项记录结果、耗时和失败原因。任何一项未执行时不要勾选。
+
+### A. 准备
+
+1. 安装 `app-debug.apk`，启动 App，确认二维码和访问地址显示正常。
+2. 启用无障碍服务，确认网页设备状态显示无障碍可用。
+3. 安装并激活 Shizuku，授权后确认状态 READY；记录实际启动命令。
+4. 配置 LLM 的 base_url、api_key、model，点击“测试连接”成功。
+5. 手机扫码配对，确认单控制会话；断开后重连，确认任务状态恢复。
+
+### B. 主流程与来源
+
+6. 连续执行 20 次“打开影视仓搜索庆余年并播放”，成功率不低于 80%，记录平均耗时和失败原因。
+7. 覆盖至少 3 类来源：正常源直接起播、首源黑屏后自动换源、首源 VIP/登录后跳过并换源。
+8. 确认换源时网页显示已尝试来源、跳过原因和最终来源；所有来源失败时显示明确错误码。
+9. 确认 Surface 渲染源截图黑屏但媒体状态为播放中时不误换源。
+
+### C. 安全与交互
+
+10. 触发“立即购买”类危险操作，确认 TV 确认层出现，默认焦点在“拒绝”。
+11. 用遥控器分别验证允许、拒绝和 15 秒无响应超时；拒绝后不重复尝试同一操作。
+12. 制造广告、更新、评分弹窗，确认只点击关闭/取消/跳过/以后再说/暂不更新等白名单按钮。
+13. 验证暂停、继续、音量加、音量减；记录快进是否有效，未确认时保持“待验证”标记。
+14. 检查审计日志 `files/audit/audit.jsonl`，确认不含 API Key、令牌、m3u8、播放地址或网盘 token。
+
+### D. 稳定性与恢复
+
+15. 杀掉 Shizuku 服务，确认网页降级为无障碍并给出明确错误；重启 Shizuku 后自动恢复。
+16. 重启电视，确认前台服务恢复、Shizuku 重新激活提示出现、重新激活后可继续使用。
+17. 切换 Wi-Fi 或 IP 变化后，确认二维码和访问地址自动更新。
+18. 切换到影视仓后确认前台服务保持运行，网页可重连并查看任务状态。
+
+### E. 配置与快路径
+
+19. 分别验证 401、超时、模型不支持工具调用时的错误提示。
+20. 验证远程搜索 9978 不可用时回退到 UI 搜索。
+21. 相同任务第二次执行走快路径，记录快路径与慢路径耗时对比。
+22. 影视仓版本变化或 UI 指纹不匹配时，确认缓存失效并回到慢路径。
+23. 验证“播放第三集”“换一个源”“暂停”等追加指令能引用上一轮上下文。
+
+### F. 已知风险复测
+
+24. 视频播放期间观察代理进程是否被 `lowmemorykiller` 杀死；记录内存占用。
+25. 长时间连续运行 20 次任务，确认无泄漏、无无限重试、无失控设备动作。
+
+## 10. 真机 E2E 脚本
+
+脚本：`tools/real-device-e2e.ps1`（PowerShell 7）。
+
+### DryRun
+
+只校验参数并打印计划，不连接电视：
+
+```powershell
+pwsh -NoProfile -File tools/real-device-e2e.ps1 `
+  -TvIp 192.168.1.20 `
+  -Port 8080 `
+  -PairingToken "<二维码中的令牌>" `
+  -Runs 20 `
+  -OutputPath .\real-device-e2e-report.md `
+  -DryRun
+```
+
+### 实际运行
+
+电视恢复后，用二维码令牌或已配对会话 Cookie 运行：
+
+```powershell
+pwsh -NoProfile -File tools/real-device-e2e.ps1 `
+  -TvIp 192.168.1.20 `
+  -Port 8080 `
+  -PairingToken "<二维码中的令牌>" `
+  -TaskText "打开影视仓搜索庆余年并播放" `
+  -Runs 20 `
+  -RunTimeoutSeconds 90 `
+  -OutputPath .\real-device-e2e-report.md
+```
+
+也可以改用 `-SessionCookie "<tv_session Cookie>"`，与 `-PairingToken` 二选一。
+
+### 参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `-TvIp` | 电视局域网 IPv4 地址，必须是私有网段或回环地址 |
+| `-Port` | TV App 端口，默认 8080 |
+| `-PairingToken` | 二维码中的一次性配对令牌 |
+| `-SessionCookie` | 已配对会话的 `tv_session` Cookie 值 |
+| `-TaskText` | 任务文本，默认“打开影视仓搜索庆余年并播放” |
+| `-Runs` | 连续运行次数，1..100，默认 20 |
+| `-RunTimeoutSeconds` | 单次等待 `task_done`/`error` 的秒数，默认 90 |
+| `-OutputPath` | Markdown 报告路径；同目录额外输出同名 `.json` |
+| `-DryRun` | 只校验参数并打印计划，不连接电视 |
+
+### 报告解读
+
+Markdown 报告包含：
+
+- 目标、任务文本、运行次数、成功次数、成功率。
+- 每次的编号、结果（SUCCESS/ERROR/CANCELLED/TIMEOUT）、Agent 步骤数、耗时、执行路径和摘要/失败原因。
+
+JSON 报告包含同样字段，便于后续统计。
+
+### 安全约束
+
+- 脚本不执行 adb、安装、shell、截图或任何破坏性操作。
+- 只执行配对 HTTP GET、WebSocket 文本消息和超时取消。
+- 危险操作确认一律发送 `approved=false`，绝不自动批准。
+- 报告中会对配对令牌、会话 Cookie、URL、m3u8、token、magnet 等做脱敏。
+- 本次交付只验证了 `-DryRun` 和参数校验，未连接电视。

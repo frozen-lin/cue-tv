@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
+    jacoco
 }
 
 android {
@@ -36,6 +37,57 @@ android {
             "/META-INF/INDEX.LIST",
         )
     }
+
+    testOptions {
+        unitTests.all {
+            it.extensions.configure(
+                org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java,
+            ) {
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
+        }
+    }
+}
+
+tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport") {
+    dependsOn("testDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    val excludes = listOf(
+        "**/R.class",
+        "**/R$*.class",
+        "**/BuildConfig.*",
+        // Activity、Service、Receiver 与确认 UI 属于 Android 胶水层，不计入 JVM 逻辑覆盖率。
+        "**/MainActivity.*",
+        "**/SettingsActivity.*",
+        "**/confirmation/ConfirmationActivity.*",
+        "**/confirmation/ConfirmationPanelView.*",
+        "**/confirmation/AccessibilityOverlayConfirmationUi.*",
+        "**/confirmation/FallbackConfirmationUi.*",
+        "**/confirmation/AndroidTvConfirmationUi.*",
+        "**/TvAgentService.*",
+        "**/BootCompletedReceiver.*",
+        "**/accessibility/TvAccessibilityService.*",
+    )
+    classDirectories.setFrom(
+        files(
+            fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+                exclude(excludes)
+            },
+            fileTree(layout.buildDirectory.dir("intermediates/javac/debug/classes")) {
+                exclude(excludes)
+            },
+        ),
+    )
+    sourceDirectories.setFrom(files("src/main/kotlin", "src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("jacoco/testDebugUnitTest.exec")
+        },
+    )
 }
 
 dependencies {
