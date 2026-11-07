@@ -18,11 +18,14 @@ data class TvAgentConfig(
     val sessionCookieName: String = DEFAULT_SESSION_COOKIE_NAME,
     /** 影视仓包名。Phase 0 已确认；工单 11 会改为运行时发现。 */
     val targetPackageName: String = "com.huawei.himovceie",
+    /** 影视仓远程搜索服务端口。 */
+    val remoteSearchPort: Int = 9978,
     /** 额外允许启动的包名，例如调试用的假影视仓。 */
     val extraAllowedLaunchPackages: Set<String> = emptySet(),
 ) {
     init {
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
+        require(remoteSearchPort in 1..65535) { "搜索端口必须在 1..65535 之间" }
         require(pairingTtlMillis > 0) { "配对令牌有效期必须大于 0" }
         require(sessionTtlMillis > 0) { "会话有效期必须大于 0" }
         require(authTimeoutMillis > 0) { "认证超时时间必须大于 0" }

@@ -6,6 +6,7 @@ import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
+import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.session.ControlSessionRegistry
 import com.ohmytv.core.session.SessionStore
 import com.ohmytv.core.session.SessionValidation
@@ -65,6 +66,8 @@ class TvAgentController(
     val deviceGateway: DeviceGateway? = null,
     /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
     val llmClient: LlmClient? = null,
+    /** 影视仓搜索适配器。网页搜索与后续 Agent 循环共用。 */
+    val searchGateway: SearchGateway? = null,
 ) {
     private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
     private val sessionStore = SessionStore(clock, config.sessionTtlMillis)

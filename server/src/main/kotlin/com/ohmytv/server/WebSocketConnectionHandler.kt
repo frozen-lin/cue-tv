@@ -43,6 +43,7 @@ internal class WebSocketConnectionHandler(
 ) {
     private val connectionId = UUID.randomUUID().toString()
     private val deviceCommands = DeviceCommandHandler(controller.deviceGateway, config)
+    private val searchCommands = SearchCommandHandler(controller.searchGateway)
     private val deviceCommandLimiter = ConnectionCommandLimiter(
         maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
         windowMillis = 1_000L,
@@ -181,7 +182,23 @@ internal class WebSocketConnectionHandler(
 
             is ClientMessage.Confirm -> sendMessage(ServerMessage.Error("当前版本还不支持确认操作"))
             is ClientMessage.Device -> handleDeviceCommand(message)
+            is ClientMessage.Search -> handleSearch(message)
         }
+    }
+
+    private suspend fun handleSearch(message: ClientMessage.Search) {
+        val keyword = message.keyword.trim()
+        val validationError = searchCommands.validationError(keyword)
+        if (validationError != null) {
+            sendMessage(ServerMessage.Error(validationError))
+            return
+        }
+        if (!searchCommands.allow(controller.nowMillis())) {
+            sendMessage(ServerMessage.SearchResult(searchCommands.rateLimited(keyword)))
+            return
+        }
+        sendMessage(ServerMessage.State(state = "searching", detail = keyword))
+        sendMessage(ServerMessage.SearchResult(searchCommands.search(keyword)))
     }
 
     private suspend fun handleDeviceCommand(message: ClientMessage.Device) {
