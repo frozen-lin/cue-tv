@@ -170,9 +170,35 @@ sealed interface ServerMessage {
         val reason: String,
     ) : ServerMessage
 
+    /**
+     * 确认结果。`result` 取值为 approved、denied 或 timeout，
+     * 网页据此展示“已允许”“已拒绝”或“超时拒绝”。
+     */
+    @Serializable
+    @SerialName("confirm_result")
+    data class ConfirmResult(
+        val id: String,
+        val result: String,
+        val approved: Boolean,
+        val action: String? = null,
+    ) : ServerMessage
+
     @Serializable
     @SerialName("task_done")
     data class TaskDone(val summary: String) : ServerMessage
+
+    /**
+     * 当前任务状态。WebSocket 认证成功后立即推送一次，
+     * 手机重连时无需等待新任务即可看到 Agent 或播放的最近状态。
+     * [state] 取值包括 idle、running、playback、cancelled、done、error。
+     */
+    @Serializable
+    @SerialName("task_status")
+    data class TaskStatus(
+        val state: String,
+        val detail: String? = null,
+        val updatedAtMillis: Long = 0L,
+    ) : ServerMessage
 
     @Serializable
     @SerialName("error")

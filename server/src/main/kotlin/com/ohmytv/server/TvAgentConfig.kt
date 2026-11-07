@@ -23,14 +23,15 @@ data class TvAgentConfig(
     /** 额外允许启动的包名，例如调试用的假影视仓。 */
     val extraAllowedLaunchPackages: Set<String> = emptySet(),
     /**
+     * 受保护的本应用包名。设备自动化通道拒绝观测和操作该应用的界面，
+     * 避免手机或 Agent 修改设置页里的 LLM 配置。
+     */
+    val protectedPackageName: String? = null,
+    /**
      * 快进能力真机验证结果。
      * null 表示尚未验证，网页会明确标记为“待后续验证”。
      */
     val fastForwardSupported: Boolean? = null,
-    /** OpenAI 兼容 LLM 配置；三者齐全时才会启用 Agent 慢路径。 */
-    val llmBaseUrl: String? = null,
-    val llmApiKey: String? = null,
-    val llmModel: String? = null,
     val agentMaxSteps: Int = 30,
     val agentTimeoutMillis: Long = 300_000L,
     val agentLlmTimeoutMillis: Long = 30_000L,
@@ -56,20 +57,9 @@ data class TvAgentConfig(
         require(agentMaxConsecutiveNoChange > 0) { "连续无变化上限必须大于 0" }
         require(agentMaxConsecutiveFailure > 0) { "连续失败上限必须大于 0" }
         require(agentConfirmationTimeoutMillis > 0) { "确认超时必须大于 0" }
-        llmBaseUrl?.let {
-            require(it.startsWith("http://") || it.startsWith("https://")) {
-                "LLM base_url 必须以 http:// 或 https:// 开头"
-            }
-        }
-        llmApiKey?.let { require(it.isNotBlank()) { "LLM API Key 不能为空字符串" } }
-        llmModel?.let { require(it.isNotBlank()) { "LLM 模型不能为空字符串" } }
     }
 
     /** 启动应用只允许目标包和显式白名单，避免变成任意应用启动器。 */
     fun isLaunchAllowed(packageName: String): Boolean =
         packageName == targetPackageName || packageName in extraAllowedLaunchPackages
-
-    /** LLM 三项配置齐全时才启用 Agent。 */
-    fun hasLlmConfig(): Boolean =
-        !llmBaseUrl.isNullOrBlank() && !llmApiKey.isNullOrBlank() && !llmModel.isNullOrBlank()
 }

@@ -20,6 +20,7 @@ internal interface AccessibilityNode {
     val isFocusable: Boolean
     val isFocused: Boolean
     val isVisibleToUser: Boolean
+    val isPassword: Boolean
     val boundsInScreen: Bounds
     val childCount: Int
 
@@ -63,6 +64,9 @@ internal class AndroidAccessibilityNode(
 
     override val isVisibleToUser: Boolean
         get() = node.isVisibleToUser
+
+    override val isPassword: Boolean
+        get() = node.isPassword
 
     override val boundsInScreen: Bounds
         get() {

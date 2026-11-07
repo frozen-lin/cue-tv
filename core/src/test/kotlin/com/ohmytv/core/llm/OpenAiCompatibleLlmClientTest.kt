@@ -179,6 +179,24 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
+    fun `超大响应被拒绝`() = runTest {
+        val huge = "x".repeat(OpenAiCompatibleLlmClient.MAX_RESPONSE_BYTES + 16)
+        withServer(
+            captured = CopyOnWriteArrayList(),
+            responseBody = """{"choices":[{"message":{"content":"$huge"}}]}""",
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "test-key", "test-model")
+
+            val error = assertFailsWith<LlmException> {
+                client.complete(LlmRequest(messages = listOf(LlmMessage("user", "hi"))))
+            }
+
+            assertEquals(LlmErrorCode.BAD_RESPONSE, error.errorCode)
+            assertTrue(error.message!!.contains("过大"))
+        }
+    }
+
+    @Test
     fun `无法解析的响应映射为 BAD_RESPONSE`() = runTest {
         withServer(
             captured = CopyOnWriteArrayList(),

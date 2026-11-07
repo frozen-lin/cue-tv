@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
@@ -103,7 +104,24 @@ class OpenAiCompatibleLlmClient(
 
     private fun readBody(connection: HttpURLConnection, status: Int): String {
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-        return stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            ?: return ""
+        return stream.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(READ_BUFFER_BYTES)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) {
+                    break
+                }
+                total += read
+                if (total > MAX_RESPONSE_BYTES) {
+                    throw LlmException(LlmErrorCode.BAD_RESPONSE, "LLM 响应过大")
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }
     }
 
     private fun buildRequestBody(request: LlmRequest): String = buildJsonObject {
@@ -289,5 +307,8 @@ class OpenAiCompatibleLlmClient(
     companion object {
         const val DEFAULT_CONNECT_TIMEOUT_MS: Int = 10_000
         const val DEFAULT_READ_TIMEOUT_MS: Int = 30_000
+        /** 防止恶意或异常端点用超大响应耗尽电视内存。 */
+        const val MAX_RESPONSE_BYTES: Int = 2 * 1024 * 1024
+        private const val READ_BUFFER_BYTES: Int = 8 * 1024
     }
 }

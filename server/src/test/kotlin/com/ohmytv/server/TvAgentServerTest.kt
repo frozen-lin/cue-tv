@@ -7,6 +7,9 @@ import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchGateway
+import com.ohmytv.core.settings.LlmConfigTester
+import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.testkit.FakeClock
 import com.ohmytv.testkit.FakeDeviceGateway
 import com.ohmytv.testkit.FakeLlm
@@ -357,6 +360,11 @@ internal fun ApplicationTestBuilder.startAgent(
     playbackRunner: com.ohmytv.core.playback.PlaybackRunner? = null,
     taskCache: com.ohmytv.core.cache.TaskCache? = null,
     targetAppVersion: String? = null,
+    settingsRepository: SettingsRepository? = null,
+    statusProvider: RuntimeStatusProvider? = null,
+    llmConfigTester: LlmConfigTester? = null,
+    localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
+    auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
     config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
 ): TvAgentController {
     val controller = TvAgentController(
@@ -369,6 +377,11 @@ internal fun ApplicationTestBuilder.startAgent(
         playbackRunner = playbackRunner,
         taskCache = taskCache,
         targetAppVersion = targetAppVersion,
+        settingsRepository = settingsRepository,
+        statusProvider = statusProvider,
+        llmConfigTester = llmConfigTester,
+        localConfirmationGate = localConfirmationGate,
+        auditLogger = auditLogger,
     )
     application { installTvAgent(config, controller) }
     return controller
@@ -410,10 +423,22 @@ internal suspend fun HttpClient.openSession(
         }
     }
 
-internal suspend fun DefaultClientWebSocketSession.receiveMessage(): ServerMessage {
-    val frame = withTimeout(5_000) { incoming.receive() }
-    check(frame is Frame.Text) { "期望文本帧，实际收到 $frame" }
-    return ProtocolJson.decodeFromString(ServerMessage.serializer(), frame.readText())
+/**
+ * 读取下一条消息。默认跳过连接建立时推送的 task_status，
+ * 需要断言任务状态的测试显式传入 includeTaskStatus = true。
+ */
+internal suspend fun DefaultClientWebSocketSession.receiveMessage(
+    includeTaskStatus: Boolean = false,
+): ServerMessage {
+    while (true) {
+        val frame = withTimeout(5_000) { incoming.receive() }
+        check(frame is Frame.Text) { "期望文本帧，实际收到 $frame" }
+        val message = ProtocolJson.decodeFromString(ServerMessage.serializer(), frame.readText())
+        if (!includeTaskStatus && message is ServerMessage.TaskStatus) {
+            continue
+        }
+        return message
+    }
 }
 
 internal suspend fun DefaultClientWebSocketSession.sendClientMessage(message: ClientMessage) {

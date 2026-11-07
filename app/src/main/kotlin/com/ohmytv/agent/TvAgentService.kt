@@ -50,7 +50,13 @@ class TvAgentService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra(EXTRA_FROM_BOOT, false) == true) {
+            // 重启后 Shizuku 需要重新激活，通知里直接给出提示。
+            startForeground(NOTIFICATION_ID, buildNotification(fromBoot = true))
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         destroyed = true
@@ -78,7 +84,7 @@ class TvAgentService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(fromBoot: Boolean = false): Notification {
         val contentIntent = PendingIntent.getActivity(
             this,
             0,
@@ -88,15 +94,25 @@ class TvAgentService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tv_agent_notification)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
+            .setContentText(
+                getString(
+                    if (fromBoot) {
+                        R.string.notification_text_boot
+                    } else {
+                        R.string.notification_text
+                    },
+                ),
+            )
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .build()
     }
 
-    private companion object {
-        const val TAG = "TvAgentService"
-        const val CHANNEL_ID = "tv_agent_server"
-        const val NOTIFICATION_ID = 1001
+    companion object {
+        const val EXTRA_FROM_BOOT: String = "from_boot"
+
+        private const val TAG = "TvAgentService"
+        private const val CHANNEL_ID = "tv_agent_server"
+        private const val NOTIFICATION_ID = 1001
     }
 }

@@ -2,6 +2,7 @@ package com.ohmytv.core.agent
 
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -210,12 +211,69 @@ data class AgentConfirmationRequest(
     val reason: String,
 )
 
-/** 确认门：返回 true 表示允许执行。 */
+/** 确认结果；超时需要与用户主动拒绝区分，便于网页和审计展示。 */
+enum class AgentConfirmationDecision {
+    APPROVED,
+    DENIED,
+    TIMEOUT,
+}
+
+/**
+ * 确认门。
+ *
+ * [requestConfirmation] 保留布尔语义，兼容既有调用方；
+ * 新代码应使用 [requestDecision] 以区分拒绝和超时。
+ */
 interface AgentConfirmationGate {
     suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean
+
+    suspend fun requestDecision(
+        request: AgentConfirmationRequest,
+    ): AgentConfirmationDecision =
+        if (requestConfirmation(request)) {
+            AgentConfirmationDecision.APPROVED
+        } else {
+            AgentConfirmationDecision.DENIED
+        }
 }
 
 /** 默认拒绝所有危险操作；服务端会替换为真正等待手机确认的实现。 */
 object DenyAllConfirmationGate : AgentConfirmationGate {
     override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean = false
+
+    override suspend fun requestDecision(
+        request: AgentConfirmationRequest,
+    ): AgentConfirmationDecision = AgentConfirmationDecision.DENIED
+}
+
+/**
+ * 同时向本地（TV 确认层）和远端（手机网页）请求确认，先返回者生效。
+ *
+ * 没有本地确认层时直接使用远端结果；任一侧返回拒绝或超时都会立即结束等待。
+ */
+class CompositeConfirmationGate(
+    private val remote: AgentConfirmationGate,
+    private val local: AgentConfirmationGate? = null,
+) : AgentConfirmationGate {
+
+    override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean =
+        requestDecision(request) == AgentConfirmationDecision.APPROVED
+
+    override suspend fun requestDecision(
+        request: AgentConfirmationRequest,
+    ): AgentConfirmationDecision {
+        val localGate = local ?: return remote.requestDecision(request)
+        return kotlinx.coroutines.coroutineScope {
+            val result = kotlinx.coroutines.CompletableDeferred<AgentConfirmationDecision>()
+            val jobs = listOf(
+                launch { result.complete(remote.requestDecision(request)) },
+                launch { result.complete(localGate.requestDecision(request)) },
+            )
+            try {
+                result.await()
+            } finally {
+                jobs.forEach { it.cancel() }
+            }
+        }
+    }
 }

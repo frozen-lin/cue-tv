@@ -12,6 +12,7 @@ internal class TestAccessibilityNode(
     override val isFocusable: Boolean = false,
     override val isFocused: Boolean = false,
     override val isVisibleToUser: Boolean = true,
+    override val isPassword: Boolean = false,
     override val boundsInScreen: Bounds = Bounds(0, 0, 100, 100),
     children: List<TestAccessibilityNode> = emptyList(),
     private val clickResult: Boolean = true,
