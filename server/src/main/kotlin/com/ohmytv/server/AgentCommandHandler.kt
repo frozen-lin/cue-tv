@@ -1,0 +1,276 @@
+package com.ohmytv.server
+
+import com.ohmytv.core.agent.AgentConfig
+import com.ohmytv.core.agent.AgentConfirmationGate
+import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.AgentErrorCode
+import com.ohmytv.core.agent.AgentLoop
+import com.ohmytv.core.agent.AgentProgress
+import com.ohmytv.core.agent.AgentResult
+import com.ohmytv.core.agent.AgentTask
+import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.SensitiveTextRedactor
+import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.time.Clock
+import com.ohmytv.protocol.ServerMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.logging.Level
+import java.util.logging.Logger
+
+private val logger: Logger = Logger.getLogger(AgentCommandHandler::class.java.name)
+
+private const val MAX_DETAIL_LENGTH: Int = 500
+
+/**
+ * 单个 WebSocket 连接的 Agent 慢路径调度。
+ *
+ * 负责任务互斥、取消、确认门和进度推送；Agent 循环本身在 core 中。
+ */
+internal class AgentCommandHandler(
+    private val controller: TvAgentController,
+    private val config: TvAgentConfig,
+    private val connectionId: String,
+    private val conversationId: String,
+    private val clock: Clock,
+    private val send: suspend (ServerMessage) -> Unit,
+) {
+    private var job: Job? = null
+    private val cancelled = AtomicBoolean(false)
+    private val cancelNoticeSent = AtomicBoolean(false)
+    private val confirmationGate = DeferredConfirmationGate(
+        send = send,
+        timeoutMs = config.agentConfirmationTimeoutMillis,
+    )
+
+    fun isActive(): Boolean = job?.isActive == true
+
+    /** 启动一个 Agent 任务；同一连接同一时间只允许一个。 */
+    suspend fun start(scope: CoroutineScope, text: String) {
+        if (isActive()) {
+            send(ServerMessage.Error("已有 Agent 任务正在进行，请稍后再试", "TASK_IN_PROGRESS"))
+            return
+        }
+        if (controller.activeDeviceTask(connectionId) != null) {
+            send(ServerMessage.Error("电视正在执行其他任务，请稍后再试", "DEVICE_BUSY"))
+            return
+        }
+        val llm = controller.llmClient
+        if (llm == null) {
+            send(
+                ServerMessage.Error(
+                    "LLM 未配置，请在电视端设置 base_url、api_key 和 model",
+                    AgentErrorCode.LLM_NOT_CONFIGURED.name,
+                ),
+            )
+            return
+        }
+        val device = controller.deviceGateway
+        if (device == null) {
+            send(
+                ServerMessage.Error(
+                    "设备控制通道未初始化，请重新启动电视端应用",
+                    AgentErrorCode.DEVICE_UNAVAILABLE.name,
+                ),
+            )
+            return
+        }
+        if (!controller.acquireDeviceTask(connectionId, DeviceTaskKind.AGENT)) {
+            send(ServerMessage.Error("电视正在执行其他任务，请稍后再试", "DEVICE_BUSY"))
+            return
+        }
+
+        cancelled.set(false)
+        cancelNoticeSent.set(false)
+        val task = AgentTask(
+            instruction = text,
+            conversationId = conversationId,
+            startedAt = clock.nowMillis(),
+            limits = agentConfig(),
+            conversationHistory = controller.agentHistory(conversationId),
+        )
+        send(ServerMessage.State(state = "running", detail = "Agent 正在执行：${redact(text)}"))
+        job = scope.launch {
+            try {
+                runTask(task, llm, device)
+            } finally {
+                controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
+                job = null
+            }
+        }
+    }
+
+    /** 取消当前任务；取消后不再执行任何新动作。 */
+    suspend fun cancel() {
+        val active = job?.isActive == true
+        cancelled.set(true)
+        if (active) {
+            cancelNoticeSent.set(true)
+            runCatching { send(ServerMessage.State(state = "cancelled", detail = "任务已取消")) }
+            job?.cancel()
+        } else {
+            runCatching {
+                send(ServerMessage.State(state = "cancelled", detail = "当前没有进行中的任务"))
+            }
+        }
+    }
+
+    /** 连接断开时静默取消，不再尝试向已关闭的会话发送消息。 */
+    fun dispose() {
+        cancelled.set(true)
+        job?.cancel()
+        job = null
+        controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
+    }
+
+    /** 回传确认结果；没有待确认项时返回明确错误。 */
+    suspend fun confirm(id: String, approved: Boolean) {
+        if (!confirmationGate.resolve(id, approved)) {
+            send(ServerMessage.Error("没有待确认的操作", "NO_PENDING_CONFIRMATION"))
+        }
+    }
+
+    private suspend fun runTask(task: AgentTask, llm: LlmClient, device: DeviceGateway) {
+        val result = try {
+            val loop = AgentLoop(
+                device = device,
+                llm = llm,
+                clock = clock,
+                search = controller.searchGateway,
+                playback = controller.playbackRunner,
+                targetPackageName = config.targetPackageName,
+                allowedLaunchPackages = setOf(config.targetPackageName) +
+                    config.extraAllowedLaunchPackages,
+                confirmationGate = confirmationGate,
+                isCancelled = { cancelled.get() },
+                onProgress = { progress -> sendProgress(progress) },
+            )
+            loop.run(task)
+        } catch (error: CancellationException) {
+            if (!cancelNoticeSent.get()) {
+                runCatching {
+                    send(ServerMessage.State(state = "cancelled", detail = "任务已取消"))
+                }
+            }
+            throw error
+        } catch (error: Exception) {
+            logger.log(Level.WARNING, "Agent 任务执行失败", error)
+            AgentResult(
+                success = false,
+                summary = "Agent 执行失败",
+                errorCode = AgentErrorCode.INTERNAL_ERROR,
+                error = "Agent 执行失败",
+            )
+        }
+
+        controller.recordAgentTurn(
+            conversationId,
+            AgentTurn(
+                instruction = task.instruction,
+                summary = result.summary,
+                success = result.success,
+                title = result.title,
+                source = result.source,
+                episode = result.episode,
+                playbackState = result.playbackState,
+            ),
+        )
+
+        when {
+            result.errorCode == AgentErrorCode.CANCELLED -> {
+                if (cancelNoticeSent.compareAndSet(false, true)) {
+                    runCatching {
+                        send(ServerMessage.State(state = "cancelled", detail = result.summary))
+                    }
+                }
+            }
+
+            result.success -> send(ServerMessage.TaskDone(redact(result.summary)))
+            else -> send(
+                ServerMessage.Error(
+                    message = redact(result.error ?: result.summary),
+                    code = result.errorCode?.name,
+                ),
+            )
+        }
+    }
+
+    private suspend fun sendProgress(progress: AgentProgress) {
+        send(
+            ServerMessage.AgentStep(
+                step = progress.step,
+                thought = redactNullable(progress.thought),
+                tool = progress.toolName,
+                summary = redactNullable(progress.summary),
+                outcome = progress.outcome?.name,
+                mediaState = progress.mediaState?.toDto(),
+            ),
+        )
+        val tool = progress.toolName ?: "未知动作"
+        val summary = redactNullable(progress.summary) ?: ""
+        send(
+            ServerMessage.State(
+                state = "running",
+                detail = "第 ${progress.step} 步：$tool${if (summary.isBlank()) "" else " · $summary"}",
+            ),
+        )
+    }
+
+    private fun agentConfig(): AgentConfig = AgentConfig(
+        maxSteps = config.agentMaxSteps,
+        totalTimeoutMs = config.agentTimeoutMillis,
+        maxConsecutiveNoChange = config.agentMaxConsecutiveNoChange,
+        maxConsecutiveFailure = config.agentMaxConsecutiveFailure,
+        llmTimeoutMs = config.agentLlmTimeoutMillis,
+        confirmationTimeoutMs = config.agentConfirmationTimeoutMillis,
+        plannerEnabled = config.agentPlannerEnabled,
+        notetakerEnabled = config.agentNotetakerEnabled,
+    )
+
+    private fun redact(text: String?): String =
+        SensitiveTextRedactor.redact(text).orEmpty().take(MAX_DETAIL_LENGTH)
+
+    private fun redactNullable(text: String?): String? =
+        SensitiveTextRedactor.redact(text)?.take(MAX_DETAIL_LENGTH)
+}
+
+/**
+ * 通过 `confirm_request` 等待手机确认的挂起门。
+ * 超时或连接断开时默认拒绝。
+ */
+internal class DeferredConfirmationGate(
+    private val send: suspend (ServerMessage) -> Unit,
+    private val timeoutMs: Long,
+) : AgentConfirmationGate {
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        pending[request.id] = deferred
+        return try {
+            send(
+                ServerMessage.ConfirmRequest(
+                    id = request.id,
+                    action = request.action,
+                    reason = request.reason,
+                ),
+            )
+            withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
+        } finally {
+            pending.remove(request.id)
+        }
+    }
+
+    /** 返回 false 表示没有匹配的待确认项。 */
+    fun resolve(id: String, approved: Boolean): Boolean {
+        val deferred = pending[id] ?: return false
+        return deferred.complete(approved)
+    }
+}

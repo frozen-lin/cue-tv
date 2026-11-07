@@ -1,5 +1,6 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentTurn
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.pairing.IssuedPairingToken
@@ -7,6 +8,7 @@ import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
 import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.session.ControlSessionRegistry
@@ -55,6 +57,15 @@ sealed interface PairingOutcome {
     ) : PairingOutcome
 }
 
+/** 设备任务的互斥类型：同一连接同一时间只允许一个播放或 Agent 任务。 */
+enum class DeviceTaskKind {
+    PLAY,
+    AGENT,
+}
+
+private const val MAX_AGENT_TURNS: Int = 6
+private const val MAX_AGENT_SESSIONS: Int = 32
+
 /**
  * 服务器状态中心。
  *
@@ -62,23 +73,39 @@ sealed interface PairingOutcome {
  * 该对象不依赖 Android，可在 JVM 测试宿主与应用中复用。
  */
 class TvAgentController(
-    private val clock: Clock,
+    val clock: Clock,
     val config: TvAgentConfig = TvAgentConfig(),
     /** 控制通道。网页设备指令和后续 Agent 循环共用同一个网关。 */
     val deviceGateway: DeviceGateway? = null,
-    /** 测试夹具注入点。行走骨架暂不调用，后续 Agent 循环直接复用。 */
-    val llmClient: LlmClient? = null,
+    /** Agent 慢路径使用的 LLM；可在运行时替换。 */
+    llmClient: LlmClient? = null,
     /** 影视仓搜索适配器。网页搜索与后续 Agent 循环共用。 */
     val searchGateway: SearchGateway? = null,
     /** 确定性起播编排器。网页播放命令与后续 Agent 循环共用。 */
     val playbackOrchestrator: PlaybackOrchestrator? = null,
+    /** Agent 起播入口；默认包装 [playbackOrchestrator]，测试可注入假实现。 */
+    playbackRunner: PlaybackRunner? = null,
 ) {
+    @Volatile
+    var llmClient: LlmClient? = llmClient
+        private set
+
+    /** Agent 使用的高层起播入口。 */
+    val playbackRunner: PlaybackRunner? = playbackRunner
+        ?: playbackOrchestrator?.let { orchestrator ->
+            PlaybackRunner { request, isActive ->
+                orchestrator.play(request, isActive = isActive)
+            }
+        }
+
     private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
     private val sessionStore = SessionStore(clock, config.sessionTtlMillis)
     private val controlRegistry = ControlSessionRegistry()
     private val pairingRateLimiter = IpRateLimiter(clock, maxRequests = 10, windowMillis = 60_000L)
     private val webSocketRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
     private val unauthenticatedConnections = UnauthenticatedConnectionLimiter(maxConnections = 8)
+    private val agentTurns = mutableMapOf<String, List<AgentTurn>>()
+    private val deviceTasks = mutableMapOf<String, DeviceTaskKind>()
 
     private val _pairingToken = MutableStateFlow<String?>(null)
     val pairingToken: StateFlow<String?> = _pairingToken.asStateFlow()
@@ -116,6 +143,53 @@ class TvAgentController(
 
     /** 已选卡片起播时可以复用最近一次搜索的卡片标题。 */
     fun latestSearchAny(): SearchOutcome? = latestSearchOutcome
+
+    /** 运行时替换 LLM 客户端；传 null 表示关闭 Agent 慢路径。 */
+    fun updateLlmClient(client: LlmClient?) {
+        llmClient = client
+    }
+
+    /** 读取会话最近六轮 Agent 对话。 */
+    fun agentHistory(conversationId: String): List<AgentTurn> = synchronized(agentTurns) {
+        agentTurns[conversationId].orEmpty()
+    }
+
+    /** 记录一轮 Agent 对话，只保留最近六轮。 */
+    fun recordAgentTurn(conversationId: String, turn: AgentTurn) {
+        synchronized(agentTurns) {
+            agentTurns[conversationId] =
+                (agentTurns[conversationId].orEmpty() + turn).takeLast(MAX_AGENT_TURNS)
+            if (agentTurns.size > MAX_AGENT_SESSIONS) {
+                agentTurns.keys.firstOrNull()?.let { agentTurns.remove(it) }
+            }
+        }
+    }
+
+    fun clearAgentHistory(conversationId: String) {
+        synchronized(agentTurns) { agentTurns.remove(conversationId) }
+    }
+
+    /** 占用设备任务；同一连接同一时间只允许一个播放或 Agent 任务。 */
+    fun acquireDeviceTask(connectionId: String, kind: DeviceTaskKind): Boolean =
+        synchronized(deviceTasks) {
+            if (deviceTasks.containsKey(connectionId)) {
+                false
+            } else {
+                deviceTasks[connectionId] = kind
+                true
+            }
+        }
+
+    fun releaseDeviceTask(connectionId: String, kind: DeviceTaskKind) {
+        synchronized(deviceTasks) {
+            if (deviceTasks[connectionId] == kind) {
+                deviceTasks.remove(connectionId)
+            }
+        }
+    }
+
+    fun activeDeviceTask(connectionId: String): DeviceTaskKind? =
+        synchronized(deviceTasks) { deviceTasks[connectionId] }
 
     /** 签发新的配对令牌，并更新二维码所需的明文令牌。令牌轮换不改变连接状态。 */
     fun issuePairingToken(): IssuedPairingToken {
