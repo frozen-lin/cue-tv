@@ -1,6 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.pairing.IssuedPairingToken
@@ -85,6 +86,10 @@ class TvAgentController(
     val playbackOrchestrator: PlaybackOrchestrator? = null,
     /** Agent 起播入口；默认包装 [playbackOrchestrator]，测试可注入假实现。 */
     playbackRunner: PlaybackRunner? = null,
+    /** 成功路径缓存；为空时 Agent 只走慢路径。 */
+    val taskCache: TaskCache? = null,
+    /** 目标应用版本，用于缓存失效判断；由 app 运行时从 PackageManager 读取。 */
+    val targetAppVersion: String? = null,
 ) {
     @Volatile
     var llmClient: LlmClient? = llmClient

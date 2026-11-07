@@ -355,6 +355,8 @@ internal fun ApplicationTestBuilder.startAgent(
     searchGateway: SearchGateway? = null,
     playbackOrchestrator: PlaybackOrchestrator? = null,
     playbackRunner: com.ohmytv.core.playback.PlaybackRunner? = null,
+    taskCache: com.ohmytv.core.cache.TaskCache? = null,
+    targetAppVersion: String? = null,
     config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
 ): TvAgentController {
     val controller = TvAgentController(
@@ -365,6 +367,8 @@ internal fun ApplicationTestBuilder.startAgent(
         searchGateway = searchGateway,
         playbackOrchestrator = playbackOrchestrator,
         playbackRunner = playbackRunner,
+        taskCache = taskCache,
+        targetAppVersion = targetAppVersion,
     )
     application { installTvAgent(config, controller) }
     return controller

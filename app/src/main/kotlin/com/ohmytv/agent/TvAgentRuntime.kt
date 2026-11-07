@@ -8,6 +8,9 @@ import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
 import com.ohmytv.agent.shizuku.ShizukuShellRunner
 import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
+import com.ohmytv.core.cache.DefaultTaskCache
+import com.ohmytv.core.cache.FileTaskCacheStore
+import com.ohmytv.core.cache.TaskCacheMatcher
 import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
@@ -28,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * 应用进程内的服务器与设备通道单例。
@@ -37,6 +41,7 @@ import kotlinx.coroutines.launch
  */
 object TvAgentRuntime {
     private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
+    private const val CACHE_FILE_NAME: String = "task-cache.json"
 
     val config: TvAgentConfig = TvAgentConfig(
         // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
@@ -105,6 +110,15 @@ object TvAgentRuntime {
                 clock = RealClock(),
                 targetPackageName = config.targetPackageName,
             )
+            val taskCache = if (config.cacheEnabled) {
+                DefaultTaskCache(
+                    store = FileTaskCacheStore(File(appContext.filesDir, CACHE_FILE_NAME)),
+                    matcher = TaskCacheMatcher(),
+                    clock = RealClock(),
+                )
+            } else {
+                null
+            }
             controllerRef = TvAgentController(
                 clock = RealClock(),
                 config = config,
@@ -112,6 +126,8 @@ object TvAgentRuntime {
                 llmClient = buildLlmClient(),
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
+                taskCache = taskCache,
+                targetAppVersion = targetAppVersion(appContext),
             )
             monitorRef = monitor
             // Shizuku 就绪后缓存屏幕尺寸，服务端坐标校验和滑动都依赖它。
@@ -210,6 +226,12 @@ object TvAgentRuntime {
     }
 
     fun isServerRunning(): Boolean = synchronized(lock) { server != null }
+
+    /** 目标应用版本用于缓存失效；读取失败时返回 null，缓存不做版本约束。 */
+    @Suppress("DEPRECATION")
+    private fun targetAppVersion(context: Context): String? = runCatching {
+        context.packageManager.getPackageInfo(config.targetPackageName, 0).versionName
+    }.getOrNull()
 
     private fun displaySize(context: Context): ScreenSize {
         val metrics = context.resources.displayMetrics

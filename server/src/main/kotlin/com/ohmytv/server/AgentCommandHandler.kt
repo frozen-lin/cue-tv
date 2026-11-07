@@ -9,6 +9,7 @@ import com.ohmytv.core.agent.AgentProgress
 import com.ohmytv.core.agent.AgentResult
 import com.ohmytv.core.agent.AgentTask
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.cache.NoOpTaskCache
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
@@ -154,6 +155,12 @@ internal class AgentCommandHandler(
                 // 控制权被同会话新连接接管后，旧连接必须立即停止操作电视。
                 isCancelled = { cancelled.get() || !controller.isControlOwner(connectionId) },
                 onProgress = { progress -> sendProgress(progress) },
+                taskCache = if (config.cacheEnabled) {
+                    controller.taskCache ?: NoOpTaskCache
+                } else {
+                    NoOpTaskCache
+                },
+                targetAppVersion = controller.targetAppVersion,
             )
             loop.run(task)
         } catch (error: CancellationException) {
@@ -214,6 +221,8 @@ internal class AgentCommandHandler(
                 summary = redactNullable(progress.summary),
                 outcome = progress.outcome?.name,
                 mediaState = progress.mediaState?.toDto(),
+                path = progress.path?.wireValue,
+                cacheStatus = progress.cacheStatus?.wireValue,
             ),
         )
         val tool = progress.toolName ?: "未知动作"
