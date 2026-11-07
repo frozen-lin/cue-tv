@@ -612,6 +612,29 @@ class PlaybackOrchestratorTest {
     }
 
     @Test
+    fun `观测失败但媒体状态为播放中时仍确认起播`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realSearchObservation(),
+                realDetailObservation(),
+                Observation(error = "无法读取当前界面"),
+            ),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.PLAYING, positionMs = 1_000L)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fastConfig.copy(verifyTimeoutMs = 3_000L, pollIntervalMs = 500L),
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertTrue(result.success, result.error)
+        assertEquals(PlaybackState.PLAYING, result.mediaState.playbackState)
+    }
+
+    @Test
     fun `播放器界面显示已暂停时以暂停状态确认起播`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(

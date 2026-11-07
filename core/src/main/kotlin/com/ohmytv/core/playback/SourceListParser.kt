@@ -85,9 +85,8 @@ object SourceListParser {
         val hasSearchCardFields = nodes.any {
             it.resourceName() == "tvYear" || it.resourceName() == "tvNote"
         }
-        val hasQuickSearchNav = nodes.any {
-            it.resourceName() == "tvSearchWord" || it.resourceName() == "mGridViewWord"
-        }
+        // 普通搜索结果页也有 mGridViewWord（搜索词侧栏），只有 tvSearchWord 是快速搜索页的正向标记。
+        val hasQuickSearchNav = nodes.any { it.resourceName() == "tvSearchWord" }
         if (hasSearchSummary && hasSearchCardFields && !hasQuickSearchNav) {
             // 普通搜索结果页：mSearchTitle + tvYear/tvNote，不是快速搜索页。
             return emptyList()
