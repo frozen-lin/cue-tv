@@ -78,12 +78,6 @@ object DangerousActionClassifier {
         observation: Observation? = null,
     ): Boolean = actions.any { classify(it, observation) != null }
 
-    /** 返回轨迹中所有危险动作，供快路径决定是否放弃回放。 */
-    fun classifyTrajectory(
-        actions: Iterable<AgentToolCall>,
-        observation: Observation? = null,
-    ): List<DangerousAction> = actions.mapNotNull { classify(it, observation) }
-
     private fun buildAction(
         call: AgentToolCall,
         category: DangerousActionCategory,

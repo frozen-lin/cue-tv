@@ -79,6 +79,50 @@ class TvConfirmationGateTest {
         assertFalse(denied.requestConfirmation(request))
     }
 
+    @Test
+    fun `确认层展示异常时默认拒绝并尝试关闭`() = runBlocking {
+        var dismissed = false
+        val ui = object : TvConfirmationUi {
+            override fun show(
+                request: AgentConfirmationRequest,
+                machine: ConfirmationStateMachine,
+                onDecision: (AgentConfirmationDecision) -> Unit,
+            ) {
+                throw IllegalStateException("无法展示确认层")
+            }
+
+            override fun dismiss() {
+                dismissed = true
+            }
+        }
+
+        val decision = TvConfirmationGate(ui, timeoutMs = 1_000L).requestDecision(request)
+
+        assertEquals(AgentConfirmationDecision.DENIED, decision)
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun `关闭确认层异常不影响已产生的决定`() = runBlocking {
+        val ui = object : TvConfirmationUi {
+            override fun show(
+                request: AgentConfirmationRequest,
+                machine: ConfirmationStateMachine,
+                onDecision: (AgentConfirmationDecision) -> Unit,
+            ) {
+                onDecision(machine.approve())
+            }
+
+            override fun dismiss() {
+                throw IllegalStateException("关闭失败")
+            }
+        }
+
+        val decision = TvConfirmationGate(ui, timeoutMs = 1_000L).requestDecision(request)
+
+        assertEquals(AgentConfirmationDecision.APPROVED, decision)
+    }
+
     private class FakeConfirmationUi(
         private val onShown: (ConfirmationStateMachine) -> Unit,
     ) : TvConfirmationUi {

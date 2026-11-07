@@ -106,7 +106,7 @@ object PopupClassifier {
 
     private val ALLOWED_CLOSE_LABELS: Set<String> = setOf(
         "关闭", "取消", "跳过", "以后再说", "暂不更新", "我知道了",
-        "关闭广告", "跳过广告", "以后", "暂不", "×", "✕", "x",
+        "关闭广告", "跳过广告", "以后", "暂不",
         "close", "cancel", "skip", "later",
     )
 

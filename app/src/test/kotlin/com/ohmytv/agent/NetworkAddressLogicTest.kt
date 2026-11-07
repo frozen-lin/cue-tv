@@ -42,6 +42,22 @@ class NetworkAddressLogicTest {
         assertEquals(null, change.current)
     }
 
+    @Test
+    fun `检测到的局域网地址必须是私有 IPv4`() {
+        val ip = NetworkAddress.findLanIpv4()
+
+        if (ip != null) {
+            assertTrue(
+                Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(ip),
+                "局域网地址必须是 IPv4：$ip",
+            )
+            assertTrue(
+                java.net.InetAddress.getByName(ip).isSiteLocalAddress,
+                "二维码地址必须是私有网段：$ip",
+            )
+        }
+    }
+
     private class FakeLanIpProvider(var ip: String?) : LanIpProvider {
         override fun currentIpv4(): String? = ip
     }

@@ -27,6 +27,20 @@ class IpRateLimiterTest {
 
         repeat(10) { assertTrue(limiter.allow("192.168.1.20")) }
     }
+
+    @Test
+    fun `过期 IP 会被清理避免无界增长`() {
+        val clock = FakeClock()
+        val limiter = IpRateLimiter(clock, maxRequests = 3, windowMillis = 1_000L)
+
+        assertTrue(limiter.allow("10.0.0.1"))
+        assertEquals(1, limiter.trackedIpCount())
+
+        clock.advanceBy(1_001L)
+        assertTrue(limiter.allow("10.0.0.2"))
+
+        assertEquals(1, limiter.trackedIpCount())
+    }
 }
 
 class UnauthenticatedConnectionLimiterTest {

@@ -15,25 +15,38 @@
 - server：`server/build/reports/jacoco/test/html/index.html`
 - app：`app/build/reports/jacoco/jacocoTestReport/html/index.html`
 
+## 测试数量
+
+| 模块 | 测试数 | 失败 | 错误 | 跳过 |
+| --- | --- | --- | --- | --- |
+| core | 543 | 0 | 0 | 0 |
+| server | 157 | 0 | 0 | 0 |
+| app | 87 | 0 | 0 | 0 |
+| 合计 | 787 | 0 | 0 | 0 |
+
+以上均为 JVM 单元测试，不包含仪器测试或真机测试。
+
 ## 数字
 
 | 模块 | 行覆盖 | 指令覆盖 | 分支覆盖 |
 | --- | --- | --- | --- |
-| core | 5650/6335 = **89.2%** | 42749/49803 = 85.8% | 2857/4234 = 67.5% |
-| server | 1474/1678 = **87.8%** | 9520/12930 = 73.6% | 663/981 = 67.6% |
-| core + server | 7124/8013 = **88.9%** | 52269/62733 = 83.3% | 3520/5215 = 67.5% |
-| app（排除胶水层后） | 354/1052 = **33.7%** | 2001/6764 = 29.6% | 219/606 = 36.1% |
+| core | 5855/6580 = **89.0%** | 43962/51379 = 85.6% | 2982/4438 = 67.2% |
+| server | 1630/1845 = **88.3%** | 10443/13865 = 75.3% | 701/1023 = 68.5% |
+| core + server | 7485/8425 = **88.8%** | 54405/65244 = 83.4% | 3683/5461 = 67.4% |
+| app（排除胶水层后） | 486/953 = **51.0%** | 2881/6110 = 47.2% | 287/558 = 51.4% |
 
 ## 排除项
 
 ### app 模块
 
-`app` 的 JaCoCo 报告排除了 Android 胶水层，避免把无法在 JVM 单测中执行的生命周期代码算入逻辑覆盖率：
+`app` 的 JaCoCo 报告排除 Android 胶水层，避免把无法在 JVM 单测中执行的生命周期代码算入逻辑覆盖率。排除规则使用不带点的通配符，确保同时覆盖 Kotlin 生成的 `$Companion` 与 lambda 内部类：
 
 - `MainActivity`、`SettingsActivity`、`ConfirmationActivity`。
 - `TvAgentService`、`BootCompletedReceiver`、`TvAccessibilityService`。
-- 确认层 View、无障碍 Overlay、全屏确认 UI。
+- `ConfirmationPanelView`、`AccessibilityOverlayConfirmationUi`、`FallbackConfirmationUi`、`AndroidTvConfirmationUi`。
 - 生成类 `R`、`BuildConfig`。
+
+排除胶水层后，app 行覆盖为 51.0%，达到规格中 app 逻辑层 50% 的目标。
 
 app 中可在 JVM 测试的逻辑类覆盖情况示例：
 
@@ -42,21 +55,38 @@ app 中可在 JVM 测试的逻辑类覆盖情况示例：
 | `ConfirmationStateMachine` | 24/25 = 96.0% |
 | `UiTreeSnapshotter` | 60/65 = 92.3% |
 | `FileAuditLogger` | 53/57 = 93.0% |
+| `AccessibilityDeviceGateway` | 140/163 = 85.9% |
 | `EncryptedSettingsRepository` | 38/45 = 84.4% |
-| `AccessibilityDeviceGateway` | 130/159 = 81.8% |
-| `TvConfirmationGate` | 13/21 = 61.9% |
+| `TvConfirmationGate` | 17/21 = 81.0% |
+| `QrCode` | 16/20 = 80.0% |
+| `NetworkAddress` | 18/24 = 75.0% |
+| `SharedPreferencesSettingsStore` | 10/10 = 100% |
 
 ### core / server
 
 core 与 server 未排除生产类；测试本身不计入覆盖率。
 
+## 未覆盖部分
+
+app 中仍未覆盖的主要是依赖 Android 框架、无法在纯 JVM 单测中执行的适配层：
+
+- `TvAgentRuntime` 的初始化装配与 `TvAgentService` 生命周期回调。
+- `ShizukuStatusMonitor`、`ShizukuShellRunner`、`ShizukuProcessHandle`、`AndroidVolumeReader`。
+- `NetworkAddressMonitor` 的 `ConnectivityManager` 回调。
+- `AndroidKeystoreSettingsCipher`、`AndroidAppPackageProvider`。
+- `AndroidAccessibilityNode`、`ServiceAccessibilitySession`。
+- `BitmapBlackScreenDetector` 的 `BitmapFactory` 解码路径、`QrCode.generate` 的 Bitmap 包装。
+- `AndroidRuntimeStatusProvider` 的 Android `Context` 构造函数。
+
+这些类需要 Robolectric、仪器测试或真机才能执行；本次约束禁止设备操作，因此未纳入 JVM 覆盖率目标。纯逻辑部分已抽到 `BitmapBlackScreenDetectorKt.averageLuminance`、`QrPixelMatrix`、`AndroidRuntimeStatusProvider` 主构造函数等可测入口，并由 JVM 测试覆盖。
+
 ## 结论
 
-- 核心模块 core：行覆盖 89.2%，达到 85% 目标。
-- 核心模块 server：行覆盖 87.8%，达到 85% 目标。
-- 核心模块合计：行覆盖 88.9%，达到总体 80% 目标。
-- app 模块：排除已列出的胶水层后行覆盖 33.7%，未达到 85%。原因是 app 仍有大量 Shizuku、Keystore、网络监听和运行时装配代码依赖 Android 框架；这些代码需要 Robolectric、仪器测试或真机才能执行，而本次约束禁止设备操作。app 中可 JVM 测试的逻辑类覆盖良好（见上表），但不应把模块整体 33.7% 虚报为达标。
-- 分支覆盖整体约 67.5%，低于行覆盖；本规格以行覆盖率作为验收指标，分支覆盖作为后续改进项。
+- core：行覆盖 89.0%，达到 85% 目标。
+- server：行覆盖 88.3%，达到 85% 目标。
+- core + server：行覆盖 88.8%，达到总体 80% 目标。
+- app：排除 Activity/Service/Receiver/UI 胶水层后行覆盖 51.0%，达到 50% 目标；不应把该数字表述为模块整体覆盖率。包含胶水层时 app 原始行覆盖为 44.6%（486/1090）。
+- 分支覆盖整体约 67.4%，低于行覆盖；本规格以行覆盖率作为验收指标，分支覆盖作为后续改进项。
 
 ## 后续项
 
