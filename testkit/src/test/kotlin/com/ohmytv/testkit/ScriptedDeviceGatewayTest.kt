@@ -153,6 +153,37 @@ class ScriptedDeviceGatewayTest {
     }
 
     @Test
+    fun resetReplacesScriptAndKeepsRecordedActions() = runBlocking {
+        val gateway = ScriptedDeviceGateway(
+            DeviceScript(
+                observations = listOf(observation("旧页面")),
+                mediaStates = listOf(MediaState(playbackState = PlaybackState.IDLE)),
+            ),
+        )
+        assertEquals(observation("旧页面"), gateway.observe())
+        assertEquals(PlaybackState.IDLE, gateway.mediaState().playbackState)
+
+        gateway.reset(
+            DeviceScript(
+                observations = listOf(observation("新页面")),
+                mediaStates = listOf(MediaState(playbackState = PlaybackState.PLAYING)),
+            ),
+        )
+
+        assertEquals(observation("新页面"), gateway.observe())
+        assertEquals(PlaybackState.PLAYING, gateway.mediaState().playbackState)
+        assertEquals(
+            listOf(
+                DeviceAction.Observe,
+                DeviceAction.ReadMediaState,
+                DeviceAction.Observe,
+                DeviceAction.ReadMediaState,
+            ),
+            gateway.actions,
+        )
+    }
+
+    @Test
     fun actionsSnapshotIsThreadSafe() = runBlocking {
         val gateway = ScriptedDeviceGateway()
         val jobs = (1..50).map { index ->

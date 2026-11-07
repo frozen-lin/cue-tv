@@ -28,17 +28,35 @@ class ScriptedDeviceGateway(
     private val lock = Any()
 
     override fun status(): DeviceStatus = deviceStatus
-    private val observationCursor = Cursor(script.observations, Observation())
-    private val screenshotCursor = Cursor(
+    private var observationCursor = Cursor(script.observations, Observation())
+    private var screenshotCursor = Cursor(
         script.screenshots,
         Screenshot(bytes = null, isBlack = true),
     )
-    private val mediaStateCursor = Cursor(
+    private var mediaStateCursor = Cursor(
         script.mediaStates,
         MediaState(playbackState = PlaybackState.UNKNOWN),
     )
-    private val actionCursor = Cursor(script.actionResults, ActionResult(success = true))
+    private var actionCursor = Cursor(script.actionResults, ActionResult(success = true))
     private val recorded = mutableListOf<DeviceAction>()
+
+    /**
+     * 替换脚本并重置四类游标，已记录的动作序列保留。
+     *
+     * 连续多任务测试可以复用同一个网关，同时按任务切换观测和媒体状态。
+     */
+    fun reset(script: DeviceScript = DeviceScript()) = synchronized(lock) {
+        observationCursor = Cursor(script.observations, Observation())
+        screenshotCursor = Cursor(
+            script.screenshots,
+            Screenshot(bytes = null, isBlack = true),
+        )
+        mediaStateCursor = Cursor(
+            script.mediaStates,
+            MediaState(playbackState = PlaybackState.UNKNOWN),
+        )
+        actionCursor = Cursor(script.actionResults, ActionResult(success = true))
+    }
 
     /** 已收到的动作原语快照，按调用顺序排列。 */
     val actions: List<DeviceAction>
