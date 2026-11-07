@@ -33,6 +33,8 @@ class TvAgentService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // 服务可能先于 Activity 启动，必须先组装设备通道与控制器。
+        TvAgentRuntime.initialize(applicationContext)
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         scope.launch {

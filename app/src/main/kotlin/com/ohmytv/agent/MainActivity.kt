@@ -10,11 +10,15 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.ohmytv.core.device.ShizukuGuidance
+import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.server.TvConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var addressView: TextView
     private lateinit var stateView: TextView
     private lateinit var lastTextView: TextView
+    private lateinit var shizukuView: TextView
+    private lateinit var shizukuHintView: TextView
+    private lateinit var shizukuButton: Button
 
     private var currentIp: String? = null
     private var currentToken: String? = null
@@ -42,13 +49,16 @@ class MainActivity : Activity() {
     private var serverError: String? = null
     private var qrJob: Job? = null
     private var renderedPairingUrl: String? = null
+    private var currentShizukuState: ShizukuState? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        TvAgentRuntime.initialize(applicationContext)
         ContextCompat.startForegroundService(this, Intent(this, TvAgentService::class.java))
         setContentView(buildContent())
         observeController()
+        observeShizuku()
     }
 
     override fun onResume() {
@@ -59,6 +69,7 @@ class MainActivity : Activity() {
                 currentIp = ip
                 renderPairing()
                 renderConnection(currentState)
+                renderShizuku()
             }
         }
     }
@@ -97,6 +108,41 @@ class MainActivity : Activity() {
                     getString(R.string.last_text_format, text)
                 }
             }
+        }
+    }
+
+    private fun observeShizuku() {
+        val stateFlow = TvAgentRuntime.shizukuState ?: return
+        scope.launch {
+            stateFlow.collect { state ->
+                currentShizukuState = state
+                renderShizuku()
+            }
+        }
+    }
+
+    private fun renderShizuku() {
+        val state = currentShizukuState ?: return
+        shizukuView.text = getString(R.string.shizuku_status_format, ShizukuGuidance.label(state))
+        shizukuView.setTextColor(if (state.isReady()) COLOR_OK else COLOR_WARN)
+        shizukuButton.text = if (state == ShizukuState.UNAUTHORIZED) {
+            getString(R.string.shizuku_authorize)
+        } else {
+            getString(R.string.shizuku_recheck)
+        }
+        val ip = currentIp ?: "电视IP"
+        if (state.isReady()) {
+            shizukuHintView.visibility = View.GONE
+            shizukuHintView.text = ""
+        } else {
+            val guidance = ShizukuGuidance.activationHint(state).orEmpty()
+            val activation = getString(R.string.shizuku_activation_format, ip)
+            shizukuHintView.text = when {
+                guidance.isEmpty() -> activation
+                guidance.contains("adb connect") -> guidance
+                else -> "$guidance\n$activation"
+            }
+            shizukuHintView.visibility = View.VISIBLE
         }
     }
 
@@ -161,6 +207,47 @@ class MainActivity : Activity() {
         column.addView(addressView)
         stateView = makeLabel("", 30f, COLOR_WARN)
         column.addView(stateView)
+        shizukuView = makeLabel("", 24f, COLOR_WARN)
+        column.addView(shizukuView)
+        shizukuHintView = makeLabel("", 18f, COLOR_MUTED).apply {
+            visibility = View.GONE
+        }
+        column.addView(shizukuHintView)
+        shizukuButton = Button(this).apply {
+            text = getString(R.string.shizuku_recheck)
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(Color.WHITE)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(COLOR_BUTTON)
+            }
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setOnClickListener {
+                val requested = currentShizukuState == ShizukuState.UNAUTHORIZED &&
+                    TvAgentRuntime.requestShizukuPermission()
+                if (!requested) {
+                    TvAgentRuntime.refreshShizuku()
+                    if (currentShizukuState == ShizukuState.UNAUTHORIZED) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.shizuku_permission_failed),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+        column.addView(shizukuButton)
         lastTextView = makeLabel(getString(R.string.last_text_none), 27f, Color.WHITE)
         column.addView(lastTextView)
         return column
@@ -265,5 +352,6 @@ class MainActivity : Activity() {
         val COLOR_OK: Int = Color.parseColor("#3FB950")
         val COLOR_WARN: Int = Color.parseColor("#D29922")
         val COLOR_ERROR: Int = Color.parseColor("#F85149")
+        val COLOR_BUTTON: Int = Color.parseColor("#21262D")
     }
 }

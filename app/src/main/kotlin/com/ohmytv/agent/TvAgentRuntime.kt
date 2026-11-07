@@ -1,17 +1,32 @@
 package com.ohmytv.agent
 
+import android.content.Context
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
 import com.ohmytv.agent.accessibility.TvAccessibilityService
+import com.ohmytv.agent.shizuku.AndroidVolumeReader
+import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
+import com.ohmytv.agent.shizuku.ShizukuShellRunner
+import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
+import com.ohmytv.core.device.CompositeDeviceGateway
+import com.ohmytv.core.device.ScreenSize
+import com.ohmytv.core.device.ShizukuDeviceGateway
+import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
 import com.ohmytv.server.TvAgentServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /**
- * 应用进程内的服务器单例。
+ * 应用进程内的服务器与设备通道单例。
  *
- * Activity 只读取 [controller] 的状态流，Service 负责服务器的启动与停止。
+ * [initialize] 必须先于 [controller] 访问；Activity 与 Service 都调用它是幂等的。
  * 使用 generation 计数避免服务重建时旧的异步 stop 误停新服务器。
  */
 object TvAgentRuntime {
@@ -21,20 +36,76 @@ object TvAgentRuntime {
         // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
         extraAllowedLaunchPackages = if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet(),
     )
-    val controller: TvAgentController = TvAgentController(
-        clock = RealClock(),
-        config = config,
-        deviceGateway = AccessibilityDeviceGateway(
-            sessionProvider = {
-                TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
-            },
-            config = config,
-        ),
-    )
 
     private val lock = Any()
+    private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var controllerRef: TvAgentController? = null
+
+    @Volatile
+    private var monitorRef: ShizukuStatusMonitor? = null
+
     private var server: TvAgentServer? = null
     private var generation = 0L
+
+    val controller: TvAgentController
+        get() = controllerRef ?: error("TvAgentRuntime 尚未初始化")
+
+    /** Shizuku 状态流；初始化后可用。 */
+    val shizukuState: StateFlow<ShizukuState>?
+        get() = monitorRef?.state
+
+    fun initialize(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            if (controllerRef != null) {
+                return
+            }
+            val monitor = ShizukuStatusMonitor(appContext)
+            monitor.start()
+            val volumeReader = AndroidVolumeReader(appContext)
+            val blackScreenDetector = BitmapBlackScreenDetector()
+            val shizukuGateway = ShizukuDeviceGateway(
+                stateProvider = { monitor.state.value },
+                shell = ShizukuShellRunner(),
+                screenSizeProvider = { displaySize(appContext) },
+                targetPackage = config.targetPackageName,
+                volumeReader = { volumeReader.read() },
+                blackScreenDetector = { bytes -> blackScreenDetector.isBlack(bytes) },
+            )
+            val accessibilityGateway = AccessibilityDeviceGateway(
+                sessionProvider = {
+                    TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
+                },
+                config = config,
+            )
+            val composite = CompositeDeviceGateway(
+                shizuku = shizukuGateway,
+                accessibility = accessibilityGateway,
+                shizukuStateProvider = { monitor.state.value },
+            )
+            controllerRef = TvAgentController(
+                clock = RealClock(),
+                config = config,
+                deviceGateway = composite,
+            )
+            monitorRef = monitor
+            // Shizuku 就绪后缓存屏幕尺寸，服务端坐标校验和滑动都依赖它。
+            runtimeScope.launch {
+                monitor.state.collect { state ->
+                    if (state.isReady()) {
+                        runCatching { shizukuGateway.refreshScreenSize() }
+                    }
+                }
+            }
+        }
+    }
+
+    /** 必须在 MainActivity 前台调用，授权界面不能在后台启动。 */
+    fun requestShizukuPermission(): Boolean = monitorRef?.requestPermission() ?: false
+
+    fun refreshShizuku(): ShizukuState? = monitorRef?.refresh()
 
     fun startServer(): TvAgentServer {
         repeat(2) {
@@ -86,4 +157,9 @@ object TvAgentRuntime {
     }
 
     fun isServerRunning(): Boolean = synchronized(lock) { server != null }
+
+    private fun displaySize(context: Context): ScreenSize {
+        val metrics = context.resources.displayMetrics
+        return ScreenSize(metrics.widthPixels, metrics.heightPixels)
+    }
 }
