@@ -181,6 +181,23 @@
             word-break: break-word;
         }
 
+        .search-card-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 8px;
+        }
+
+        .search-card-actions button {
+            width: auto;
+            min-height: 38px;
+            padding: 0 18px;
+            font-size: 14px;
+        }
+
+        #play-episode {
+            max-width: 140px;
+        }
+
         .log-title {
             margin: 0 0 10px;
             color: var(--muted);
@@ -357,6 +374,26 @@
         <p id="search-summary" class="log-title" style="margin-top: 14px;">还没有搜索</p>
         <div id="search-result" class="search-cards"></div>
         <p id="search-hint" class="device-hint" hidden></p>
+        <div class="button-row">
+            <button type="button" id="btn-play-first" disabled>播放第一个结果</button>
+        </div>
+    </section>
+
+    <section class="panel">
+        <p class="log-title">播放</p>
+        <div id="playback-status" class="status" data-kind="info" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="playback-status-text">还没有播放任务</span>
+        </div>
+        <p id="playback-detail" class="hint"></p>
+        <p id="playback-hint" class="device-hint" hidden></p>
+        <div class="button-row">
+            <label class="hint" for="play-episode">剧集序号</label>
+            <input id="play-episode" type="number" min="1" max="500" value="1">
+        </div>
+        <div class="button-row">
+            <button type="button" id="btn-playback-back" disabled>退出全屏/返回</button>
+        </div>
     </section>
 
     <section class="panel">
@@ -382,8 +419,8 @@
         <div class="button-row">
             <button type="button" id="btn-back" disabled>返回</button>
             <button type="button" id="btn-home" disabled>主页</button>
-            <button type="button" id="btn-playpause" disabled>播放暂停</button>
-            <button type="button" id="btn-ff" disabled>快进</button>
+            <button type="button" id="btn-playpause" disabled>暂停/继续</button>
+            <button type="button" id="btn-ff" disabled>快进（待验证）</button>
         </div>
         <div class="button-row">
             <button type="button" id="btn-volup" disabled>音量加</button>
@@ -452,6 +489,13 @@
         var screenshotBtn = document.getElementById('btn-screenshot');
         var dumpBtn = document.getElementById('btn-dump');
         var mediaBtn = document.getElementById('btn-media');
+        var playFirstBtn = document.getElementById('btn-play-first');
+        var playEpisodeInput = document.getElementById('play-episode');
+        var playbackStatusEl = document.getElementById('playback-status');
+        var playbackStatusTextEl = document.getElementById('playback-status-text');
+        var playbackDetailEl = document.getElementById('playback-detail');
+        var playbackHintEl = document.getElementById('playback-hint');
+        var playbackBackBtn = document.getElementById('btn-playback-back');
 
         var MAX_TEXT_LENGTH = 1000;
         var MAX_SEARCH_LENGTH = 100;
@@ -476,6 +520,30 @@
         var targetPackageName = '';
         var capabilities = {};
         var observeTimer = null;
+        var lastSearchKeyword = '';
+        var lastSearchCards = [];
+        var currentMediaState = null;
+        var fastForwardSupported = null;
+
+        var PLAYBACK_STEP_LABELS = {
+            searching: '正在搜索',
+            selecting_card: '正在选择结果',
+            opening_detail: '正在进入详情页',
+            selecting_episode: '正在选择剧集',
+            starting: '正在起播',
+            verifying: '正在确认播放',
+            playing: '播放中',
+            fullscreen: '正在进入全屏',
+            control: '播放控制',
+            done: '完成'
+        };
+        var PLAYBACK_MEDIA_LABELS = {
+            idle: '空闲',
+            playing: '播放中',
+            paused: '已暂停',
+            buffering: '缓冲中',
+            unknown: '未知'
+        };
 
         function setStatus(text, kind) {
             statusEl.setAttribute('data-kind', kind || 'info');
@@ -530,6 +598,149 @@
             set(screenshotBtn, caps.screenshot);
             set(dumpBtn, caps.dumpUi);
             set(mediaBtn, caps.mediaState);
+            set(playbackBackBtn, caps.pressKey);
+            fastForwardBtn.disabled = !enabled || !caps.pressKey || fastForwardSupported === false;
+            updatePlayFirstButton();
+            updateCardPlayButtons();
+        }
+
+        function updatePlayFirstButton() {
+            playFirstBtn.disabled = !deviceAvailable || !lastSearchKeyword;
+        }
+
+        function updateCardPlayButtons() {
+            var buttons = searchResultEl.querySelectorAll('button[data-play-card]');
+            for (var index = 0; index < buttons.length; index += 1) {
+                buttons[index].disabled = !deviceAvailable ||
+                    !buttons[index].getAttribute('data-play-card');
+            }
+        }
+
+        function setPlaybackStatus(text, kind) {
+            playbackStatusEl.setAttribute('data-kind', kind || 'info');
+            playbackStatusTextEl.textContent = text;
+        }
+
+        function setPlaybackHint(text) {
+            if (!text) {
+                playbackHintEl.hidden = true;
+                playbackHintEl.textContent = '';
+                return;
+            }
+            playbackHintEl.hidden = false;
+            playbackHintEl.textContent = text;
+        }
+
+        function parseEpisode() {
+            var raw = playEpisodeInput ? playEpisodeInput.value : '1';
+            var value = parseInt(raw, 10);
+            if (!isFinite(value) || value < 1) {
+                return 1;
+            }
+            return Math.min(value, 500);
+        }
+
+        function sendPlay(keyword, card) {
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (!deviceAvailable) {
+                setPlaybackStatus('设备控制不可用，请先启用无障碍服务或 Shizuku', 'warn');
+                return;
+            }
+            var message = {
+                type: 'play',
+                episode: parseEpisode(),
+                fullscreen: true
+            };
+            if (card) {
+                if (!card.nodeId) {
+                    setPlaybackStatus('这张结果卡片缺少可播放节点，请重新搜索', 'warn');
+                    return;
+                }
+                message.cardNodeId = card.nodeId;
+                message.cardTitle = card.title || '';
+                message.cardSource = card.source || '';
+            } else if (keyword) {
+                message.keyword = keyword;
+            } else {
+                setPlaybackStatus('请先搜索或选择一个结果', 'warn');
+                return;
+            }
+            setPlaybackStatus('正在准备播放', 'info');
+            setPlaybackHint('');
+            socket.send(JSON.stringify(message));
+        }
+
+        function sendPlaybackAction(action) {
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (!deviceAvailable) {
+                setPlaybackStatus('设备控制不可用，请先启用无障碍服务或 Shizuku', 'warn');
+                return;
+            }
+            setPlaybackStatus('正在发送播放控制', 'info');
+            socket.send(JSON.stringify({ type: 'playback_action', action: action }));
+        }
+
+        function updatePlayPauseLabel() {
+            var paused = currentMediaState && currentMediaState.playbackState === 'paused';
+            playPauseBtn.textContent = paused ? '继续' : '暂停';
+        }
+
+        function applyFastForwardSupport(supported) {
+            if (supported === undefined || supported === null) {
+                fastForwardSupported = null;
+                fastForwardBtn.textContent = '快进（待验证）';
+                fastForwardBtn.disabled = !deviceAvailable || !capabilities.pressKey;
+                return;
+            }
+            fastForwardSupported = !!supported;
+            fastForwardBtn.textContent = fastForwardSupported ? '快进' : '快进（暂不可用）';
+            fastForwardBtn.disabled = !deviceAvailable || !capabilities.pressKey || !fastForwardSupported;
+        }
+
+        function renderPlaybackState(state) {
+            if (!state) {
+                return;
+            }
+            applyFastForwardSupport(state.fastForwardSupported);
+            var stepLabel = PLAYBACK_STEP_LABELS[state.step] || state.step;
+            var parts = [stepLabel];
+            if (state.title) {
+                var titleText = '《' + state.title + '》';
+                if (typeof state.episode === 'number') {
+                    titleText += ' 第 ' + state.episode + ' 集';
+                }
+                parts.push(titleText);
+            }
+            if (state.mediaState) {
+                currentMediaState = state.mediaState;
+                parts.push('状态：' + (PLAYBACK_MEDIA_LABELS[state.mediaState.playbackState] || state.mediaState.playbackState));
+                renderMediaState(state.mediaState);
+                updatePlayPauseLabel();
+            }
+            if (state.fullscreen) {
+                parts.push('全屏');
+            }
+            playbackDetailEl.textContent = parts.join(' · ');
+            if (state.success === false) {
+                setPlaybackStatus(state.error || '播放失败', 'error');
+                var hint = state.error || '播放失败';
+                if (state.errorCode) {
+                    hint += '（' + state.errorCode + '）';
+                }
+                if (state.suggestion) {
+                    hint += '\n' + state.suggestion;
+                }
+                setPlaybackHint(hint);
+                return;
+            }
+            setPlaybackHint('');
+            setPlaybackStatus(parts.join(' · '), state.step === 'done' || state.step === 'playing' ? 'ok' : 'info');
         }
 
         function sendDevice(action, payload) {
@@ -818,6 +1029,9 @@
             searchResultEl.textContent = '';
             searchHintEl.hidden = true;
             searchHintEl.textContent = '';
+            lastSearchCards = (result && result.cards) || [];
+            lastSearchKeyword = (result && result.keyword) || '';
+            updatePlayFirstButton();
             if (!result) {
                 return;
             }
@@ -864,8 +1078,22 @@
                     metaEl.textContent = metaParts.join(' · ');
                     cardEl.appendChild(metaEl);
                 }
+
+                var actionsEl = document.createElement('div');
+                actionsEl.className = 'search-card-actions';
+                var playButton = document.createElement('button');
+                playButton.type = 'button';
+                playButton.textContent = '播放';
+                playButton.setAttribute('data-play-card', card.nodeId || '');
+                playButton.disabled = !card.nodeId || !deviceAvailable;
+                playButton.addEventListener('click', function () {
+                    sendPlay(null, card);
+                });
+                actionsEl.appendChild(playButton);
+                cardEl.appendChild(actionsEl);
                 searchResultEl.appendChild(cardEl);
             });
+            updateCardPlayButtons();
 
             if (result.success && cards.length === 0) {
                 var emptyEl = document.createElement('p');
@@ -920,6 +1148,9 @@
                         searchResultEl.textContent = '';
                         searchHintEl.hidden = true;
                         searchHintEl.textContent = '';
+                    } else if (message.state === 'playback') {
+                        setPlaybackStatus(message.detail || '正在处理播放请求', 'info');
+                        setPlaybackHint('');
                     } else {
                         setStatus(message.detail || message.state || '状态已更新', 'info');
                     }
@@ -937,6 +1168,11 @@
                     handleActionResult(message);
                 } else if (message.type === 'search_result') {
                     renderSearchResult(message.result || {});
+                } else if (message.type === 'playback_state') {
+                    renderPlaybackState(message.state || {});
+                } else if (message.type === 'task_done') {
+                    setStatus(message.summary || '任务完成', 'ok');
+                    setPlaybackStatus(message.summary || '任务完成', 'ok');
                 }
             };
 
@@ -998,10 +1234,12 @@
         centerBtn.addEventListener('click', function () { sendKey('确认键', 'DPAD_CENTER'); });
         backBtn.addEventListener('click', function () { sendKey('返回键', 'BACK'); });
         homeBtn.addEventListener('click', function () { sendKey('主页键', 'HOME'); });
-        playPauseBtn.addEventListener('click', function () { sendKey('播放暂停键', 'MEDIA_PLAY_PAUSE'); });
-        fastForwardBtn.addEventListener('click', function () { sendKey('快进键', 'MEDIA_FAST_FORWARD'); });
-        volumeUpBtn.addEventListener('click', function () { sendKey('音量加键', 'VOLUME_UP'); });
-        volumeDownBtn.addEventListener('click', function () { sendKey('音量减键', 'VOLUME_DOWN'); });
+        playPauseBtn.addEventListener('click', function () { sendPlaybackAction('play_pause'); });
+        fastForwardBtn.addEventListener('click', function () { sendPlaybackAction('fast_forward'); });
+        volumeUpBtn.addEventListener('click', function () { sendPlaybackAction('volume_up'); });
+        volumeDownBtn.addEventListener('click', function () { sendPlaybackAction('volume_down'); });
+        playbackBackBtn.addEventListener('click', function () { sendPlaybackAction('back'); });
+        playFirstBtn.addEventListener('click', function () { sendPlay(null, null); });
 
         screenshotBtn.addEventListener('click', function () {
             setDeviceStatus('正在获取截图', 'info');

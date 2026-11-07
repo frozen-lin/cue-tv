@@ -5,6 +5,7 @@ import com.ohmytv.protocol.ProtocolJson
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.testkit.FakeClock
 import com.ohmytv.testkit.FakeDeviceGateway
@@ -352,9 +353,17 @@ internal fun ApplicationTestBuilder.startAgent(
     deviceGateway: DeviceGateway? = null,
     llmClient: LlmClient? = null,
     searchGateway: SearchGateway? = null,
+    playbackOrchestrator: PlaybackOrchestrator? = null,
     config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
 ): TvAgentController {
-    val controller = TvAgentController(clock, config, deviceGateway, llmClient, searchGateway)
+    val controller = TvAgentController(
+        clock,
+        config,
+        deviceGateway,
+        llmClient,
+        searchGateway,
+        playbackOrchestrator,
+    )
     application { installTvAgent(config, controller) }
     return controller
 }

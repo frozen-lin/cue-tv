@@ -29,13 +29,6 @@ import java.util.logging.Logger
 /** 包名只允许字母数字、下划线和点，且至少包含一个点。 */
 private val PACKAGE_NAME_PATTERN = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
 
-/** 节点路径只允许十进制下标，段数与 UI 树最大深度保持一致。 */
-private val NODE_ID_PATTERN = Regex(
-    "^\\d+(\\.\\d+){0,${DeviceLimits.MAX_NODE_PATH_SEGMENTS - 1}}$",
-)
-
-private const val MAX_NODE_ID_LENGTH = 200
-
 private val logger: Logger = Logger.getLogger(DeviceCommandHandler::class.java.name)
 
 /**
@@ -105,7 +98,8 @@ internal class DeviceCommandHandler(
         if (nodeId.isEmpty()) {
             return tapCoordinate(device, command)
         }
-        if (nodeId.length > MAX_NODE_ID_LENGTH || !NODE_ID_PATTERN.matches(nodeId)) {
+        if (nodeId.length > DeviceLimits.MAX_NODE_ID_LENGTH ||
+            !DeviceLimits.NODE_ID_PATTERN.matches(nodeId)) {
             return failure(command.action, "节点 ID 格式不正确")
         }
         val expectedText = normalizeExpected(command.expectedText)
@@ -138,7 +132,8 @@ internal class DeviceCommandHandler(
 
     private suspend fun setText(device: DeviceGateway, command: ClientMessage.Device): ServerMessage {
         val nodeId = command.nodeId?.trim().orEmpty()
-        if (nodeId.length > MAX_NODE_ID_LENGTH || !NODE_ID_PATTERN.matches(nodeId)) {
+        if (nodeId.length > DeviceLimits.MAX_NODE_ID_LENGTH ||
+            !DeviceLimits.NODE_ID_PATTERN.matches(nodeId)) {
             return failure(command.action, "节点 ID 格式不正确")
         }
         val text = command.text.orEmpty()
