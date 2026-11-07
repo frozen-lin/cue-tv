@@ -23,7 +23,18 @@
 - 新增结构化错误码 `SOURCE_BLOCKED`、`NO_USABLE_SOURCE`、`ALL_SOURCES_FAILED`；不无限重试。
 - 协议 `PlaybackStateDto` 新增 `attemptedSources`、`finalSource`；网页展示已尝试来源、跳过原因和最终来源，全部使用 `textContent`。
 - 复用 `SensitiveTextRedactor` 脱敏来源名、说明和最终来源；测试快照与 WebSocket 载荷不含播放地址、m3u8、token。
-- 离线验证：`./gradlew test` 通过（core 225、server 96、app 34、testkit 6，共 361 条）；`./gradlew :app:assembleDebug` 成功；core 行覆盖率 85.2%，server 行覆盖率 86.7%，合计约 85.6%。
+- 离线验证：`./gradlew test` 通过（core 236、server 96、app 34、testkit 6，共 372 条）；`./gradlew :app:assembleDebug` 成功；core 行覆盖率 85.5%，server 行覆盖率 86.7%，合计约 85.8%。
+
+### 2026-11-08 代码审查修复
+
+- C1：扩展“立即开通、开通、续费、支付、解锁、升级会员”等付费/登录关键词；按确认键前检查当前焦点节点，焦点命中阻断控件时直接跳过来源。
+- H1：媒体状态 `UNKNOWN` 不再作为“无播放”证据；黑屏判定需要连续两次命中；截图只在播放器出现后采集，降低 Surface 渲染和加载瞬时黑屏误判。
+- H2：起播后每次观测都重新扫描 VIP/登录/购买弹窗，命中时跳过当前来源并换源，全程只观测不点击。
+- H3：支持点击来源后直接起播（autoplay）的界面，不再等待详情页超时。
+- H4：来源切换使用包含/后缀宽松匹配，兼容 `tvSite` 与快速搜索 `tvName` 格式差异。
+- H5：快速搜索页使用 `tvSearchWord`/`mGridViewWord` 等正向标记识别，兼容页面同时带 `mSearchTitle` 的情况。
+- H6：弱关键词“购买/付费/充值/登录后”只在可点击按钮、来源名或完整标签中生效，避免详情页简介误判。
+- 新增回归测试：焦点在“立即开通”按钮、起播后会员弹窗、autoplay 来源、来源后缀差异、带 `mSearchTitle` 的快速搜索页、媒体 `UNKNOWN`、可点击开通/支付按钮。
 - 因电视关闭，真机项未执行：快速搜索入口真实点击、真实来源切换与 tvSite 变化确认、Surface 渲染黑屏与真黑屏区分、真实 VIP/登录/购买页面跳过、真实媒体状态读取、网页在电视环境下的展示。
 
 #### 电视恢复后真机验证清单
