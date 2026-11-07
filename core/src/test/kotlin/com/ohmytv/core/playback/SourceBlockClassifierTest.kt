@@ -167,4 +167,37 @@ class SourceBlockClassifierTest {
         assertNull(SourceBlockClassifier.classify(realDetailObservation()))
         assertNull(SourceBlockClassifier.classify(realDetailObservation(source = "来源：玩偶哥哥┃4K弹幕")))
     }
+
+    @Test
+    fun `播放页控制栏的会员入口不会被当作付费墙`() {
+        val base = realDetailObservation(playerVisible = true, fullscreen = true)
+        val observation = base.copy(
+            nodes = base.nodes + fixtureNode(
+                nodeId = "0.12",
+                text = "会员",
+                className = "android.widget.Button",
+                clickable = true,
+            ),
+        )
+
+        assertNull(SourceBlockClassifier.classifyPlaybackPage(observation))
+    }
+
+    @Test
+    fun `播放页出现开通会员弹窗时仍判定阻断`() {
+        val base = realDetailObservation(playerVisible = true, fullscreen = true)
+        val observation = base.copy(
+            nodes = base.nodes + fixtureNode(
+                nodeId = "0.12",
+                text = "开通会员",
+                className = "android.widget.Button",
+                clickable = true,
+            ),
+        )
+
+        assertEquals(
+            SourceSkipReason.VIP_REQUIRED,
+            SourceBlockClassifier.classifyPlaybackPage(observation)?.reason,
+        )
+    }
 }

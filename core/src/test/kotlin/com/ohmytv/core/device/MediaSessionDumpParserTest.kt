@@ -56,19 +56,29 @@ class MediaSessionDumpParserTest {
     }
 
     @Test
-    fun `没有会话时返回空闲`() {
-        assertEquals(PlaybackState.IDLE, MediaSessionDumpParser.parse("no sessions").playbackState)
-        assertEquals(PlaybackState.IDLE, MediaSessionDumpParser.parse("").playbackState)
+    fun `没有会话时返回未知而不是空闲`() {
+        assertEquals(PlaybackState.UNKNOWN, MediaSessionDumpParser.parse("no sessions").playbackState)
+        assertEquals(PlaybackState.UNKNOWN, MediaSessionDumpParser.parse("").playbackState)
     }
 
     @Test
-    fun `目标包名不存在时返回空闲`() {
+    fun `目标包名不存在时返回未知`() {
         val dump = """
             MediaSessionRecord{bbb com.example.two/TwoService}
                 state=PlaybackState {state=3, position=100, speed=1.0}
         """.trimIndent()
 
-        assertEquals(PlaybackState.IDLE, MediaSessionDumpParser.parse(dump, "com.missing.app").playbackState)
+        assertEquals(PlaybackState.UNKNOWN, MediaSessionDumpParser.parse(dump, "com.missing.app").playbackState)
+    }
+
+    @Test
+    fun `会话缺少播放状态时返回未知`() {
+        val dump = """
+            MediaSessionRecord{aaa com.example.one/OneService}
+                metadata: DURATION=7200000
+        """.trimIndent()
+
+        assertEquals(PlaybackState.UNKNOWN, MediaSessionDumpParser.parse(dump).playbackState)
     }
 
     private fun parseState(state: Int): PlaybackState {
