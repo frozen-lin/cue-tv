@@ -139,7 +139,7 @@ API Key 使用 Android Keystore 加密存储；配置接口要求会话 Cookie�
 - 电视重启后需要重新激活 Shizuku。
 - 部分视频源使用 Surface 渲染，截图可能黑屏；黑屏判定已结合多信号，但仍需真机回归。
 - 真机完整回归尚未执行（电视关闭）；快进方式未确认。
-- app 模块的 Activity、Service、Shizuku、Keystore 和确认 UI 属于 Android 胶水层，未计入 JVM 覆盖率；app 原始覆盖率低于 85%，详见 `docs/COVERAGE.md`。
+- app 模块的 Activity、Service、Shizuku、Keystore 和确认 UI 属于 Android 胶水层，未计入 JVM 覆盖率；排除胶水层后 app 行覆盖率为 33.7%，仍低于 85%，详见 `docs/COVERAGE.md`。
 - 成功路径缓存为 app 私有目录明文 JSON，未加密。
 - 不同 LLM 服务商的工具调用格式可能存在差异；模型不支持工具调用时依赖 JSON 回退。
 - 电视在视频播放期间内存紧张时，系统可能杀死代理进程；需要后续工单改善保活或降低内存占用。
