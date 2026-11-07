@@ -195,6 +195,59 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
+    fun `choices 中的 null 映射为 BAD_RESPONSE`() = runTest {
+        withServer(
+            captured = CopyOnWriteArrayList(),
+            responseBody = """{"choices":[null]}""",
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "test-key", "test-model")
+
+            val error = assertFailsWith<LlmException> {
+                client.complete(LlmRequest(messages = listOf(LlmMessage("user", "hi"))))
+            }
+
+            assertEquals(LlmErrorCode.BAD_RESPONSE, error.errorCode)
+        }
+    }
+
+    @Test
+    fun `非对象 tool_calls 元素会被安全跳过`() = runTest {
+        withServer(
+            captured = CopyOnWriteArrayList(),
+            responseBody = """
+                {"choices":[{"message":{"content":"执行","tool_calls":[42,"坏数据"]}}]}
+            """.trimIndent(),
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "test-key", "test-model")
+
+            val response = client.complete(LlmRequest(messages = listOf(LlmMessage("user", "hi"))))
+
+            assertEquals("执行", response.message.content)
+            assertTrue(response.message.toolCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun `重定向不跟随且映射为 BAD_RESPONSE`() = runTest {
+        val captured = CopyOnWriteArrayList<CapturedRequest>()
+        withServer(
+            captured = captured,
+            responseBody = "",
+            responseStatus = 302,
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "test-key", "test-model")
+
+            val error = assertFailsWith<LlmException> {
+                client.complete(LlmRequest(messages = listOf(LlmMessage("user", "hi"))))
+            }
+
+            assertEquals(LlmErrorCode.BAD_RESPONSE, error.errorCode)
+        }
+
+        assertEquals(1, captured.size)
+    }
+
+    @Test
     fun `读取超时映射为 TIMEOUT`() = runTest {
         withServer(
             captured = CopyOnWriteArrayList(),

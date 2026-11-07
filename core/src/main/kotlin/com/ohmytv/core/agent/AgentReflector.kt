@@ -12,8 +12,9 @@ import com.ohmytv.core.llm.LlmMessage
 import com.ohmytv.core.llm.LlmRequest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /** 一次反思的结论。 */
 data class AgentReflection(
@@ -167,7 +168,7 @@ class AgentReflector(
 
     private fun parseReflection(content: String): AgentReflection? {
         val json = runCatching { Json.parseToJsonElement(content).jsonObject }.getOrNull()
-        val raw = json?.get("outcome")?.jsonPrimitive?.content
+        val raw = (json?.get("outcome") as? JsonPrimitive)?.content
             ?: OUTCOME_SECTION.find(content)?.groupValues?.getOrNull(1)
             ?: return null
         val outcome = when (raw.trim().uppercase()) {
@@ -176,7 +177,7 @@ class AgentReflector(
             "C" -> AgentOutcome.C
             else -> return null
         }
-        val error = json?.get("error")?.jsonPrimitive?.content
+        val error = (json?.get("error") as? JsonPrimitive)?.content
             ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         return AgentReflection(
             outcome = outcome,

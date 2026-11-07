@@ -73,6 +73,26 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `单个工具执行也受总超时约束`() = runTest {
+        val device = StubDevice(observation = home)
+        val hangingRunner = com.ohmytv.core.playback.PlaybackRunner { _, _ ->
+            kotlinx.coroutines.delay(10_000)
+            com.ohmytv.core.playback.PlaybackResult(
+                success = true,
+                step = com.ohmytv.core.playback.PlaybackStep.DONE,
+            )
+        }
+        val result = run(
+            device = device,
+            responses = listOf(toolResponse("play", """{"keyword":"庆余年"}""")),
+            config = agentConfig(totalTimeoutMs = 100L),
+            playback = hangingRunner,
+        )
+
+        assertEquals(AgentErrorCode.TOTAL_TIMEOUT, result.errorCode)
+    }
+
+    @Test
     fun `连续三次界面无变化停止`() = runTest {
         val device = StubDevice(observation = home)
         val result = run(

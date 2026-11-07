@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.put
 import java.util.UUID
 
@@ -61,6 +62,7 @@ class AgentLoop(
         }
 
         val startedAt = if (task.startedAt > 0) task.startedAt else clock.nowMillis()
+        val deadline = startedAt + limits.totalTimeoutMs
         val memory = AgentMemory(limits)
         val planner = AgentPlanner(llm, limits, limits.plannerEnabled)
         val executor = AgentExecutor(llm, limits)
@@ -86,7 +88,7 @@ class AgentLoop(
             if (cancellationRequested()) {
                 return cancelled(steps)
             }
-            if (clock.nowMillis() - startedAt >= limits.totalTimeoutMs) {
+            if (clock.nowMillis() >= deadline) {
                 return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
             }
             if (state.step >= limits.maxSteps) {
@@ -206,7 +208,11 @@ class AgentLoop(
                 return cancelled(steps)
             }
 
-            val result = tools.execute(call, observation)
+            val result = withTimeoutOrNull(
+                (deadline - clock.nowMillis()).coerceAtLeast(1L),
+            ) {
+                tools.execute(call, observation)
+            } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
             val terminal = result.terminal
             if (terminal != null) {
                 return when (terminal) {

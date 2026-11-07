@@ -19,6 +19,7 @@ import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.playback.PlaybackStep
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.protocol.ClientMessage
+import com.ohmytv.protocol.DeviceActionNames
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.testkit.DeviceAction
 import com.ohmytv.testkit.DeviceScript
@@ -377,6 +378,35 @@ class AgentCommandTest {
                 it is DeviceAction.PressKey && it.key == com.ohmytv.core.device.Key.MEDIA_PLAY_PAUSE
             },
         )
+        ws.close()
+    }
+
+    @Test
+    fun `Agent 运行期间手动设备指令被拒绝`() = testApplication {
+        val controller = startAgent(
+            deviceGateway = FakeDeviceGateway(observation = page("首页")),
+            llmClient = SlowLlm(),
+            config = agentConfig(),
+        )
+        val ws = openAgentSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        ws.sendClientMessage(ClientMessage.Device(action = DeviceActionNames.TAP, nodeId = "0.0"))
+
+        val result = assertIs<ServerMessage.ActionResult>(ws.receiveMessage())
+        assertFalse(result.success)
+
+        ws.sendClientMessage(ClientMessage.Cancel)
+        withTimeout(5_000) {
+            while (true) {
+                val message = ws.receiveMessage()
+                if (message is ServerMessage.State && message.state == "cancelled") {
+                    break
+                }
+            }
+        }
         ws.close()
     }
 

@@ -94,4 +94,31 @@ class AgentNotetakerTest {
 
         assertEquals(listOf("二", "三"), notes)
     }
+
+    @Test
+    fun `笔记 LLM 超时保留旧笔记`() = runTest {
+        val slow = object : com.ohmytv.core.llm.LlmClient {
+            override suspend fun complete(
+                request: com.ohmytv.core.llm.LlmRequest,
+            ): com.ohmytv.core.llm.LlmResponse {
+                kotlinx.coroutines.delay(5_000)
+                return textResponse("{}")
+            }
+        }
+        val notetaker = AgentNotetaker(slow, agentConfig(llmTimeoutMs = 50L), enabled = true)
+
+        val notes = notetaker.take(task(), state, page, toolResult)
+
+        assertEquals(listOf("旧笔记"), notes)
+    }
+
+    @Test
+    fun `笔记数组中的非字符串元素会被跳过`() = runTest {
+        val llm = QueueLlm(textResponse("""{"notes":[{"x":1},"有效笔记"]}"""))
+        val notetaker = AgentNotetaker(llm, agentConfig(), enabled = true)
+
+        val notes = notetaker.take(task(), AgentState(), page, toolResult)
+
+        assertEquals(listOf("有效笔记"), notes)
+    }
 }

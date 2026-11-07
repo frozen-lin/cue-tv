@@ -7,13 +7,13 @@ import com.ohmytv.core.llm.LlmException
 import com.ohmytv.core.llm.LlmMessage
 import com.ohmytv.core.llm.LlmRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Notetaker：只在 outcome=A 时调用，把当前界面中值得记住的事实合并进笔记。
@@ -54,6 +54,9 @@ class AgentNotetaker(
                     ),
                 )
             }
+        } catch (error: TimeoutCancellationException) {
+            // 笔记是可选增强，超时不应把已成功的任务标记为取消。
+            return state.importantNotes
         } catch (error: CancellationException) {
             throw error
         } catch (_: LlmException) {
@@ -74,10 +77,10 @@ class AgentNotetaker(
         if (json != null) {
             val array = json["notes"] as? JsonArray
             if (array != null) {
-                return array.mapNotNull { it.jsonPrimitive.contentOrNull }
+                return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                     .mapNotNull { sanitize(it) }
             }
-            val single = (json as JsonObject)["note"]?.jsonPrimitive?.contentOrNull
+            val single = (json["note"] as? JsonPrimitive)?.contentOrNull
             if (!single.isNullOrBlank()) {
                 return listOfNotNull(sanitize(single))
             }

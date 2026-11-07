@@ -66,6 +66,8 @@ class OpenAiCompatibleLlmClient(
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 doOutput = true
+                // 不跟随重定向，避免 Authorization 被带到其他主机。
+                instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
@@ -175,15 +177,15 @@ class OpenAiCompatibleLlmClient(
     private fun parseResponse(body: String): ParsedResponse {
         val root = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: throw LlmException(LlmErrorCode.BAD_RESPONSE, "LLM 响应不是合法 JSON")
-        val choice = (root["choices"] as? JsonArray)?.firstOrNull()?.jsonObject
+        val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
             ?: throw LlmException(LlmErrorCode.BAD_RESPONSE, "LLM 响应缺少 choices")
-        val message = choice["message"]?.jsonObject
+        val message = choice["message"] as? JsonObject
             ?: throw LlmException(LlmErrorCode.BAD_RESPONSE, "LLM 响应缺少 message")
         val content = (message["content"] as? JsonPrimitive)
             ?.takeIf { it !is JsonNull }
             ?.contentOrNull
         val toolCalls = (message["tool_calls"] as? JsonArray)
-            ?.mapNotNull { element -> element.jsonObject.toToolCall() }
+            ?.mapNotNull { element -> (element as? JsonObject)?.toToolCall() }
             .orEmpty()
         if (content.isNullOrBlank() && toolCalls.isEmpty()) {
             throw LlmException(LlmErrorCode.BAD_RESPONSE, "LLM 响应既没有内容也没有工具调用")
@@ -205,7 +207,7 @@ class OpenAiCompatibleLlmClient(
     }
 
     private fun JsonObject.toToolCall(): LlmToolCall? {
-        val function = this["function"]?.jsonObject ?: return null
+        val function = this["function"] as? JsonObject ?: return null
         val name = (function["name"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotBlank() }
             ?: return null
@@ -219,6 +221,11 @@ class OpenAiCompatibleLlmClient(
     }
 
     private fun mapHttpError(status: Int, body: String): LlmException = when {
+        status in 300..399 -> LlmException(
+            LlmErrorCode.BAD_RESPONSE,
+            "LLM 端点返回重定向（HTTP $status），已拒绝跟随",
+        )
+
         status == 401 || status == 403 -> LlmException(
             LlmErrorCode.UNAUTHORIZED,
             "LLM 认证失败（HTTP $status）",

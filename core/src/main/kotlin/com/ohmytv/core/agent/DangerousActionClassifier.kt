@@ -1,6 +1,8 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.device.UiNode
 import com.ohmytv.core.device.displayText
 import com.ohmytv.core.device.flattenNodes
 import com.ohmytv.core.device.resourceName
@@ -60,31 +62,63 @@ object DangerousActionClassifier {
             return emptyList()
         }
         val nodes = observation.flattenNodes()
-        val target = when (call.name) {
-            "tap" -> {
-                val nodeId = call.arguments.stringOrNull("nodeId")
-                if (nodeId != null) {
-                    nodes.firstOrNull { it.nodeId == nodeId }
-                } else {
-                    nodes.firstOrNull { it.focused }
-                }
-            }
-
+        val targets = when (call.name) {
+            "tap" -> tapTargets(call.arguments, nodes)
             "press_key" -> {
                 val key = call.arguments.stringOrNull("key")
                 if (key.equals("DPAD_CENTER", ignoreCase = true)) {
-                    nodes.firstOrNull { it.focused }
+                    listOfNotNull(nodes.firstOrNull { it.focused })
                 } else {
-                    null
+                    emptyList()
                 }
             }
 
-            else -> null
-        } ?: return emptyList()
-        return listOfNotNull(
-            target.displayText(),
-            target.contentDescription?.trim()?.takeIf { it.isNotEmpty() },
-        ).distinct()
+            // 提交表单可能触发登录、支付或安装，检查当前焦点控件。
+            "set_text" -> {
+                if (call.arguments.booleanOrDefault("submit", false)) {
+                    listOfNotNull(nodes.firstOrNull { it.focused })
+                } else {
+                    emptyList()
+                }
+            }
+
+            else -> emptyList()
+        }
+        if (targets.isEmpty()) {
+            return emptyList()
+        }
+        val texts = linkedSetOf<String>()
+        targets.forEach { target ->
+            val centerX = (target.bounds.left + target.bounds.right) / 2
+            val centerY = (target.bounds.top + target.bounds.bottom) / 2
+            nodes.forEach { node ->
+                val nodeCenterX = (node.bounds.left + node.bounds.right) / 2
+                val nodeCenterY = (node.bounds.top + node.bounds.bottom) / 2
+                // 同时检查祖先（包含目标中心）和后代（中心落在目标内），
+                // 避免危险文案挂在只有价格文本的容器上而漏判。
+                val related = node.bounds.contains(centerX, centerY) ||
+                    target.bounds.contains(nodeCenterX, nodeCenterY)
+                if (related) {
+                    node.displayText()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts += it }
+                    node.contentDescription?.trim()?.takeIf { it.isNotEmpty() }?.let { texts += it }
+                }
+            }
+        }
+        return texts.toList()
+    }
+
+    /** 节点点击取目标节点；坐标点击取所有命中坐标的节点（含容器）。 */
+    private fun tapTargets(arguments: JsonObject, nodes: List<UiNode>): List<UiNode> {
+        val nodeId = arguments.stringOrNull("nodeId")
+        if (nodeId != null) {
+            return listOfNotNull(nodes.firstOrNull { it.nodeId == nodeId })
+        }
+        val x = arguments.intOrNull("x")
+        val y = arguments.intOrNull("y")
+        if (x == null || y == null) {
+            return emptyList()
+        }
+        return nodes.filter { it.bounds.contains(x, y) }
     }
 
     private fun classifyText(raw: String): DangerousActionCategory? {
@@ -142,6 +176,15 @@ object DangerousActionClassifier {
 
     private fun JsonObject.stringOrNull(name: String): String? =
         (this[name] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun JsonObject.intOrNull(name: String): Int? =
+        (this[name] as? JsonPrimitive)?.content?.toIntOrNull()
+
+    private fun JsonObject.booleanOrDefault(name: String, default: Boolean): Boolean =
+        (this[name] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: default
+
+    private fun Bounds.contains(x: Int, y: Int): Boolean =
+        x in left..right && y in top..bottom
 
     private const val MAX_SHORT_LABEL_LENGTH: Int = 6
     private const val MAX_REASON_TEXT_LENGTH: Int = 40

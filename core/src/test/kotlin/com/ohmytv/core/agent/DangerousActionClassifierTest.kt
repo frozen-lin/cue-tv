@@ -94,4 +94,69 @@ class DangerousActionClassifierTest {
     fun `没有观测上下文时不分类`() {
         assertNull(DangerousActionClassifier.classify(toolCall("tap"), null))
     }
+
+    @Test
+    fun `坐标点击命中危险节点时仍要求确认`() {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("x" to intArg(50), "y" to intArg(50))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.PAYMENT_MEMBERSHIP, action?.category)
+    }
+
+    @Test
+    fun `坐标没有命中节点时不分类由工具层拒绝`() {
+        val page = observation(node("0.1", text = "首页"))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("x" to intArg(5000), "y" to intArg(5000))),
+            page,
+        )
+
+        assertNull(action)
+    }
+
+    @Test
+    fun `危险文案在子节点时也能识别`() {
+        val container = com.ohmytv.core.device.UiNode(
+            nodeId = "0.1",
+            bounds = com.ohmytv.core.device.Bounds(0, 0, 200, 100),
+            clickable = true,
+        )
+        val child = com.ohmytv.core.device.UiNode(
+            nodeId = "0.1.0",
+            text = "立即购买",
+            bounds = com.ohmytv.core.device.Bounds(10, 10, 100, 50),
+        )
+        val page = com.ohmytv.core.device.Observation(nodes = listOf(container, child))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall("tap", arguments("nodeId" to stringArg("0.1"))),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.PAYMENT_MEMBERSHIP, action?.category)
+    }
+
+    @Test
+    fun `提交文本时检查焦点控件是否危险`() {
+        val page = observation(node("0.1", text = "立即登录", focused = true))
+
+        val action = DangerousActionClassifier.classify(
+            toolCall(
+                "set_text",
+                arguments(
+                    "nodeId" to stringArg("0.2"),
+                    "text" to stringArg("abc"),
+                    "submit" to boolArg(true),
+                ),
+            ),
+            page,
+        )
+
+        assertEquals(DangerousActionCategory.LOGIN_LOGOUT, action?.category)
+    }
 }

@@ -101,7 +101,7 @@ object AgentToolSchema {
         },
         tool(
             "switch_source",
-            "重新起播并让确定性编排尝试下一个来源。",
+            "重新起播并触发自动换源；当前来源仍可用时可能仍选择同一来源。",
             required = listOf("keyword"),
         ) {
             putString("keyword", "中文片名")

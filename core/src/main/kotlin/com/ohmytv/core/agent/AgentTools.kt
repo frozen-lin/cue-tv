@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.SensitiveTextRedactor
@@ -124,6 +125,9 @@ class AgentTools(
         if (x !in 0..screen.width || y !in 0..screen.height) {
             return failure("tap", "坐标超出屏幕范围")
         }
+        // 坐标必须命中当前观测中的节点，否则无法做危险操作分类，直接拒绝。
+        observation.flattenNodes().firstOrNull { it.bounds.contains(x, y) }
+            ?: return failure("tap", "无法定位坐标对应节点，请使用 nodeId")
         val result = device.tap(x = x, y = y)
         return actionResult("tap", result.success, result.error ?: "已点击坐标 ($x, $y)")
     }
@@ -324,6 +328,8 @@ class AgentTools(
             episode = episode,
             fullscreen = arguments.booleanOrDefault("fullscreen", true),
         )
+        // 07 未暴露“排除来源”接口；这里重新调用起播编排，触发其黑屏/VIP 换源逻辑。
+        // 若当前来源仍可用，不保证切换到不同来源。
         val result = runner.play(request, isActive)
         lastPlayback = result
         if (!result.success) {
@@ -438,4 +444,7 @@ class AgentTools(
 
     private fun JsonObject.booleanOrDefault(name: String, default: Boolean): Boolean =
         (this[name] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: default
+
+    private fun Bounds.contains(x: Int, y: Int): Boolean =
+        x in left..right && y in top..bottom
 }

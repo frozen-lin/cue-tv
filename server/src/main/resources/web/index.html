@@ -754,13 +754,13 @@
         }
 
         function updatePlayFirstButton() {
-            playFirstBtn.disabled = !deviceAvailable || !lastSearchKeyword;
+            playFirstBtn.disabled = !deviceAvailable || !lastSearchKeyword || agentRunning;
         }
 
         function updateCardPlayButtons() {
             var buttons = searchResultEl.querySelectorAll('button[data-play-card]');
             for (var index = 0; index < buttons.length; index += 1) {
-                buttons[index].disabled = !deviceAvailable ||
+                buttons[index].disabled = !deviceAvailable || agentRunning ||
                     !buttons[index].getAttribute('data-play-card');
             }
         }
@@ -788,6 +788,8 @@
         function setAgentRunning(running) {
             agentRunning = !!running;
             agentCancelBtn.disabled = !agentRunning;
+            // Agent 执行期间禁用电视控制，避免与 Agent 动作交错。
+            setDeviceButtonsEnabled(!agentRunning && deviceAvailable);
         }
 
         function appendAgentStep(step) {
@@ -863,6 +865,10 @@
                 setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
                 return;
             }
+            if (agentRunning) {
+                setPlaybackStatus('Agent 任务进行中，请稍后再试', 'warn');
+                return;
+            }
             if (!deviceAvailable) {
                 setPlaybackStatus('设备控制不可用，请先启用无障碍服务或 Shizuku', 'warn');
                 return;
@@ -894,6 +900,10 @@
         function sendPlaybackAction(action) {
             if (!socket || socket.readyState !== WebSocket.OPEN) {
                 setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (agentRunning) {
+                setPlaybackStatus('Agent 任务进行中，请稍后再试', 'warn');
                 return;
             }
             if (!deviceAvailable) {
@@ -1004,6 +1014,10 @@
         function sendDevice(action, payload) {
             if (!socket || socket.readyState !== WebSocket.OPEN) {
                 setDeviceStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (agentRunning && action !== 'status') {
+                setDeviceStatus('Agent 任务进行中，请稍后再试', 'warn');
                 return;
             }
             if (!deviceAvailable && action !== 'status') {

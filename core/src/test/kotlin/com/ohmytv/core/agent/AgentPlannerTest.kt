@@ -73,6 +73,17 @@ class AgentPlannerTest {
     }
 
     @Test
+    fun `thought 为非字符串时安全降级`() = runTest {
+        val llm = QueueLlm(textResponse("""{"thought":{"x":1},"plan":["搜索庆余年"]}"""))
+        val planner = AgentPlanner(llm, agentConfig(), enabled = true)
+
+        val plan = planner.plan(task(), AgentState())
+
+        assertEquals(null, plan.thought)
+        assertEquals(listOf("搜索庆余年"), plan.plan)
+    }
+
+    @Test
     fun `LLM 错误会向上传播`() = runTest {
         val llm = ThrowingLlm(LlmException(LlmErrorCode.UNAUTHORIZED, "认证失败"))
         val planner = AgentPlanner(llm, agentConfig(), enabled = true)

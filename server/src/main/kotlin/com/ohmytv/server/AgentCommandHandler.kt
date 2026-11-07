@@ -97,14 +97,16 @@ internal class AgentCommandHandler(
             conversationHistory = controller.agentHistory(conversationId),
         )
         send(ServerMessage.State(state = "running", detail = "Agent 正在执行：${redact(text)}"))
-        job = scope.launch {
-            try {
-                runTask(task, llm, device)
-            } finally {
-                controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
+        val startedJob = scope.launch {
+            runTask(task, llm, device)
+        }
+        startedJob.invokeOnCompletion {
+            controller.releaseDeviceTask(connectionId, DeviceTaskKind.AGENT)
+            if (job === startedJob) {
                 job = null
             }
         }
+        job = startedJob
     }
 
     /** 取消当前任务；取消后不再执行任何新动作。 */
@@ -149,7 +151,8 @@ internal class AgentCommandHandler(
                 allowedLaunchPackages = setOf(config.targetPackageName) +
                     config.extraAllowedLaunchPackages,
                 confirmationGate = confirmationGate,
-                isCancelled = { cancelled.get() },
+                // 控制权被同会话新连接接管后，旧连接必须立即停止操作电视。
+                isCancelled = { cancelled.get() || !controller.isControlOwner(connectionId) },
                 onProgress = { progress -> sendProgress(progress) },
             )
             loop.run(task)

@@ -82,15 +82,28 @@ class AgentToolsTest {
     }
 
     @Test
-    fun `tap 坐标在屏幕内时执行`() = runTest {
+    fun `tap 坐标在屏幕内且命中节点时执行`() = runTest {
         val device = StubDevice()
         val result = tools(device = device).execute(
-            toolCall("tap", arguments("x" to intArg(100), "y" to intArg(200))),
+            toolCall("tap", arguments("x" to intArg(100), "y" to intArg(50))),
             page,
         )
 
         assertTrue(result.success)
-        assertEquals(listOf("tap:100,200"), device.actions)
+        assertEquals(listOf("tap:100,50"), device.actions)
+    }
+
+    @Test
+    fun `tap 坐标没有命中节点时拒绝`() = runTest {
+        val device = StubDevice()
+        val result = tools(device = device).execute(
+            toolCall("tap", arguments("x" to intArg(500), "y" to intArg(500))),
+            page,
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.summary.contains("无法定位坐标对应节点"))
+        assertTrue(device.actions.isEmpty())
     }
 
     @Test

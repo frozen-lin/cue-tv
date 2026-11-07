@@ -8,10 +8,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /** Manager 的规划结果。 */
 data class AgentPlan(
@@ -80,7 +80,7 @@ class AgentPlanner(
     }
 
     private fun fromJson(json: JsonObject, state: AgentState): AgentPlan? {
-        val thought = json["thought"]?.jsonPrimitive?.contentOrNull
+        val thought = (json["thought"] as? JsonPrimitive)?.contentOrNull
         val completed = (json["completed"] as? JsonArray)?.toStringList()
         val plan = (json["plan"] as? JsonArray)?.toStringList()
         if (thought == null && completed.isNullOrEmpty() && plan.isNullOrEmpty()) {
@@ -103,7 +103,7 @@ class AgentPlanner(
     }
 
     private fun JsonArray.toStringList(): List<String> = mapNotNull { element ->
-        element.jsonPrimitive.contentOrNull
+        (element as? JsonPrimitive)?.contentOrNull
     }.mapNotNull { sanitize(it) }.take(MAX_PLAN_ITEMS)
 
     private fun String.toPlanLines(): List<String> = lineSequence()

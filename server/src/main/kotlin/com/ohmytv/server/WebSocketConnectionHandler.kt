@@ -214,16 +214,19 @@ internal class WebSocketConnectionHandler(
             sendMessage(ServerMessage.Error("电视正在执行其他任务，请稍后再试", "DEVICE_BUSY"))
             return
         }
-        playJob = scope.launch {
-            try {
-                if (!controller.isControlOwner(connectionId)) {
-                    return@launch
-                }
-                handlePlay(message)
-            } finally {
-                controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
+        val startedJob = scope.launch {
+            if (!controller.isControlOwner(connectionId)) {
+                return@launch
+            }
+            handlePlay(message)
+        }
+        startedJob.invokeOnCompletion {
+            controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
+            if (playJob === startedJob) {
+                playJob = null
             }
         }
+        playJob = startedJob
     }
 
     private suspend fun handleClientMessage(message: ClientMessage?, scope: CoroutineScope) {
@@ -255,7 +258,7 @@ internal class WebSocketConnectionHandler(
 
             is ClientMessage.Device -> handleDeviceCommand(message)
             is ClientMessage.Search -> handleSearch(message)
-            is ClientMessage.Play -> handlePlay(message)
+            is ClientMessage.Play -> startPlay(scope, message)
             is ClientMessage.PlaybackAction -> handlePlaybackAction(message)
         }
     }
@@ -332,6 +335,19 @@ internal class WebSocketConnectionHandler(
     }
 
     private suspend fun handleDeviceCommand(message: ClientMessage.Device) {
+        // Agent 或播放任务执行期间禁止手动操作设备，避免动作交错。
+        if (message.action != DeviceActionNames.STATUS &&
+            controller.activeDeviceTask(connectionId) != null
+        ) {
+            sendMessage(
+                ServerMessage.ActionResult(
+                    action = message.action,
+                    success = false,
+                    error = "电视正在执行其他任务，请稍后再试",
+                ),
+            )
+            return
+        }
         val allowed = message.action == DeviceActionNames.STATUS ||
             deviceCommandLimiter.allow(controller.nowMillis())
         if (!allowed) {
