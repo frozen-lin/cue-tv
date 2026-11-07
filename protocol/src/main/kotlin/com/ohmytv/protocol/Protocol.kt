@@ -305,7 +305,7 @@ data class SearchCardDto(
 /**
  * 播放状态。只包含展示字段，不包含播放地址、m3u8 或 token。
  * [step] 取值包括 searching、selecting_card、opening_detail、selecting_episode、
- * starting、verifying、playing、fullscreen、control、done。
+ * starting、verifying、playing、fullscreen、switching_source、control、done。
  */
 @Serializable
 data class PlaybackStateDto(
@@ -322,6 +322,21 @@ data class PlaybackStateDto(
     val suggestion: String? = null,
     /** 快进能力是否已通过真机验证；null 表示尚未确认。 */
     val fastForwardSupported: Boolean? = null,
+    /** 换源过程中已尝试的来源和跳过原因；字段已脱敏。 */
+    val attemptedSources: List<SourceAttemptDto> = emptyList(),
+    /** 最终成功播放的来源；失败时为空。 */
+    val finalSource: String? = null,
+)
+
+/** 一次来源尝试的展示字段，不包含播放地址或运行时凭证。 */
+@Serializable
+data class SourceAttemptDto(
+    val source: String,
+    val success: Boolean = false,
+    val skipped: Boolean = false,
+    /** 跳过原因，例如 BLACK_SCREEN、VIP_REQUIRED、TIMEOUT。 */
+    val reason: String? = null,
+    val message: String? = null,
 )
 
 @Serializable

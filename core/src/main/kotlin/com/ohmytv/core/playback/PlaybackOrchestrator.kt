@@ -5,7 +5,6 @@ import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
-import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.device.displayText
 import com.ohmytv.core.device.flattenNodes
@@ -25,7 +24,7 @@ private val NODE_ID_PATTERN = Regex("^\\d+(\\.\\d+){0,24}$")
 /**
  * 确定性的起播编排：搜索/复用结果 -> 选卡片 -> 进详情 -> 选剧集 -> 起播 -> 观测媒体状态。
  *
- * 每一步都有超时和重试上限；失败返回结构化错误，不无限重试。
+ * 每一步都有超时和重试上限；起播失败或来源被阻断时，按顺序尝试快速搜索中的其他来源。
  * 所有对外文本都会脱敏，播放地址和运行时凭证不会进入结果。
  */
 class PlaybackOrchestrator(
@@ -36,6 +35,9 @@ class PlaybackOrchestrator(
     /** 需要搜索时先确保目标影视应用在前台；为空表示不主动启动。 */
     private val targetPackageName: String? = null,
 ) {
+
+    private val fallbackController = SourceFallbackController(device, clock, config)
+    private val verifier = PlaybackVerifier(device, clock, config)
 
     suspend fun play(
         request: PlaybackRequest,
@@ -198,7 +200,7 @@ class PlaybackOrchestrator(
                             step,
                         )
                     }
-                    val awaited = awaitDetail(startedAt, isActive)
+                    val awaited = awaitDetail(startedAt + config.overallTimeoutMs, isActive)
                     if (awaited == null) {
                         return failure(
                             PlaybackErrorCode.DETAIL_NOT_REACHED,
@@ -221,23 +223,122 @@ class PlaybackOrchestrator(
                 )
             }
 
+            val attempt = playFromDetail(
+                deadline = startedAt + config.overallTimeoutMs,
+                initialObservation = observation,
+                initialDetail = detail,
+                request = normalized,
+                capabilities = capabilities,
+                isActive = isActive,
+                onProgress = onProgress,
+                attemptedSources = emptyList(),
+                successSource = null,
+                cardNodeId = selectedCardNodeId,
+            )
+            return when (attempt) {
+                is DetailAttempt.Success -> attempt.result
+                is DetailAttempt.Failure -> {
+                    if (config.sourceFallbackEnabled && attempt.retryable) {
+                        fallbackController.run(
+                            fallbackStartedAt = now(),
+                            currentObservation = observation,
+                            currentDetail = detail,
+                            currentSourceName = SourceListParser.normalizeSourceName(detail.source)
+                                ?: normalized.cardSource,
+                            initialOutcome = attempt.toOutcome(),
+                            isActive = isActive,
+                            onProgress = onProgress,
+                            attemptPlay = { context ->
+                                when (
+                                    val result = playFromDetail(
+                                        deadline = context.deadline,
+                                        initialObservation = context.observation,
+                                        initialDetail = context.detail,
+                                        request = normalized,
+                                        capabilities = capabilities,
+                                        isActive = isActive,
+                                        onProgress = onProgress,
+                                        attemptedSources = context.attemptedSources,
+                                        successSource = context.sourceName,
+                                        cardNodeId = selectedCardNodeId,
+                                    )
+                                ) {
+                                    is DetailAttempt.Success -> SourcePlaybackOutcome.Success(result.result)
+                                    is DetailAttempt.Failure -> result.toOutcome()
+                                }
+                            },
+                        )
+                    } else {
+                        attempt.toResult()
+                    }
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return failure(
+                PlaybackErrorCode.INTERNAL_ERROR,
+                "播放流程执行失败",
+                "请稍后重试；如果反复失败，请检查电视端控制通道。",
+                step,
+            )
+        }
+    }
+
+    /**
+     * 在已经打开的详情页上完成选剧集、起播、确认和多信号黑屏判定。
+     *
+     * 返回结构化结果；只有可重试的失败（黑屏、无播放、VIP/登录/购买阻断）
+     * 才会进入换源流程。
+     */
+    private suspend fun playFromDetail(
+        deadline: Long,
+        initialObservation: Observation,
+        initialDetail: PlaybackUiSnapshot,
+        request: PlaybackRequest,
+        capabilities: DeviceCapabilities,
+        isActive: () -> Boolean,
+        onProgress: suspend (PlaybackProgress) -> Unit,
+        attemptedSources: List<SourceAttempt>,
+        successSource: String?,
+        cardNodeId: String?,
+    ): DetailAttempt {
+        var observation = initialObservation
+        var detail = initialDetail
+        var step = PlaybackStep.SELECTING_EPISODE
+        val sourceName = SourceListParser.normalizeSourceName(detail.source) ?: request.cardSource
+        val block = SourceBlockClassifier.classify(observation, sourceName)
+        if (block != null) {
+            return DetailAttempt.Failure(
+                step = PlaybackStep.STARTING,
+                errorCode = PlaybackErrorCode.SOURCE_BLOCKED,
+                message = blockMessage(block.reason),
+                suggestion = "已跳过该来源，不会自动登录或支付。",
+                retryable = true,
+                skipReason = block.reason,
+                playerVisible = detail.playerVisible,
+            )
+        }
+
+        val requestedEpisode = request.episode
+        // 某些来源从快速搜索选中后会直接起播，此时跳过选剧集和按确认键。
+        if (!detail.playerVisible) {
             val episodes = detail.episodes
             if (episodes.isEmpty()) {
-                return failure(
-                    PlaybackErrorCode.EPISODE_NOT_FOUND,
-                    "详情页没有可读的剧集列表",
-                    "请确认详情页已加载完成，或手动选择剧集后重试。",
-                    step,
+                return DetailAttempt.Failure(
+                    step = step,
+                    errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                    message = "详情页没有可读的剧集列表",
+                    suggestion = "请确认详情页已加载完成，或手动选择剧集后重试。",
                 )
             }
-            val requestedEpisode = normalized.episode
             val episodeEntry = episodes.firstOrNull { it.index == requestedEpisode }
                 ?: episodes.getOrNull(requestedEpisode - 1)
-                ?: return failure(
-                    PlaybackErrorCode.EPISODE_NOT_FOUND,
-                    "没有找到第 $requestedEpisode 集",
-                    "请确认剧集序号在可见列表中，或先翻到对应剧集后重试。",
-                    step,
+                ?: return DetailAttempt.Failure(
+                    step = step,
+                    errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                    message = "没有找到第 $requestedEpisode 集",
+                    suggestion = "请确认剧集序号在可见列表中，或先翻到对应剧集后重试。",
                 )
 
             if (requestedEpisode > 1) {
@@ -249,6 +350,7 @@ class PlaybackOrchestrator(
                         title = detail.title,
                         source = detail.source,
                         episode = requestedEpisode,
+                        attemptedSources = attemptedSources,
                     ),
                 )
                 ensureActive(isActive)
@@ -258,11 +360,11 @@ class PlaybackOrchestrator(
                     expectedBounds = episodeEntry.bounds,
                 )
                 if (!episodeTap.success) {
-                    return failure(
-                        PlaybackErrorCode.EPISODE_NOT_FOUND,
-                        episodeTap.error ?: "选择剧集失败",
-                        "请在电视上手动选择剧集后重试。",
-                        step,
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.EPISODE_NOT_FOUND,
+                        message = episodeTap.error ?: "选择剧集失败",
+                        suggestion = "请在电视上手动选择剧集后重试。",
                     )
                 }
                 ensureActive(isActive)
@@ -278,100 +380,136 @@ class PlaybackOrchestrator(
                     title = detail.title,
                     source = detail.source,
                     episode = requestedEpisode,
+                    attemptedSources = attemptedSources,
                 ),
             )
             if (!playbackAlreadyVisible(detail)) {
                 ensureActive(isActive)
+                // 盲按确认键前先检查焦点，避免默认焦点落在付费/登录按钮上。
+                val focusBlock = focusedBlock(observation)
+                if (focusBlock != null) {
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.SOURCE_BLOCKED,
+                        message = blockMessage(focusBlock.reason),
+                        suggestion = "焦点在付费或登录控件上，已停止操作。",
+                        retryable = true,
+                        skipReason = focusBlock.reason,
+                        playerVisible = false,
+                    )
+                }
                 val start = device.pressKey(Key.DPAD_CENTER)
                 if (!start.success) {
-                    return failure(
-                        PlaybackErrorCode.PLAYBACK_NOT_STARTED,
-                        start.error ?: "起播按键失败",
-                        "请在电视上手动起播后重试。",
-                        step,
+                    return DetailAttempt.Failure(
+                        step = step,
+                        errorCode = PlaybackErrorCode.PLAYBACK_NOT_STARTED,
+                        message = start.error ?: "起播按键失败",
+                        suggestion = "请在电视上手动起播后重试。",
+                        playerVisible = detail.playerVisible,
                     )
                 }
             }
+        }
 
-            step = PlaybackStep.VERIFYING
+        step = PlaybackStep.VERIFYING
+        onProgress(
+            PlaybackProgress(
+                step = step,
+                message = "正在确认播放状态",
+                title = detail.title,
+                source = detail.source,
+                episode = requestedEpisode,
+                attemptedSources = attemptedSources,
+            ),
+        )
+        val verification = verifier.verify(deadline, observation, capabilities, isActive)
+        if (!verification.confirmed) {
+            return DetailAttempt.Failure(
+                step = step,
+                errorCode = PlaybackErrorCode.PLAYBACK_NOT_STARTED,
+                message = if (verification.skipReason == SourceSkipReason.BLACK_SCREEN) {
+                    "播放器已出现但画面为黑屏，未能确认起播成功"
+                } else {
+                    "未能确认节目已开始播放"
+                },
+                suggestion = "请检查电视画面；如果黑屏，请换一个来源后重试。",
+                mediaState = verification.mediaState,
+                retryable = verification.skipReason != null,
+                skipReason = verification.skipReason,
+                playerVisible = verification.playerSeen,
+            )
+        }
+
+        val redactedSuccessSource = successSource?.let {
+            SensitiveTextRedactor.redact(it) ?: it
+        }
+        val allAttempts = if (redactedSuccessSource != null) {
+            attemptedSources + SourceAttempt(source = redactedSuccessSource, success = true)
+        } else {
+            attemptedSources
+        }
+
+        step = PlaybackStep.PLAYING
+        onProgress(
+            PlaybackProgress(
+                step = step,
+                message = "已开始播放",
+                title = verification.snapshot.title ?: detail.title,
+                source = verification.snapshot.source ?: detail.source,
+                episode = requestedEpisode,
+                mediaState = verification.mediaState,
+                fullscreen = verification.snapshot.fullscreen,
+                attemptedSources = allAttempts,
+                finalSource = redactedSuccessSource,
+            ),
+        )
+
+        var fullscreen = verification.snapshot.fullscreen
+        val warnings = mutableListOf<String>()
+        var finalSnapshot = verification.snapshot
+        if (request.fullscreen && !fullscreen) {
+            step = PlaybackStep.FULLSCREEN
             onProgress(
                 PlaybackProgress(
                     step = step,
-                    message = "正在确认播放状态",
-                    title = detail.title,
-                    source = detail.source,
+                    message = "正在进入全屏",
+                    title = finalSnapshot.title ?: detail.title,
                     episode = requestedEpisode,
+                    mediaState = verification.mediaState,
+                    attemptedSources = allAttempts,
+                    finalSource = redactedSuccessSource,
                 ),
             )
-            val verification = verifyPlayback(startedAt, observation, capabilities, isActive)
-            if (!verification.confirmed) {
-                return failure(
-                    PlaybackErrorCode.PLAYBACK_NOT_STARTED,
-                    if (verification.blackSeen) {
-                        "播放器已出现但画面为黑屏，未能确认起播成功"
-                    } else {
-                        "未能确认节目已开始播放"
-                    },
-                    "请检查电视画面；如果黑屏，请换一个来源后重试。",
-                    step,
-                    mediaState = verification.mediaState,
-                )
+            val fullscreenOutcome = verifier.enterFullscreen(deadline, finalSnapshot, isActive)
+            fullscreen = fullscreenOutcome.fullscreen
+            finalSnapshot = fullscreenOutcome.snapshot
+            if (!fullscreen) {
+                warnings += "已起播，但未能确认全屏；可以在电视上点击预览窗进入全屏。"
             }
+        }
 
-            step = PlaybackStep.PLAYING
-            onProgress(
-                PlaybackProgress(
-                    step = step,
-                    message = "已开始播放",
-                    title = verification.snapshot.title ?: detail.title,
-                    source = verification.snapshot.source ?: detail.source,
-                    episode = requestedEpisode,
-                    mediaState = verification.mediaState,
-                    fullscreen = verification.snapshot.fullscreen,
-                ),
-            )
-
-            var fullscreen = verification.snapshot.fullscreen
-            val warnings = mutableListOf<String>()
-            var finalSnapshot = verification.snapshot
-            if (normalized.fullscreen && !fullscreen) {
-                step = PlaybackStep.FULLSCREEN
-                onProgress(
-                    PlaybackProgress(
-                        step = step,
-                        message = "正在进入全屏",
-                        title = finalSnapshot.title ?: detail.title,
-                        episode = requestedEpisode,
-                        mediaState = verification.mediaState,
-                    ),
-                )
-                val fullscreenOutcome = enterFullscreen(startedAt, finalSnapshot, isActive)
-                fullscreen = fullscreenOutcome.fullscreen
-                finalSnapshot = fullscreenOutcome.snapshot
-                if (!fullscreen) {
-                    warnings += "已起播，但未能确认全屏；可以在电视上点击预览窗进入全屏。"
-                }
-            }
-
-            step = PlaybackStep.DONE
-            val title = SensitiveTextRedactor.redact(
-                finalSnapshot.title ?: detail.title ?: normalized.cardTitle,
-            )
-            val source = SensitiveTextRedactor.redact(
-                finalSnapshot.source ?: detail.source ?: normalized.cardSource,
-            )
-            onProgress(
-                PlaybackProgress(
-                    step = step,
-                    message = "播放流程完成",
-                    title = title,
-                    source = source,
-                    episode = requestedEpisode,
-                    mediaState = verification.mediaState,
-                    fullscreen = fullscreen,
-                ),
-            )
-            return PlaybackResult(
+        step = PlaybackStep.DONE
+        val title = SensitiveTextRedactor.redact(
+            finalSnapshot.title ?: detail.title ?: request.cardTitle,
+        )
+        val source = SensitiveTextRedactor.redact(
+            finalSnapshot.source ?: detail.source ?: request.cardSource,
+        )
+        onProgress(
+            PlaybackProgress(
+                step = step,
+                message = "播放流程完成",
+                title = title,
+                source = source,
+                episode = requestedEpisode,
+                mediaState = verification.mediaState,
+                fullscreen = fullscreen,
+                attemptedSources = allAttempts,
+                finalSource = redactedSuccessSource,
+            ),
+        )
+        return DetailAttempt.Success(
+            PlaybackResult(
                 success = true,
                 step = step,
                 title = title,
@@ -379,19 +517,19 @@ class PlaybackOrchestrator(
                 episode = requestedEpisode,
                 mediaState = verification.mediaState,
                 fullscreen = fullscreen,
-                cardNodeId = selectedCardNodeId,
+                cardNodeId = cardNodeId,
                 warnings = warnings,
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            return failure(
-                PlaybackErrorCode.INTERNAL_ERROR,
-                "播放流程执行失败",
-                "请稍后重试；如果反复失败，请检查电视端控制通道。",
-                step,
-            )
-        }
+                attemptedSources = allAttempts,
+                finalSource = redactedSuccessSource,
+            ),
+        )
+    }
+
+    private fun blockMessage(reason: SourceSkipReason): String = when (reason) {
+        SourceSkipReason.VIP_REQUIRED -> "当前来源需要 VIP 会员，已跳过"
+        SourceSkipReason.LOGIN_REQUIRED -> "当前来源需要登录，已跳过"
+        SourceSkipReason.PURCHASE_REQUIRED -> "当前来源需要购买或付费，已跳过"
+        else -> "当前来源被提示阻断，已跳过"
     }
 
     private fun normalize(request: PlaybackRequest): PlaybackRequest? {
@@ -430,7 +568,13 @@ class PlaybackOrchestrator(
     ): PlaybackResult? {
         val packageName = targetPackageName ?: return null
         ensureActive(isActive)
-        val current = runCatching { device.observe() }.getOrNull()
+        val current = try {
+            device.observe()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
         if (current?.packageName == packageName) {
             return null
         }
@@ -515,18 +659,12 @@ class PlaybackOrchestrator(
     }
 
     private suspend fun awaitDetail(
-        startedAt: Long,
+        deadline: Long,
         isActive: () -> Boolean,
     ): Pair<Observation, PlaybackUiSnapshot>? {
-        val deadline = minOf(
-            startedAt + config.overallTimeoutMs,
-            clock.nowMillis() + config.detailTimeoutMs,
-        )
+        val detailDeadline = minOf(deadline, now() + config.detailTimeoutMs)
         var consecutiveErrors = 0
-        while (true) {
-            if (expired(startedAt) || clock.nowMillis() >= deadline) {
-                return null
-            }
+        while (now() < detailDeadline) {
             clock.sleep(config.pollIntervalMs)
             ensureActive(isActive)
             val observation = device.observe()
@@ -543,158 +681,20 @@ class PlaybackOrchestrator(
                 return observation to snapshot
             }
         }
-    }
-
-    private suspend fun verifyPlayback(
-        startedAt: Long,
-        initialObservation: Observation,
-        capabilities: DeviceCapabilities,
-        isActive: () -> Boolean,
-    ): Verification {
-        var lastSnapshot = PlaybackUiParser.parse(initialObservation)
-        var lastMedia = MediaState()
-        var consecutiveErrors = 0
-        var blackSeen = false
-        val deadline = minOf(
-            startedAt + config.overallTimeoutMs,
-            clock.nowMillis() + config.verifyTimeoutMs,
-        )
-
-        while (true) {
-            if (expired(startedAt) || clock.nowMillis() >= deadline) {
-                return Verification(false, lastMedia, lastSnapshot, blackSeen)
-            }
-            if (capabilities.mediaState) {
-                ensureActive(isActive)
-                val media = runCatching { device.mediaState() }.getOrElse { MediaState() }
-                lastMedia = media
-                when (media.playbackState) {
-                    PlaybackState.PLAYING,
-                    PlaybackState.BUFFERING,
-                    PlaybackState.PAUSED,
-                    -> return Verification(true, media, lastSnapshot, blackSeen)
-                    else -> Unit
-                }
-            }
-
-            ensureActive(isActive)
-            val observation = device.observe()
-            if (observation.error != null) {
-                consecutiveErrors += 1
-                if (consecutiveErrors >= config.maxConsecutiveObservationErrors) {
-                    return Verification(false, lastMedia, lastSnapshot, blackSeen)
-                }
-            } else {
-                consecutiveErrors = 0
-                lastSnapshot = PlaybackUiParser.parse(observation)
-                if (lastSnapshot.playerVisible) {
-                    when {
-                        lastSnapshot.playerStateText?.contains("播放中") == true ||
-                            lastSnapshot.playerStateText?.contains("缓冲") == true -> {
-                            return Verification(
-                                true,
-                                lastMedia.copy(playbackState = PlaybackState.PLAYING),
-                                lastSnapshot,
-                                blackSeen,
-                            )
-                        }
-
-                        lastSnapshot.playerStateText?.contains("已暂停") == true -> {
-                            return Verification(
-                                true,
-                                lastMedia.copy(playbackState = PlaybackState.PAUSED),
-                                lastSnapshot,
-                                blackSeen,
-                            )
-                        }
-
-                        lastSnapshot.playerStateText != null -> Unit
-                        capabilities.screenshot -> {
-                            ensureActive(isActive)
-                            val shot = runCatching {
-                                device.screenshot("确认起播画面")
-                            }.getOrNull()
-                            if (shot != null && shot.error == null &&
-                                shot.bytes != null && !shot.isBlack
-                            ) {
-                                return Verification(
-                                    true,
-                                    lastMedia.copy(playbackState = PlaybackState.PLAYING),
-                                    lastSnapshot,
-                                    blackSeen,
-                                )
-                            }
-                            if (shot?.isBlack == true) {
-                                blackSeen = true
-                            }
-                        }
-
-                        else -> {
-                            // 没有媒体状态和截图能力时，播放器界面本身是唯一可用信号。
-                            return Verification(
-                                true,
-                                lastMedia.copy(playbackState = PlaybackState.PLAYING),
-                                lastSnapshot,
-                                blackSeen,
-                            )
-                        }
-                    }
-                }
-            }
-            clock.sleep(config.pollIntervalMs)
-        }
-    }
-
-    private suspend fun enterFullscreen(
-        startedAt: Long,
-        initialSnapshot: PlaybackUiSnapshot,
-        isActive: () -> Boolean,
-    ): FullscreenOutcome {
-        var snapshot = initialSnapshot
-        ensureActive(isActive)
-        val fresh = device.observe()
-        if (fresh.error == null) {
-            snapshot = PlaybackUiParser.parse(fresh)
-        }
-        if (snapshot.fullscreen) {
-            return FullscreenOutcome(true, snapshot)
-        }
-
-        val previewNodeId = snapshot.previewNodeId
-        ensureActive(isActive)
-        val action = if (previewNodeId != null) {
-            device.tap(nodeId = previewNodeId)
-        } else {
-            device.pressKey(Key.DPAD_CENTER)
-        }
-        if (!action.success && previewNodeId != null) {
-            ensureActive(isActive)
-            device.pressKey(Key.DPAD_CENTER)
-        }
-
-        val deadline = minOf(
-            startedAt + config.overallTimeoutMs,
-            clock.nowMillis() + config.fullscreenTimeoutMs,
-        )
-        while (true) {
-            if (expired(startedAt) || clock.nowMillis() >= deadline) {
-                break
-            }
-            clock.sleep(config.pollIntervalMs)
-            ensureActive(isActive)
-            val observation = device.observe()
-            if (observation.error == null) {
-                snapshot = PlaybackUiParser.parse(observation)
-                if (snapshot.fullscreen) {
-                    return FullscreenOutcome(true, snapshot)
-                }
-            }
-        }
-        return FullscreenOutcome(false, snapshot)
+        return null
     }
 
     private fun playbackAlreadyVisible(snapshot: PlaybackUiSnapshot): Boolean =
         snapshot.playerVisible
+
+    /** 确认键可能激活当前焦点控件；焦点文本命中付费/登录时拒绝操作。 */
+    private fun focusedBlock(observation: Observation): SourceBlock? {
+        val focused = observation.flattenNodes().firstOrNull { it.focused } ?: return null
+        val text = focused.displayText() ?: return null
+        return SourceBlockClassifier.classifyTexts(
+            listOf(SourceTextSignal(text = text, clickable = focused.clickable)),
+        )
+    }
 
     private fun now(): Long = clock.nowMillis()
 
@@ -740,15 +740,36 @@ class PlaybackOrchestrator(
         ) : CardResolution
     }
 
-    private data class Verification(
-        val confirmed: Boolean,
-        val mediaState: MediaState,
-        val snapshot: PlaybackUiSnapshot,
-        val blackSeen: Boolean,
-    )
+    private sealed interface DetailAttempt {
+        data class Success(val result: PlaybackResult) : DetailAttempt
 
-    private data class FullscreenOutcome(
-        val fullscreen: Boolean,
-        val snapshot: PlaybackUiSnapshot,
-    )
+        data class Failure(
+            val step: PlaybackStep,
+            val errorCode: PlaybackErrorCode,
+            val message: String,
+            val suggestion: String?,
+            val mediaState: MediaState = MediaState(),
+            val retryable: Boolean = false,
+            val skipReason: SourceSkipReason? = null,
+            val playerVisible: Boolean = false,
+        ) : DetailAttempt {
+            fun toOutcome(): SourcePlaybackOutcome.Failure = SourcePlaybackOutcome.Failure(
+                reason = skipReason,
+                message = message,
+                suggestion = suggestion,
+                mediaState = mediaState,
+                playerVisible = playerVisible,
+                step = step,
+            )
+
+            fun toResult(): PlaybackResult = PlaybackResult(
+                success = false,
+                step = step,
+                mediaState = mediaState,
+                errorCode = errorCode,
+                error = SensitiveTextRedactor.redact(message),
+                suggestion = SensitiveTextRedactor.redact(suggestion),
+            )
+        }
+    }
 }

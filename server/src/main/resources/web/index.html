@@ -63,6 +63,30 @@
             line-height: 1.6;
         }
 
+        .source-attempts {
+            margin: 10px 0 0;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: rgba(88, 166, 255, 0.06);
+        }
+
+        .source-attempts .source-line {
+            margin: 4px 0;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+
+        .source-attempts .source-line[data-kind="skip"] {
+            color: var(--warn);
+        }
+
+        .source-attempts .source-line[data-kind="success"] {
+            color: var(--accent);
+        }
+
         .panel {
             background: var(--panel);
             border: 1px solid var(--border);
@@ -387,6 +411,7 @@
         </div>
         <p id="playback-detail" class="hint"></p>
         <p id="playback-hint" class="device-hint" hidden></p>
+        <div id="playback-sources" class="source-attempts" hidden></div>
         <div class="button-row">
             <label class="hint" for="play-episode">剧集序号</label>
             <input id="play-episode" type="number" min="1" max="500" value="1">
@@ -495,6 +520,7 @@
         var playbackStatusTextEl = document.getElementById('playback-status-text');
         var playbackDetailEl = document.getElementById('playback-detail');
         var playbackHintEl = document.getElementById('playback-hint');
+        var playbackSourcesEl = document.getElementById('playback-sources');
         var playbackBackBtn = document.getElementById('btn-playback-back');
 
         var MAX_TEXT_LENGTH = 1000;
@@ -533,6 +559,7 @@
             verifying: '正在确认播放',
             playing: '播放中',
             fullscreen: '正在进入全屏',
+            switching_source: '正在换源',
             control: '播放控制',
             done: '完成'
         };
@@ -542,6 +569,18 @@
             paused: '已暂停',
             buffering: '缓冲中',
             unknown: '未知'
+        };
+        var SOURCE_SKIP_LABELS = {
+            BLACK_SCREEN: '黑屏',
+            NO_PLAYBACK: '没有播放',
+            VIP_REQUIRED: '需要 VIP 会员',
+            LOGIN_REQUIRED: '需要登录',
+            PURCHASE_REQUIRED: '需要购买或付费',
+            TAP_FAILED: '点击失败',
+            SOURCE_UNCHANGED: '来源未变化',
+            TIMEOUT: '超时',
+            DETAIL_NOT_REACHED: '未进入详情页',
+            OTHER: '其他原因'
         };
 
         function setStatus(text, kind) {
@@ -702,11 +741,51 @@
             fastForwardBtn.disabled = !deviceAvailable || !capabilities.pressKey || !fastForwardSupported;
         }
 
+        function renderSourceAttempts(attempts, finalSource) {
+            while (playbackSourcesEl.firstChild) {
+                playbackSourcesEl.removeChild(playbackSourcesEl.firstChild);
+            }
+            var list = Array.isArray(attempts) ? attempts : [];
+            if (list.length === 0 && !finalSource) {
+                playbackSourcesEl.hidden = true;
+                return;
+            }
+            playbackSourcesEl.hidden = false;
+            list.forEach(function (attempt) {
+                var line = document.createElement('p');
+                line.className = 'source-line';
+                var text = '来源：' + (attempt.source || '未知');
+                if (attempt.success) {
+                    text += ' · 可用';
+                    line.setAttribute('data-kind', 'success');
+                } else if (attempt.skipped) {
+                    text += ' · 已跳过';
+                    line.setAttribute('data-kind', 'skip');
+                }
+                if (attempt.reason) {
+                    text += '（' + (SOURCE_SKIP_LABELS[attempt.reason] || attempt.reason) + '）';
+                }
+                if (attempt.message) {
+                    text += ' · ' + attempt.message;
+                }
+                line.textContent = text;
+                playbackSourcesEl.appendChild(line);
+            });
+            if (finalSource) {
+                var finalLine = document.createElement('p');
+                finalLine.className = 'source-line';
+                finalLine.setAttribute('data-kind', 'success');
+                finalLine.textContent = '最终来源：' + finalSource;
+                playbackSourcesEl.appendChild(finalLine);
+            }
+        }
+
         function renderPlaybackState(state) {
             if (!state) {
                 return;
             }
             applyFastForwardSupport(state.fastForwardSupported);
+            renderSourceAttempts(state.attemptedSources, state.finalSource);
             var stepLabel = PLAYBACK_STEP_LABELS[state.step] || state.step;
             var parts = [stepLabel];
             if (state.title) {

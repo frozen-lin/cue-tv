@@ -55,6 +55,9 @@ internal object PlaybackServerFixtures {
         episodeCount: Int = 3,
         title: String = "庆余年",
         source: String = "来源：玩偶哥哥┃4K弹幕",
+        quickSearch: Boolean = false,
+        playerVisible: Boolean = false,
+        fullscreen: Boolean = false,
     ): Observation {
         val nodes = mutableListOf<UiNode>()
         nodes += node(
@@ -69,12 +72,28 @@ internal object PlaybackServerFixtures {
             resourceId = "com.huawei.himovceie:id/tvSite",
             bounds = Bounds(825, 69, 1200, 103),
         )
-        nodes += node(
-            nodeId = "0.2",
-            resourceId = "com.huawei.himovceie:id/previewPlayerPlace",
-            className = "android.view.View",
-            bounds = Bounds(75, 15, 795, 495),
-        )
+        if (playerVisible) {
+            val bounds = if (fullscreen) Bounds(0, 0, 1920, 1080) else Bounds(75, 15, 795, 495)
+            nodes += node(
+                nodeId = "0.2",
+                resourceId = "com.huawei.himovceie:id/previewPlayer",
+                className = "android.widget.FrameLayout",
+                bounds = bounds,
+            )
+            nodes += node(
+                nodeId = "0.2.0",
+                resourceId = "com.huawei.himovceie:id/mVideoView",
+                className = "android.widget.FrameLayout",
+                bounds = bounds,
+            )
+        } else {
+            nodes += node(
+                nodeId = "0.2",
+                resourceId = "com.huawei.himovceie:id/previewPlayerPlace",
+                className = "android.view.View",
+                bounds = Bounds(75, 15, 795, 495),
+            )
+        }
         repeat(episodeCount) { index ->
             nodes += node(
                 nodeId = "0.4.$index",
@@ -84,8 +103,63 @@ internal object PlaybackServerFixtures {
                 focused = index == 0,
             )
         }
+        if (quickSearch) {
+            nodes += node(
+                nodeId = "0.10",
+                text = "快速搜索",
+                resourceId = "com.huawei.himovceie:id/tvQuickSearch",
+                className = "android.widget.Button",
+                bounds = Bounds(1600, 1000, 1880, 1060),
+                clickable = true,
+            )
+        }
         return Observation(packageName = "com.huawei.himovceie", nodes = nodes)
     }
+
+    /** 真实影视仓快速搜索页：mGridView + tvName 文本列。 */
+    fun quickSearchObservation(sources: List<String>): Observation {
+        val nodes = mutableListOf<UiNode>()
+        nodes += node(
+            nodeId = "0.1",
+            text = "庆余年",
+            resourceId = "com.huawei.himovceie:id/tvSearchWord",
+            bounds = Bounds(30, 105, 270, 169),
+            clickable = true,
+        )
+        nodes += node(
+            nodeId = "0.2",
+            resourceId = "com.huawei.himovceie:id/mGridView",
+            className = "android.widget.GridView",
+            bounds = Bounds(270, 105, 1920, 1080),
+        )
+        sources.forEachIndexed { index, source ->
+            val cardPath = "0.2.$index"
+            nodes += node(
+                nodeId = cardPath,
+                bounds = Bounds(294, 300 + index * 70, 1880, 370 + index * 70),
+                clickable = true,
+            )
+            nodes += node(
+                nodeId = "$cardPath.0",
+                text = "$source  庆余年 第一季  完结",
+                resourceId = "com.huawei.himovceie:id/tvName",
+                bounds = Bounds(294, 300 + index * 70, 1880, 370 + index * 70),
+            )
+        }
+        return Observation(packageName = "com.huawei.himovceie", nodes = nodes)
+    }
+
+    /** 快速搜索空状态。 */
+    fun quickSearchEmptyObservation(): Observation = Observation(
+        packageName = "com.huawei.himovceie",
+        nodes = listOf(
+            node(
+                nodeId = "0.0",
+                text = "其他数据源中的相关资源, 没有找到可以尝试选词重搜",
+                bounds = Bounds(443, 166, 1477, 208),
+            ),
+        ),
+    )
 
     private fun node(
         nodeId: String,

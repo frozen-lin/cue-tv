@@ -263,7 +263,7 @@ class PlaybackOrchestratorTest {
                 realDetailObservation(episodeCount = 3),
                 realDetailObservation(episodeCount = 3, playerVisible = true, fullscreen = true),
             ),
-            mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.IDLE)),
             status = playbackStatus(mediaState = true, screenshot = true),
         )
 
@@ -354,6 +354,7 @@ class PlaybackOrchestratorTest {
             observations = listOf(
                 realSearchObservation(),
                 realSearchObservation(),
+                realDetailObservation(episodeCount = 3),
                 realDetailObservation(episodeCount = 3),
                 realDetailObservation(episodeCount = 3),
                 realDetailObservation(episodeCount = 3, playerVisible = true, fullscreen = true),
