@@ -52,6 +52,11 @@ class ScriptedDeviceGateway(
         observationCursor.next()
     }
 
+    override suspend fun dumpUi(reason: String?): Observation = synchronized(lock) {
+        recorded += DeviceAction.DumpUi(reason)
+        observationCursor.next()
+    }
+
     override suspend fun tap(
         nodeId: String?,
         x: Int?,

@@ -5,7 +5,10 @@ import com.ohmytv.core.device.DeviceCapabilities
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.DeviceStatus
 import com.ohmytv.core.device.Key
+import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.device.SensitiveTextRedactor
+import com.ohmytv.core.device.SwipeDirection
 import com.ohmytv.core.device.UiNode
 import com.ohmytv.protocol.BoundsDto
 import com.ohmytv.protocol.ClientMessage
@@ -13,10 +16,13 @@ import com.ohmytv.protocol.DeviceActionNames
 import com.ohmytv.protocol.DeviceCapabilitiesDto
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.DeviceStatusDto
+import com.ohmytv.protocol.MediaStateDto
 import com.ohmytv.protocol.ObservationDto
+import com.ohmytv.protocol.ScreenshotDto
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.protocol.UiNodeDto
 import kotlinx.coroutines.CancellationException
+import java.util.Base64
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -55,6 +61,9 @@ internal class DeviceCommandHandler(
         if (command.action == DeviceActionNames.STATUS) {
             return ServerMessage.DeviceStatus(statusDto())
         }
+        if (command.action !in DeviceActionNames.ALL) {
+            return failure(command.action, "不支持的动作：${command.action}")
+        }
         val device = gateway ?: return failure(command.action, "设备网关未初始化")
         return try {
             when (command.action) {
@@ -63,6 +72,10 @@ internal class DeviceCommandHandler(
                 DeviceActionNames.TAP -> tap(device, command)
                 DeviceActionNames.SET_TEXT -> setText(device, command)
                 DeviceActionNames.PRESS_KEY -> pressKey(device, command)
+                DeviceActionNames.SWIPE -> swipe(device, command)
+                DeviceActionNames.SCREENSHOT -> screenshot(device, command)
+                DeviceActionNames.MEDIA_STATE -> mediaState(device)
+                DeviceActionNames.DUMP_UI -> dumpUi(device, command)
                 else -> failure(command.action, "不支持的动作：${command.action}")
             }
         } catch (e: CancellationException) {
@@ -89,6 +102,9 @@ internal class DeviceCommandHandler(
 
     private suspend fun tap(device: DeviceGateway, command: ClientMessage.Device): ServerMessage {
         val nodeId = command.nodeId?.trim().orEmpty()
+        if (nodeId.isEmpty()) {
+            return tapCoordinate(device, command)
+        }
         if (nodeId.length > MAX_NODE_ID_LENGTH || !NODE_ID_PATTERN.matches(nodeId)) {
             return failure(command.action, "节点 ID 格式不正确")
         }
@@ -132,6 +148,31 @@ internal class DeviceCommandHandler(
         return device.setText(nodeId, text, command.submit).toMessage(command.action)
     }
 
+    private suspend fun tapCoordinate(
+        device: DeviceGateway,
+        command: ClientMessage.Device,
+    ): ServerMessage {
+        val x = command.x ?: return failure(command.action, "需要节点 ID 或坐标")
+        val y = command.y ?: return failure(command.action, "需要节点 ID 或坐标")
+        if (x < 0 || y < 0 ||
+            x > DeviceLimits.MAX_SCREEN_COORDINATE || y > DeviceLimits.MAX_SCREEN_COORDINATE
+        ) {
+            return failure(command.action, "坐标超出屏幕范围")
+        }
+        val screen = runCatching { device.status().screenSize }.getOrNull()
+        if (screen != null && (x >= screen.width || y >= screen.height)) {
+            return failure(command.action, "坐标超出屏幕范围")
+        }
+        return device.tap(
+            nodeId = null,
+            x = x,
+            y = y,
+            expectedText = null,
+            expectedResourceId = null,
+            expectedBounds = null,
+        ).toMessage(command.action)
+    }
+
     private fun normalizeExpected(value: String?): String? =
         value?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -142,7 +183,80 @@ internal class DeviceCommandHandler(
         if (key == null) {
             return failure(command.action, "不支持的按键：${command.key.orEmpty()}")
         }
-        return device.pressKey(key).toMessage(command.action)
+        val count = command.count ?: 1
+        if (count !in 1..DeviceLimits.MAX_KEY_COUNT) {
+            return failure(
+                command.action,
+                "按键次数必须在 1..${DeviceLimits.MAX_KEY_COUNT} 之间",
+            )
+        }
+        return device.pressKey(key, count).toMessage(command.action)
+    }
+
+    private suspend fun swipe(device: DeviceGateway, command: ClientMessage.Device): ServerMessage {
+        val direction = command.direction?.trim()?.uppercase()?.let { name ->
+            SwipeDirection.entries.firstOrNull { it.name == name }
+        }
+        if (direction == null) {
+            return failure(command.action, "不支持的滑动方向：${command.direction.orEmpty()}")
+        }
+        val durationMs = command.durationMs ?: return failure(command.action, "缺少滑动时长")
+        if (durationMs !in DeviceLimits.MIN_SWIPE_DURATION_MS..DeviceLimits.MAX_SWIPE_DURATION_MS) {
+            return failure(
+                command.action,
+                "滑动时长必须在 ${DeviceLimits.MIN_SWIPE_DURATION_MS}.." +
+                    "${DeviceLimits.MAX_SWIPE_DURATION_MS} 毫秒之间",
+            )
+        }
+        return device.swipe(direction, durationMs).toMessage(command.action)
+    }
+
+    private suspend fun screenshot(
+        device: DeviceGateway,
+        command: ClientMessage.Device,
+    ): ServerMessage {
+        val reason = command.reason?.trim().orEmpty()
+        if (reason.length > DeviceLimits.MAX_REASON_LENGTH) {
+            return failure(command.action, "原因不能超过 ${DeviceLimits.MAX_REASON_LENGTH} 个字符")
+        }
+        val screenshot = device.screenshot(reason)
+        val bytes = screenshot.bytes
+        if (screenshot.error != null) {
+            return ServerMessage.Screenshot(
+                ScreenshotDto(isBlack = screenshot.isBlack, reason = reason, error = screenshot.error),
+            )
+        }
+        if (bytes == null) {
+            return ServerMessage.Screenshot(
+                ScreenshotDto(isBlack = screenshot.isBlack, reason = reason, error = "没有获取到截图"),
+            )
+        }
+        if (bytes.size > DeviceLimits.MAX_SCREENSHOT_BYTES) {
+            return ServerMessage.Screenshot(
+                ScreenshotDto(isBlack = screenshot.isBlack, reason = reason, error = "截图过大"),
+            )
+        }
+        return ServerMessage.Screenshot(
+            ScreenshotDto(
+                dataBase64 = Base64.getEncoder().encodeToString(bytes),
+                isBlack = screenshot.isBlack,
+                reason = reason,
+            ),
+        )
+    }
+
+    private suspend fun mediaState(device: DeviceGateway): ServerMessage =
+        ServerMessage.MediaState(device.mediaState().toDto())
+
+    private suspend fun dumpUi(
+        device: DeviceGateway,
+        command: ClientMessage.Device,
+    ): ServerMessage {
+        val reason = command.reason?.trim().orEmpty()
+        if (reason.length > DeviceLimits.MAX_REASON_LENGTH) {
+            return failure(command.action, "原因不能超过 ${DeviceLimits.MAX_REASON_LENGTH} 个字符")
+        }
+        return ServerMessage.Observation(device.dumpUi(reason.ifEmpty { null }).toDto())
     }
 
     private fun com.ohmytv.core.device.ActionResult.toMessage(action: String): ServerMessage =
@@ -170,6 +284,9 @@ internal fun DeviceStatus.toDto(targetPackageName: String? = null): DeviceStatus
     message = message,
     activationHint = activationHint,
     targetPackageName = targetPackageName,
+    shizukuState = shizukuState?.name?.lowercase(),
+    screenWidth = screenSize?.width,
+    screenHeight = screenSize?.height,
 )
 
 private fun DeviceCapabilities.toDto(): DeviceCapabilitiesDto = DeviceCapabilitiesDto(
@@ -180,6 +297,15 @@ private fun DeviceCapabilities.toDto(): DeviceCapabilitiesDto = DeviceCapabiliti
     launchApp = launchApp,
     screenshot = screenshot,
     mediaState = mediaState,
+    dumpUi = dumpUi,
+    swipe = swipe,
+)
+
+internal fun MediaState.toDto(): MediaStateDto = MediaStateDto(
+    playbackState = playbackState.name.lowercase(),
+    positionMs = positionMs,
+    durationMs = durationMs,
+    volume = volume,
 )
 
 /** 把树形观测扁平化为网页可直接渲染的列表。 */
@@ -202,8 +328,8 @@ private fun appendNode(node: UiNode, target: MutableList<UiNodeDto>) {
         nodeId = node.nodeId,
         // 真实网关返回的是扁平节点列表，层级由 nodeId 的下标路径表达。
         depth = node.nodeId.count { it == '.' },
-        text = node.text,
-        contentDescription = node.contentDescription,
+        text = SensitiveTextRedactor.redactNodeText(node.text, node.resourceId),
+        contentDescription = SensitiveTextRedactor.redact(node.contentDescription),
         resourceId = node.resourceId,
         className = node.className,
         bounds = BoundsDto(

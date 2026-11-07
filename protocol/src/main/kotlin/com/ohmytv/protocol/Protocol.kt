@@ -50,6 +50,17 @@ sealed interface ClientMessage {
         val expectedText: String? = null,
         val expectedResourceId: String? = null,
         val expectedBounds: BoundsDto? = null,
+        /** 坐标点击。与 nodeId 二选一。 */
+        val x: Int? = null,
+        val y: Int? = null,
+        /** 按键次数，1..10。 */
+        val count: Int? = null,
+        /** 滑动方向，取值见 SwipeDirection 的枚举名。 */
+        val direction: String? = null,
+        /** 滑动时长，100..2000 毫秒。 */
+        val durationMs: Long? = null,
+        /** 截图或 UI dump 的原因，仅用于审计展示。 */
+        val reason: String? = null,
     ) : ClientMessage
 }
 
@@ -61,6 +72,24 @@ object DeviceActionNames {
     const val TAP: String = "tap"
     const val SET_TEXT: String = "set_text"
     const val PRESS_KEY: String = "press_key"
+    const val SWIPE: String = "swipe"
+    const val SCREENSHOT: String = "screenshot"
+    const val MEDIA_STATE: String = "media_state"
+    const val DUMP_UI: String = "dump_ui"
+
+    /** 服务端只接受这组固定动作。 */
+    val ALL: Set<String> = setOf(
+        STATUS,
+        LAUNCH_APP,
+        OBSERVE,
+        TAP,
+        SET_TEXT,
+        PRESS_KEY,
+        SWIPE,
+        SCREENSHOT,
+        MEDIA_STATE,
+        DUMP_UI,
+    )
 }
 
 /** 协议与设备通道共用的限制，避免两端常量漂移。 */
@@ -69,6 +98,13 @@ object DeviceLimits {
     const val MAX_SET_TEXT_LENGTH: Int = 200
     const val MAX_EXPECTED_FIELD_LENGTH: Int = 300
     const val MAX_OBSERVATION_NODES: Int = 400
+    const val MAX_KEY_COUNT: Int = 10
+    const val MAX_REASON_LENGTH: Int = 200
+    const val MIN_SWIPE_DURATION_MS: Long = 100L
+    const val MAX_SWIPE_DURATION_MS: Long = 2_000L
+    const val MAX_SCREEN_COORDINATE: Int = 20_000
+    // base64 后约 3.9MB，仍在 4MB WebSocket 帧上限内。
+    const val MAX_SCREENSHOT_BYTES: Int = 2_900_000
 }
 
 /** 服务端到客户端消息。 */
@@ -109,6 +145,14 @@ sealed interface ServerMessage {
         val success: Boolean,
         val error: String? = null,
     ) : ServerMessage
+
+    @Serializable
+    @SerialName("screenshot")
+    data class Screenshot(val screenshot: ScreenshotDto) : ServerMessage
+
+    @Serializable
+    @SerialName("media_state")
+    data class MediaState(val mediaState: MediaStateDto) : ServerMessage
 }
 
 /** 屏幕坐标，单位为像素。 */
@@ -155,6 +199,8 @@ data class DeviceCapabilitiesDto(
     val launchApp: Boolean = false,
     val screenshot: Boolean = false,
     val mediaState: Boolean = false,
+    val dumpUi: Boolean = false,
+    val swipe: Boolean = false,
 )
 
 @Serializable
@@ -166,4 +212,26 @@ data class DeviceStatusDto(
     val activationHint: String? = null,
     /** 网页“启动影视仓”按钮使用的包名，由服务端配置决定。 */
     val targetPackageName: String? = null,
+    /** Shizuku 状态：ready、unauthorized、not_running 等。 */
+    val shizukuState: String? = null,
+    val screenWidth: Int? = null,
+    val screenHeight: Int? = null,
+)
+
+/** 截图结果；数据只发送给已配对的手机，不写入日志。 */
+@Serializable
+data class ScreenshotDto(
+    val mimeType: String = "image/png",
+    val dataBase64: String? = null,
+    val isBlack: Boolean = false,
+    val reason: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class MediaStateDto(
+    val playbackState: String,
+    val positionMs: Long? = null,
+    val durationMs: Long? = null,
+    val volume: Int? = null,
 )

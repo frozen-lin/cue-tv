@@ -36,6 +36,8 @@ sealed interface DeviceAction {
 
     data object Observe : DeviceAction
 
+    data class DumpUi(val reason: String?) : DeviceAction
+
     data object ReadMediaState : DeviceAction
 
     data class Wait(val ms: Long) : DeviceAction
@@ -73,6 +75,11 @@ class FakeDeviceGateway(
 
     override suspend fun observe(): Observation {
         synchronized(recorded) { recorded += DeviceAction.Observe }
+        return observation
+    }
+
+    override suspend fun dumpUi(reason: String?): Observation {
+        synchronized(recorded) { recorded += DeviceAction.DumpUi(reason) }
         return observation
     }
 
