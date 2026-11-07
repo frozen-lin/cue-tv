@@ -304,16 +304,123 @@ class TaskCacheReplayerTest {
         assertTrue(executor.calls.isEmpty())
     }
 
+    @Test
+    fun `回放步骤命中危险动作时回退`() = runTest {
+        val page = observation(
+            node("0.1", text = "立即安装", clickable = true, focused = true),
+        )
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已确认", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "press_key",
+            arguments = buildJsonObject { put("key", JsonPrimitive("DPAD_CENTER")) },
+        )
+
+        val result = replay(entry(listOf(step)), page, executor)
+
+        val fallback = assertIs<TaskCacheReplayResult.Fallback>(result)
+        assertTrue(fallback.reason.contains("危险动作"))
+        assertTrue(executor.calls.isEmpty())
+    }
+
+    @Test
+    fun `当前前台应用不是目标应用时回退`() = runTest {
+        val page = Observation(
+            packageName = "com.other.app",
+            nodes = listOf(node("0.1", text = "搜索页")),
+        )
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已搜索", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "search",
+            arguments = buildJsonObject { put("keyword", JsonPrimitive("庆余年")) },
+        )
+
+        val result = replay(entry(listOf(step)), page, executor)
+
+        val fallback = assertIs<TaskCacheReplayResult.Fallback>(result)
+        assertTrue(fallback.reason.contains("前台应用"))
+        assertTrue(executor.calls.isEmpty())
+    }
+
+    @Test
+    fun `超过剩余时间时回退`() = runTest {
+        val page = observation(node("0.1", text = "搜索页"))
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已搜索", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "search",
+            arguments = buildJsonObject { put("keyword", JsonPrimitive("庆余年")) },
+        )
+
+        val result = replay(
+            entry(listOf(step)),
+            page,
+            executor,
+            remainingMs = { 0L },
+        )
+
+        val fallback = assertIs<TaskCacheReplayResult.Fallback>(result)
+        assertTrue(fallback.reason.contains("超时"))
+        assertTrue(executor.calls.isEmpty())
+    }
+
+    @Test
+    fun `resource-id 多命中且无法消歧时回退`() = runTest {
+        val page = observation(
+            node("0.1", text = "第一项", resourceId = "id/item"),
+            node("0.2", text = "第二项", resourceId = "id/item"),
+        )
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已点击", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "tap",
+            arguments = JsonObject(emptyMap()),
+            selector = CachedSelector(resourceId = "id/item"),
+        )
+
+        val result = replay(entry(listOf(step)), page, executor)
+
+        assertIs<TaskCacheReplayResult.Fallback>(result)
+        assertTrue(executor.calls.isEmpty())
+    }
+
+    @Test
+    fun `resource-id 多命中时用文本消歧`() = runTest {
+        val page = observation(
+            node("0.1", text = "第一项", resourceId = "id/item"),
+            node("0.2", text = "第二项", resourceId = "id/item"),
+        )
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已点击", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "tap",
+            arguments = JsonObject(emptyMap()),
+            selector = CachedSelector(resourceId = "id/item", text = "第二项"),
+        )
+
+        val result = replay(entry(listOf(step)), page, executor)
+
+        assertIs<TaskCacheReplayResult.Success>(result)
+        assertEquals("0.2", executor.calls.first().first.arguments["nodeId"]?.toString()?.trim('"'))
+    }
+
     private suspend fun replay(
         entry: TaskCacheEntry,
         page: Observation,
         executor: RecordingExecutor,
         variables: Map<String, String> = emptyMap(),
         isActive: () -> Boolean = { true },
+        remainingMs: () -> Long = { Long.MAX_VALUE },
     ): TaskCacheReplayResult {
         val device = com.ohmytv.core.agent.StubDevice(observation = page, mediaState = idle)
         val replayer = TaskCacheReplayer(device, executor::execute)
-        return replayer.replay(entry, variables, page, isActive)
+        return replayer.replay(entry, variables, page, isActive, remainingMs)
     }
 
     private fun entry(

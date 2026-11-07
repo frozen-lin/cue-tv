@@ -1442,7 +1442,6 @@
                     } else if (message.state === 'running') {
                         setAgentStatus(message.detail || 'Agent 正在执行', 'info');
                         agentDetailEl.textContent = message.detail || '';
-                        setAgentCacheStatus('');
                         setAgentRunning(true);
                     } else if (message.state === 'searching') {
                         searchSummaryEl.textContent = '正在搜索：' + (message.detail || '');
@@ -1595,6 +1594,7 @@
                 return;
             }
             socket.send(JSON.stringify({ type: 'text', text: text }));
+            setAgentCacheStatus('');
             appendLog('me', text);
             setStatus('已发送，等待电视回执', 'info');
             input.value = '';

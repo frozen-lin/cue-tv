@@ -121,6 +121,9 @@ class AgentLoop(
         var dangerousEncountered = false
 
         if (cacheEnabled && environment != null) {
+            if (cancellationRequested()) {
+                return cancelled(steps)
+            }
             val match = taskCache.lookup(task.instruction, environment)
             if (match != null) {
                 val replayer = TaskCacheReplayer(device) { call, current ->
@@ -132,6 +135,7 @@ class AgentLoop(
                         variables = match.variables,
                         initialObservation = observation,
                         isActive = { !isCancelled() },
+                        remainingMs = { deadline - clock.nowMillis() },
                     )
                 ) {
                     is TaskCacheReplayResult.Success -> {
@@ -151,7 +155,9 @@ class AgentLoop(
                     }
 
                     is TaskCacheReplayResult.Fallback -> {
-                        taskCache.markFailure(match.entry)
+                        if (!isCancelled()) {
+                            taskCache.markFailure(match.entry)
+                        }
                         executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
                         emit(
                             steps,
@@ -167,11 +173,16 @@ class AgentLoop(
                         // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
                         // 不能继续使用回放前的旧观测。
                         val recovered = safeObserve()
-                        if (recovered != null && recovered.error == null) {
-                            observation = recovered
-                            mediaState = safeMediaState()
-                            state = memory.recordObservation(state, observation, mediaState)
+                        if (recovered == null || recovered.error != null) {
+                            return failure(
+                                AgentErrorCode.DEVICE_UNAVAILABLE,
+                                "快路径回退后无法读取电视界面",
+                                steps,
+                            )
                         }
+                        observation = recovered
+                        mediaState = safeMediaState()
+                        state = memory.recordObservation(state, observation, mediaState)
                     }
                 }
             }
@@ -531,7 +542,6 @@ class AgentLoop(
         if (trajectory.isEmpty() || trajectory.size > TaskCacheRecorder.MAX_STEPS) {
             return
         }
-        val finalAnchor = TaskCacheRecorder.buildAnchor(observation, mediaState)
         // 起播步骤使用 {{episode}} 占位符；原意图未指定剧集时补上默认剧集，
         // 这样后续“播放第三集”可以复用同一脚本。
         val needsDefaultEpisode = taskIntent.variables["episode"] == null &&
@@ -543,6 +553,11 @@ class AgentLoop(
         } else {
             taskIntent
         }
+        val finalAnchor = TaskCacheRecorder.buildAnchor(
+            observation = observation,
+            mediaState = mediaState,
+            variables = effectiveIntent.variables,
+        )
         val result = TaskCacheRecorder.buildResult(
             summary = terminal.summary,
             title = terminal.title,
@@ -559,7 +574,8 @@ class AgentLoop(
             result = result,
             now = clock.nowMillis(),
         ) ?: return
-        taskCache.record(entry)
+        // 缓存是优化项，写入失败不能影响已经成功的任务结果。
+        runCatching { taskCache.record(entry) }
     }
 
     private fun llmFailure(error: LlmException, steps: List<AgentProgress>): AgentResult {

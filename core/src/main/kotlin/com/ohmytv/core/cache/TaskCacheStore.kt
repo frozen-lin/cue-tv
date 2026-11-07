@@ -77,17 +77,19 @@ class FileTaskCacheStore(
     override fun invalidate(reason: String) {
         synchronized(lock) {
             file.delete()
+            File(file.parentFile, file.name + ".tmp").delete()
         }
     }
 
     override fun all(): List<TaskCacheEntry> = load()
 
     private fun readEntries(): List<TaskCacheEntry> {
-        if (!file.exists()) {
+        if (!file.exists() || file.length() > MAX_CACHE_FILE_BYTES) {
             return emptyList()
         }
         return runCatching {
             json.decodeFromString(TaskCacheFile.serializer(), file.readText()).entries
+                .filter { it.steps.isNotEmpty() && it.steps.size <= TaskCacheRecorder.MAX_STEPS }
         }.getOrDefault(emptyList())
     }
 
@@ -121,3 +123,6 @@ data class TaskCacheFile(
 
 internal fun TaskCacheEntry.cacheKey(): String =
     "$targetPackageName::$normalizedIntent"
+
+/** 缓存文件上限；异常大文件按损坏处理，避免读取时占用过多内存。 */
+private const val MAX_CACHE_FILE_BYTES: Long = 1_000_000L

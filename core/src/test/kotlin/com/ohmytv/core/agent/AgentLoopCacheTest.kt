@@ -254,6 +254,75 @@ class AgentLoopCacheTest {
         assertTrue(second.summary.contains("第 3 集"))
     }
 
+    @Test
+    fun `完整轨迹换片名仍走快路径`() = runTest {
+        val (cache, _) = createCache()
+        val firstSearchPage = observation(
+            node("0.0", text = "庆余年", resourceId = "id/card", focused = true),
+        )
+        val firstRunner = RecordingPlaybackRunner(
+            PlaybackResult(
+                success = true,
+                step = PlaybackStep.DONE,
+                title = "庆余年",
+                episode = 1,
+                mediaState = MediaState(playbackState = PlaybackState.PLAYING),
+            ),
+        )
+        val firstDevice = StubDevice(observation = home)
+        firstDevice.enqueueObservations(home, firstSearchPage, detailPage)
+        val firstLlm = QueueLlm(
+            toolResponse("launch_app", """{"packageName":"com.huawei.himovceie"}"""),
+            toolResponse("search", """{"keyword":"庆余年"}"""),
+            toolResponse("play", """{"keyword":"庆余年","episode":1}"""),
+            toolResponse(
+                "finish",
+                """{"success":true,"summary":"已开始播放庆余年 第 1 集","title":"庆余年","episode":1}""",
+            ),
+        )
+        val first = run(
+            device = firstDevice,
+            llm = firstLlm,
+            cache = cache,
+            instruction = "打开影视仓搜索庆余年并播放",
+            search = StubSearch(),
+            playback = firstRunner,
+        )
+        assertTrue(first.success)
+
+        val secondSearchPage = observation(
+            node("0.0", text = "繁花", resourceId = "id/card", focused = true),
+        )
+        val secondRunner = RecordingPlaybackRunner(
+            PlaybackResult(
+                success = true,
+                step = PlaybackStep.DONE,
+                title = "繁花",
+                episode = 1,
+                mediaState = MediaState(playbackState = PlaybackState.PLAYING),
+            ),
+        )
+        val secondDevice = StubDevice(observation = home)
+        secondDevice.enqueueObservations(home, secondSearchPage, detailPage)
+        val secondLlm = QueueLlm()
+        val secondSearch = StubSearch()
+        val second = run(
+            device = secondDevice,
+            llm = secondLlm,
+            cache = cache,
+            instruction = "打开影视仓搜索繁花并播放",
+            search = secondSearch,
+            playback = secondRunner,
+        )
+
+        assertTrue(second.success)
+        assertEquals(AgentExecutionPath.FAST_PATH_HIT, second.path)
+        assertTrue(secondLlm.requests.isEmpty())
+        assertEquals(listOf("繁花"), secondSearch.keywords)
+        assertEquals("繁花", secondRunner.requests.first().keyword)
+        assertTrue(second.summary.contains("繁花"))
+    }
+
     private suspend fun populate(cache: TaskCache) {
         val device = StubDevice(observation = home)
         device.enqueueObservations(home, searchPage, detailPage)

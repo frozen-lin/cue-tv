@@ -45,8 +45,12 @@ data class CachedSelector(
         }
         resourceId?.let { id ->
             val name = id.substringAfterLast('/')
-            nodes.firstOrNull { it.resourceId == id }?.let { return it }
-            nodes.firstOrNull { it.resourceName() == name }?.let { return it }
+            val matches = nodes.filter {
+                it.resourceId == id || it.resourceName() == name
+            }
+            if (matches.isNotEmpty()) {
+                return disambiguate(matches, screenSize)
+            }
         }
         contentDescription?.let { description ->
             val matches = nodes.filter { it.contentDescription?.trim() == description }
@@ -70,6 +74,44 @@ data class CachedSelector(
         return null
     }
 
+    /**
+     * 同一 resource-id 可能被列表项共享。此时必须结合文本、content-desc
+     * 或相对位置消歧；无法唯一确定时返回 null，让回放回退慢路径。
+     */
+    private fun disambiguate(matches: List<UiNode>, screenSize: ScreenSize?): UiNode? {
+        if (matches.size == 1) {
+            return matches.first()
+        }
+        text?.let { value ->
+            val byText = matches.filter {
+                it.text?.trim() == value || it.displayText() == value
+            }
+            if (byText.size == 1) {
+                return byText.first()
+            }
+        }
+        contentDescription?.let { description ->
+            val byDescription = matches.filter { it.contentDescription?.trim() == description }
+            if (byDescription.size == 1) {
+                return byDescription.first()
+            }
+        }
+        val relative = relativeBounds
+        if (relative != null && screenSize != null) {
+            val ranked = matches
+                .map { node -> node to distance(relative, node.relativeTo(screenSize)) }
+                .filter { (_, distance) -> distance <= RELATIVE_TOLERANCE }
+                .sortedBy { (_, distance) -> distance }
+            if (ranked.size == 1) {
+                return ranked.first().first
+            }
+            if (ranked.size > 1 && ranked[0].second + UNIQUE_MARGIN < ranked[1].second) {
+                return ranked.first().first
+            }
+        }
+        return null
+    }
+
     private fun pickBest(nodes: List<UiNode>): UiNode? =
         nodes.firstOrNull { it.focused }
             ?: nodes.firstOrNull { it.clickable }
@@ -86,9 +128,24 @@ data class CachedSelector(
         /** 四边比例差之和的容差，约等于轻微布局偏移。 */
         const val RELATIVE_TOLERANCE: Double = 0.15
 
-        fun fromNode(node: UiNode, screenSize: ScreenSize?): CachedSelector {
-            val safeText = SensitiveTextRedactor.redactNodeText(node.text, node.resourceId)
-            val safeDescription = SensitiveTextRedactor.redact(node.contentDescription)
+        /** 多个候选时，最接近者需要领先第二名的比例差。 */
+        const val UNIQUE_MARGIN: Double = 0.02
+
+        fun fromNode(
+            node: UiNode,
+            screenSize: ScreenSize?,
+            variables: Map<String, String> = emptyMap(),
+        ): CachedSelector {
+            val safeText = if (containsVariable(node.text, variables)) {
+                null
+            } else {
+                SensitiveTextRedactor.redactNodeText(node.text, node.resourceId)
+            }
+            val safeDescription = if (containsVariable(node.contentDescription, variables)) {
+                null
+            } else {
+                SensitiveTextRedactor.redact(node.contentDescription)
+            }
             val safeResourceId = SensitiveTextRedactor
                 .redactNodeText(node.resourceId, node.resourceId)
                 ?.takeIf { it != SensitiveTextRedactor.MASK }
@@ -99,6 +156,11 @@ data class CachedSelector(
                 relativeBounds = screenSize?.let { node.relativeTo(it) },
             )
         }
+
+        private fun containsVariable(text: String?, variables: Map<String, String>): Boolean =
+            text != null && variables.values.any { value ->
+                value.isNotBlank() && text.contains(value)
+            }
     }
 }
 

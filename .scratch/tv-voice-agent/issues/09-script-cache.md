@@ -21,8 +21,10 @@
 - 协议 `agent_step` 增加 `path`/`cacheStatus`（默认 null，向后兼容）；网页 Agent 状态区显示快路径命中、回退或慢路径；不展示缓存路径、播放地址或令牌。
 - app 运行时注入 `FileTaskCacheStore`（files dir），目标应用版本来自 `PackageManager`。
 - 离线验证：
-  - `./gradlew test --console=plain`：core 428 项、server 114 项、testkit 6 项、app 34 项，共 582 项，全部通过。
+  - `./gradlew test --console=plain`：core 442 项、server 114 项、testkit 6 项、app 34 项，共 596 项，全部通过。
   - `./gradlew :app:assembleDebug --console=plain`：成功。
-  - 覆盖率：core 行 88.8%、分支 67.2%；cache 包行 87.6%；server 行 86.4%、分支 68.1%。
+  - 覆盖率：core 行 88.6%、分支 67.1%；cache 包行 86.2%；server 行 86.4%、分支 68.1%。
+- 复审修复（2026-11-08）：快路径回放每步重新执行危险动作分类，命中即回退；缓存落盘前拒绝含凭证的意图/变量；选择器与锚点不再写入含片名的文本；移除 play 的旧 cardNodeId；回退后重新观测失败直接返回设备不可用；取消不计为缓存失败；回放受总超时约束；缓存写入失败不影响任务结果；网页状态只在发送新指令时清空。
+- 剩余风险：UI 指纹仍以任务起始界面为样本，起始界面差异会降低命中率；SensitiveTextRedactor 无法覆盖所有裸凭证；play/switch_source 内部点击不经过逐动作分类；缓存文件为 app 私有目录明文 JSON，未加密。
 - 因电视关闭，真机项未执行：快路径与慢路径的实际耗时对比、真实影视仓 UI 指纹稳定性、影视仓版本升级后的失效行为、真实界面上的选择器重定位、回放失败后的实际回退体验。
 

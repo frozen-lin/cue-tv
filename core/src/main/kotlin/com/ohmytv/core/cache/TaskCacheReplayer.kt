@@ -1,10 +1,11 @@
 package com.ohmytv.core.cache
 
 import com.ohmytv.core.agent.AgentExecutionPath
+import com.ohmytv.core.agent.AgentOutcome
 import com.ohmytv.core.agent.AgentProgress
 import com.ohmytv.core.agent.AgentToolCall
 import com.ohmytv.core.agent.AgentToolResult
-import com.ohmytv.core.agent.AgentOutcome
+import com.ohmytv.core.agent.DangerousActionClassifier
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -42,8 +43,9 @@ class TaskCacheReplayer(
         variables: Map<String, String>,
         initialObservation: Observation? = null,
         isActive: () -> Boolean = { true },
+        remainingMs: () -> Long = { Long.MAX_VALUE },
     ): TaskCacheReplayResult {
-        val screenSize = device.status().screenSize
+        val screenSize = runCatching { device.status().screenSize }.getOrNull()
         var observation = initialObservation
             ?: safeObserve()
             ?: return TaskCacheReplayResult.Fallback("无法读取电视界面")
@@ -53,6 +55,15 @@ class TaskCacheReplayer(
         entry.steps.forEachIndexed { index, step ->
             if (!isActive()) {
                 return TaskCacheReplayResult.Fallback("任务已取消")
+            }
+            if (remainingMs() <= 0) {
+                return TaskCacheReplayResult.Fallback("任务执行超时")
+            }
+            if (step.toolName != "launch_app" &&
+                observation.packageName != null &&
+                observation.packageName != entry.targetPackageName
+            ) {
+                return TaskCacheReplayResult.Fallback("当前前台应用不是目标应用")
             }
             if (step.anchor != null && !step.anchor.matches(observation, mediaState)) {
                 return TaskCacheReplayResult.Fallback("第 ${index + 1} 步期望锚点不匹配")
@@ -69,7 +80,16 @@ class TaskCacheReplayer(
             if (node != null && step.toolName in NODE_TOOLS) {
                 arguments = withNodeId(arguments, node.nodeId)
             }
-            val result = execute(AgentToolCall(name = step.toolName, arguments = arguments), observation)
+            val call = AgentToolCall(name = step.toolName, arguments = arguments)
+            // 回放时界面可能已变化，焦点或目标节点可能变成危险按钮；
+            // 每一步都必须重新分类，命中时立即回退慢路径走确认门。
+            val danger = DangerousActionClassifier.classify(call, observation)
+            if (danger != null) {
+                return TaskCacheReplayResult.Fallback(
+                    "第 ${index + 1} 步命中危险动作：${danger.reason}",
+                )
+            }
+            val result = execute(call, observation)
             if (result.terminal != null) {
                 return TaskCacheReplayResult.Fallback("第 ${index + 1} 步包含终止动作")
             }

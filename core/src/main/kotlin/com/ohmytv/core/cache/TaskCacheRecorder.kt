@@ -27,6 +27,11 @@ object TaskCacheRecorder {
     private val TERMINAL_TOOLS = setOf("finish", "fail", "ask_user")
     private val NODE_TOOLS = setOf("tap", "set_text")
     private val PLAY_TOOLS = setOf("play", "switch_source")
+    private val CHINESE_CREDENTIAL_LABELS = listOf("密码", "令牌", "密钥", "口令")
+    /** 至少 32 位且同时包含字母和数字的高熵字符串，例如 JWT 或裸 token。 */
+    private val HIGH_ENTROPY_TOKEN = Regex(
+        "(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{32,}",
+    )
 
     fun isIgnored(toolName: String): Boolean = toolName in IGNORED_TOOLS
 
@@ -45,7 +50,7 @@ object TaskCacheRecorder {
     ): CachedStep? {
         val selector = if (call.name in NODE_TOOLS) {
             resolveNode(call, observation)?.let { node ->
-                CachedSelector.fromNode(node, screenSize).takeIf { it.hasLocator() }
+                CachedSelector.fromNode(node, screenSize, variables).takeIf { it.hasLocator() }
             } ?: return null
         } else {
             null
@@ -55,7 +60,7 @@ object TaskCacheRecorder {
             toolName = call.name,
             arguments = arguments,
             selector = selector,
-            anchor = buildAnchor(observation, mediaState),
+            anchor = buildAnchor(observation, mediaState, variables),
         )
     }
 
@@ -68,6 +73,12 @@ object TaskCacheRecorder {
         now: Long,
     ): TaskCacheEntry? {
         if (steps.isEmpty() || steps.size > MAX_STEPS) {
+            return null
+        }
+        // 原始指令和变量同样会落盘；含凭证时直接放弃缓存。
+        if (containsSensitive(taskIntent.raw) ||
+            taskIntent.variables.values.any(::containsSensitive)
+        ) {
             return null
         }
         val packageName = environment.targetPackageName ?: return null
@@ -108,7 +119,11 @@ object TaskCacheRecorder {
         playbackState = playbackState,
     )
 
-    fun buildAnchor(observation: Observation, mediaState: MediaState?): ExpectedAnchor? {
+    fun buildAnchor(
+        observation: Observation,
+        mediaState: MediaState?,
+        variables: Map<String, String> = emptyMap(),
+    ): ExpectedAnchor? {
         val nodes = observation.flattenNodes()
         val focused = nodes.firstOrNull { it.focused }
         val keyNode = focused
@@ -117,10 +132,16 @@ object TaskCacheRecorder {
         val resourceId = SensitiveTextRedactor
             .redactNodeText(keyNode?.resourceId, keyNode?.resourceId)
             ?.takeIf { it != SensitiveTextRedactor.MASK }
-        val text = focused?.displayText()
-            ?.let { SensitiveTextRedactor.redact(it) }
-            ?.takeIf { it != SensitiveTextRedactor.MASK }
-            ?.take(MAX_ANCHOR_TEXT_LENGTH)
+        val focusedText = focused?.displayText()
+        // 片名等变量会随意图变化；包含变量的文本不能作为锚点，否则换片名必然回退。
+        val text = if (containsVariable(focusedText, variables)) {
+            null
+        } else {
+            focusedText
+                ?.let { SensitiveTextRedactor.redact(it) }
+                ?.takeIf { it != SensitiveTextRedactor.MASK }
+                ?.take(MAX_ANCHOR_TEXT_LENGTH)
+        }
         val playbackState = mediaState?.playbackState?.name
             ?.lowercase()
             ?.takeIf { it != "unknown" }
@@ -160,11 +181,20 @@ object TaskCacheRecorder {
             if (key == "nodeId" && call.name in NODE_TOOLS) {
                 return@forEach
             }
+            // cardNodeId 是旧观测中的树位置路径，回放时可能指向另一张卡片。
+            // 只保留 keyword，让起播编排重新搜索并解析结果。
+            if (key == "cardNodeId" && call.name in PLAY_TOOLS) {
+                return@forEach
+            }
             when (value) {
                 is JsonPrimitive -> {
                     val raw = value.content
                     val templated = templateArgument(key, raw, variables)
-                    val redacted = SensitiveTextRedactor.redact(templated)
+                    val redacted = if (templated.isEmpty()) {
+                        templated
+                    } else {
+                        SensitiveTextRedactor.redact(templated)
+                    }
                     if (redacted != templated) {
                         return null
                     }
@@ -185,14 +215,20 @@ object TaskCacheRecorder {
                 }
             }
         }
-        return JsonObject(result).let { arguments ->
+        if (call.name in PLAY_TOOLS) {
             // 起播步骤始终保留剧集占位符，便于后续“播放第三集”复用同一脚本。
-            if (call.name in PLAY_TOOLS && arguments["episode"] == null) {
-                JsonObject(arguments + ("episode" to JsonPrimitive("{{episode}}")))
-            } else {
-                arguments
+            if (result["episode"] == null) {
+                result["episode"] = JsonPrimitive("{{episode}}")
+            }
+            // 原步骤只按 cardNodeId 选卡片时，改用片名关键词重新搜索。
+            if (result["keyword"] == null && call.arguments["cardNodeId"] != null) {
+                if (variables["title"] == null) {
+                    return null
+                }
+                result["keyword"] = JsonPrimitive("{{title}}")
             }
         }
+        return JsonObject(result)
     }
 
     private fun templateArgument(
@@ -234,7 +270,41 @@ object TaskCacheRecorder {
     ): String? {
         val safe = SensitiveTextRedactor.redact(value) ?: return null
         val variable = variables[key]
-        return if (variable != null && safe == variable) "{{$key}}" else safe
+        return when {
+            variable == null -> safe
+            safe == variable -> "{{$key}}"
+            safe.contains(variable) -> safe.replace(variable, "{{$key}}")
+            else -> safe
+        }
+    }
+
+    private fun containsVariable(text: String?, variables: Map<String, String>): Boolean =
+        text != null && variables.values.any { value ->
+            value.isNotBlank() && text.contains(value)
+        }
+
+    /**
+     * 缓存落盘前的额外敏感检查。
+     *
+     * SensitiveTextRedactor 负责 URL、m3u8 和 key=value 凭证；这里再拒绝
+     * Bearer 令牌、中文凭证标签和长高熵字符串，避免裸 token 写入缓存文件。
+     */
+    private fun containsSensitive(value: String): Boolean {
+        if (value.isBlank()) {
+            return false
+        }
+        val redacted = SensitiveTextRedactor.redact(value) ?: return true
+        if (redacted != value.trim()) {
+            return true
+        }
+        val lower = value.lowercase()
+        if (CHINESE_CREDENTIAL_LABELS.any { it in lower }) {
+            return true
+        }
+        if (lower.contains("bearer ")) {
+            return true
+        }
+        return HIGH_ENTROPY_TOKEN.containsMatchIn(value)
     }
 
     private fun UiNode.area(): Long =

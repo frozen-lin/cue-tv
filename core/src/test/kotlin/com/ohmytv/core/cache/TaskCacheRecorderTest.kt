@@ -206,6 +206,74 @@ class TaskCacheRecorderTest {
         assertEquals(1, result.episode)
     }
 
+    @Test
+    fun `含播放地址的意图不生成缓存条目`() {
+        val intent = TaskIntentExtractor.extract("播放" + fakeSensitiveUrl)
+        val steps = listOf(
+            CachedStep(
+                toolName = "wait",
+                arguments = buildJsonObject { put("ms", 1) },
+            ),
+        )
+
+        assertNull(
+            TaskCacheRecorder.buildEntry(
+                taskIntent = intent,
+                environment = environment(),
+                steps = steps,
+                finalAnchor = null,
+                result = TaskCacheResult(),
+                now = 1L,
+            ),
+        )
+    }
+
+    @Test
+    fun `play 卡片步骤移除 cardNodeId 并改用片名关键词`() {
+        val page = observation(node("0.0", text = "搜索页", resourceId = "id/search"))
+        val call = toolCall("play", arguments("cardNodeId" to stringArg("0.3")))
+
+        val step = TaskCacheRecorder.buildStep(
+            call,
+            page,
+            idle,
+            screen,
+            mapOf("title" to "庆余年"),
+        )
+
+        assertNotNull(step)
+        assertNull(step.arguments["cardNodeId"])
+        assertEquals("{{title}}", step.arguments["keyword"]?.toString()?.trim('"'))
+        assertEquals("{{episode}}", step.arguments["episode"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun `锚点文本包含片名时不写入锚点文本`() {
+        val page = observation(
+            node("0.0", text = "庆余年", resourceId = "id/card", focused = true),
+        )
+
+        val anchor = TaskCacheRecorder.buildAnchor(
+            page,
+            idle,
+            mapOf("title" to "庆余年"),
+        )
+
+        assertNotNull(anchor)
+        assertNull(anchor.text)
+        assertEquals("id/card", anchor.resourceId)
+    }
+
+    @Test
+    fun `选择器文本包含片名时不写入文本选择器`() {
+        val card = node("0.1", text = "庆余年", resourceId = "id/card")
+
+        val selector = CachedSelector.fromNode(card, screen, mapOf("title" to "庆余年"))
+
+        assertNull(selector.text)
+        assertEquals("id/card", selector.resourceId)
+    }
+
     private fun environment(): TaskCacheEnvironment = TaskCacheEnvironment(
         targetPackageName = "com.huawei.himovceie",
         targetAppVersion = "5.0.46",

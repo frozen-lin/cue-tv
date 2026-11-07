@@ -44,15 +44,26 @@ class DefaultTaskCache(
     private val logger: Logger = Logger.getLogger(DefaultTaskCache::class.java.name)
 
     override fun lookup(intent: String, environment: TaskCacheEnvironment): TaskCacheMatch? {
-        val entries = store.all()
-        matcher.match(intent, entries, environment)?.let { match ->
+        val entries = runCatching { store.all() }.getOrElse {
+            logger.warning("读取成功路径缓存失败：${it.message}")
+            return null
+        }
+        val match = matcher.match(intent, entries, environment)
+        if (match != null) {
             onEvent(TaskCacheEvent.Hit(match.score))
             logger.info("快路径命中，相似度=${"%.2f".format(match.score)}")
-            return match
+            val updated = match.entry.copy(
+                successCount = match.entry.successCount + 1,
+                updatedAt = clock.nowMillis(),
+            )
+            runCatching { store.save(updated) }
+                .onFailure { logger.warning("更新缓存成功次数失败：${it.message}") }
+            return match.copy(entry = updated)
         }
         val staleReason = staleReason(intent, entries, environment)
         if (staleReason != null) {
-            store.invalidate(staleReason)
+            runCatching { store.invalidate(staleReason) }
+                .onFailure { logger.warning("清空失效缓存失败：${it.message}") }
             onEvent(TaskCacheEvent.Invalidated(staleReason))
             logger.info("快路径缓存失效：$staleReason")
         }
@@ -60,37 +71,47 @@ class DefaultTaskCache(
     }
 
     override fun record(entry: TaskCacheEntry) {
-        val existing = store.all().firstOrNull { it.cacheKey() == entry.cacheKey() }
-        val now = clock.nowMillis()
-        val saved = if (existing != null) {
-            entry.copy(
-                successCount = existing.successCount + 1,
-                failureCount = existing.failureCount,
-                createdAt = existing.createdAt,
-                updatedAt = now,
-            )
-        } else {
-            entry.copy(successCount = 1, createdAt = now, updatedAt = now)
+        runCatching {
+            val existing = store.all().firstOrNull { it.cacheKey() == entry.cacheKey() }
+            val now = clock.nowMillis()
+            val saved = if (existing != null) {
+                entry.copy(
+                    successCount = existing.successCount + 1,
+                    failureCount = existing.failureCount,
+                    createdAt = existing.createdAt,
+                    updatedAt = now,
+                )
+            } else {
+                entry.copy(successCount = 1, createdAt = now, updatedAt = now)
+            }
+            store.save(saved)
+            onEvent(TaskCacheEvent.Saved(saved.steps.size))
+            logger.info("已保存成功路径，步数=${saved.steps.size}")
+        }.onFailure {
+            // 缓存是优化项，写入失败不能影响任务结果。
+            logger.warning("保存成功路径失败：${it.message}")
         }
-        store.save(saved)
-        onEvent(TaskCacheEvent.Saved(saved.steps.size))
-        logger.info("已保存成功路径，步数=${saved.steps.size}")
     }
 
     override fun markFailure(entry: TaskCacheEntry) {
-        val existing = store.all().firstOrNull { it.cacheKey() == entry.cacheKey() } ?: entry
-        store.save(
-            existing.copy(
-                failureCount = existing.failureCount + 1,
-                updatedAt = clock.nowMillis(),
-            ),
-        )
-        onEvent(TaskCacheEvent.Fallback("回放失败"))
-        logger.info("快路径回放失败，已回退慢路径")
+        runCatching {
+            val existing = store.all().firstOrNull { it.cacheKey() == entry.cacheKey() } ?: entry
+            store.save(
+                existing.copy(
+                    failureCount = existing.failureCount + 1,
+                    updatedAt = clock.nowMillis(),
+                ),
+            )
+            onEvent(TaskCacheEvent.Fallback("回放失败"))
+            logger.info("快路径回放失败，已回退慢路径")
+        }.onFailure {
+            logger.warning("记录回放失败次数失败：${it.message}")
+        }
     }
 
     override fun invalidate(reason: String) {
-        store.invalidate(reason)
+        runCatching { store.invalidate(reason) }
+            .onFailure { logger.warning("清空缓存失败：${it.message}") }
         onEvent(TaskCacheEvent.Invalidated(reason))
         logger.info("快路径缓存已清空：$reason")
     }
@@ -104,11 +125,19 @@ class DefaultTaskCache(
             return null
         }
         val current = TaskIntentExtractor.extract(intent)
-        val stale = entries.firstOrNull { entry ->
+        val staleEntries = entries.filter { entry ->
             entry.environment().matches(environment).not() &&
                 matcher.similarity(current, TaskIntentExtractor.extract(entry.intent)) >=
                 matcher.threshold
-        } ?: return null
+        }
+        if (staleEntries.isEmpty()) {
+            return null
+        }
+        // 只在全部条目都已过期时清空，避免一条过期条目误伤其他意图的缓存。
+        if (staleEntries.size < entries.size) {
+            return null
+        }
+        val stale = staleEntries.first()
         return when {
             stale.targetAppVersion != environment.targetAppVersion ->
                 "目标应用版本已变化"
