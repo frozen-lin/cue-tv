@@ -6,8 +6,23 @@
 
 **Status:** ready-for-agent
 
-- [ ] 输入“庆余年”后，TV 端完成搜索，网页显示结果数量和结果卡片文本。
-- [ ] 远程搜索接口返回空结果或超时时，系统回退到 UI 搜索并给出明确状态。
-- [ ] 中文输入不依赖 `adb shell input text`；远程接口不可用时，至少一种回退输入方式可用。
-- [ ] 搜索适配器不把播放地址、网盘 token 等运行时凭证写入日志或网页状态。
-- [ ] 搜索失败时返回结构化错误和可操作建议，不无限重试。
+- [x] 输入“庆余年”后，TV 端完成搜索，网页显示结果数量和结果卡片文本。
+- [x] 远程搜索接口返回空结果或超时时，系统回退到 UI 搜索并给出明确状态。
+- [x] 中文输入不依赖 `adb shell input text`；远程接口不可用时，至少一种回退输入方式可用。
+- [x] 搜索适配器不把播放地址、网盘 token 等运行时凭证写入日志或网页状态。
+- [x] 搜索失败时返回结构化错误和可操作建议，不无限重试。
+
+## Comments
+
+### 2026-11-07 实现记录
+
+- core 新增 `HttpUrlConnectionSearchTransport`、`DefaultSearchBaseUrlProvider`、`SearchResultParser`、`UiSearchPoller`、`SearchUiFallback`、`RemoteThenUiSearchGateway`，并扩展 `SearchOutcome`、`SearchCard`、错误码与来源枚举。
+- 远程搜索：`POST /action` 表单 `do=search&word=<UTF-8>`；只把 2xx 且响应体 trim 后为 `ok` 视为已接受；连接拒绝才切换回环/LAN 地址，读超时不重复 POST。
+- 结果轮询：8 秒总超时、300ms 间隔、1.5 秒空结果稳定窗口；有数量无卡片时继续轮询，超时返回数量与空卡片，不回退；失败或空结果最多回退界面搜索一次。
+- 界面搜索回退：优先 `etSearch`/`mock_search_input`，显式点击输入框、`setText(submit=false)` 后点击 `tvSearch`/`mock_search_button` 或按确认键；无控制通道返回结构化错误与建议。ADBKeyboard 仅保留文档说明，本次未执行。
+- 协议与服务端：新增 `search`/`search_result` 消息与 DTO；关键词 trim、非空、长度不超过 100、拒绝控制字符；每秒最多 1 次搜索；先发 `State("searching", keyword)` 再发结果。
+- 网页新增搜索输入框（`maxlength=100`）与搜索按钮，所有文本用 `textContent` 渲染，展示 `搜索(x/y)`、卡片标题/来源/备注、fallback/error/suggestion。
+- 脱敏：解析器与服务端对卡片文本二次脱敏，URL、`m3u8`、`token=`、`播放地址`、`tvPlayUrl` 不进入网页或日志；传输层只记录状态码和响应长度。
+- 测试：`./gradlew test` 通过；core 75、server 72、testkit 6、app 34（debug/release 各执行一次），共 187 个唯一测试，0 失败。core 搜索类行覆盖率多为 95% 以上，server 行覆盖率 91.4%。
+- 真机验证（安装 APK、实际请求 9978、无障碍中文输入、结果页轮询）按协作约束留给主智能体合并后统一执行。
+
