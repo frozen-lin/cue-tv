@@ -1,5 +1,15 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.cache.CachedStep
+import com.ohmytv.core.cache.NoOpTaskCache
+import com.ohmytv.core.cache.TaskCache
+import com.ohmytv.core.cache.TaskCacheEnvironment
+import com.ohmytv.core.cache.TaskCacheRecorder
+import com.ohmytv.core.cache.TaskCacheReplayResult
+import com.ohmytv.core.cache.TaskCacheReplayer
+import com.ohmytv.core.cache.TaskIntent
+import com.ohmytv.core.cache.TaskIntentExtractor
+import com.ohmytv.core.cache.UiFingerprint
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -38,7 +48,12 @@ class AgentLoop(
     private val confirmationGate: AgentConfirmationGate = DenyAllConfirmationGate,
     private val isCancelled: () -> Boolean = { false },
     private val onProgress: suspend (AgentProgress) -> Unit = {},
+    /** 成功路径缓存；默认空实现，保持既有测试和调用方行为不变。 */
+    private val taskCache: TaskCache = NoOpTaskCache,
+    /** 目标应用版本；由 app 运行时从 PackageManager 注入。 */
+    private val targetAppVersion: String? = null,
 ) {
+    private var executionPath: AgentExecutionPath = AgentExecutionPath.SLOW_PATH
 
     suspend fun run(task: AgentTask): AgentResult {
         val limits = task.limits
@@ -83,6 +98,84 @@ class AgentLoop(
         var mediaState = safeMediaState()
         var state = memory.recordObservation(AgentState(), observation, mediaState)
         var pendingRecovery: AgentToolCall? = null
+
+        executionPath = AgentExecutionPath.SLOW_PATH
+        val cacheEnabled = taskCache !== NoOpTaskCache
+        val taskIntent: TaskIntent? = if (cacheEnabled) {
+            TaskIntentExtractor.extract(task.instruction)
+        } else {
+            null
+        }
+        val environment: TaskCacheEnvironment? = if (cacheEnabled) {
+            UiFingerprint.environment(
+                observation = observation,
+                screenSize = status.screenSize,
+                targetPackageName = targetPackageName ?: observation.packageName,
+                targetAppVersion = targetAppVersion,
+            )
+        } else {
+            null
+        }
+        val trajectory = mutableListOf<CachedStep>()
+        var cacheable = cacheEnabled
+        var dangerousEncountered = false
+
+        if (cacheEnabled && environment != null) {
+            val match = taskCache.lookup(task.instruction, environment)
+            if (match != null) {
+                val replayer = TaskCacheReplayer(device) { call, current ->
+                    tools.execute(call, current)
+                }
+                when (
+                    val replay = replayer.replay(
+                        entry = match.entry,
+                        variables = match.variables,
+                        initialObservation = observation,
+                        isActive = { !isCancelled() },
+                    )
+                ) {
+                    is TaskCacheReplayResult.Success -> {
+                        executionPath = AgentExecutionPath.FAST_PATH_HIT
+                        replay.steps.forEach { emit(steps, it) }
+                        return AgentResult(
+                            success = true,
+                            summary = redact(replay.result.summary) ?: "任务完成",
+                            steps = steps.toList(),
+                            title = redact(replay.result.title),
+                            source = redact(replay.result.source),
+                            episode = replay.result.episode,
+                            playbackState = replay.result.playbackState,
+                            path = AgentExecutionPath.FAST_PATH_HIT,
+                            cacheStatus = AgentExecutionPath.FAST_PATH_HIT,
+                        )
+                    }
+
+                    is TaskCacheReplayResult.Fallback -> {
+                        taskCache.markFailure(match.entry)
+                        executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
+                        emit(
+                            steps,
+                            AgentProgress(
+                                step = 0,
+                                toolName = "cache",
+                                summary = redact("快路径回放失败，已回退慢路径：${replay.reason}"),
+                                outcome = AgentOutcome.C,
+                                path = AgentExecutionPath.FAST_PATH_FALLBACK,
+                                cacheStatus = AgentExecutionPath.FAST_PATH_FALLBACK,
+                            ),
+                        )
+                        // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
+                        // 不能继续使用回放前的旧观测。
+                        val recovered = safeObserve()
+                        if (recovered != null && recovered.error == null) {
+                            observation = recovered
+                            mediaState = safeMediaState()
+                            state = memory.recordObservation(state, observation, mediaState)
+                        }
+                    }
+                }
+            }
+        }
 
         while (true) {
             if (cancellationRequested()) {
@@ -172,6 +265,11 @@ class AgentLoop(
             }
 
             val danger = DangerousActionClassifier.classify(call, observation)
+            if (danger != null) {
+                // 包含危险动作的轨迹永不写入缓存，即使本次获得确认。
+                dangerousEncountered = true
+                cacheable = false
+            }
             if (danger != null && !confirmDangerousAction(danger, state)) {
                 val denial = "危险操作未获确认：${danger.reason}"
                 state = memory.recordStep(
@@ -208,6 +306,25 @@ class AgentLoop(
                 return cancelled(steps)
             }
 
+            if (cacheable &&
+                !TaskCacheRecorder.isIgnored(call.name) &&
+                !TaskCacheRecorder.isTerminal(call.name)
+            ) {
+                val cachedStep = TaskCacheRecorder.buildStep(
+                    call = call,
+                    observation = observation,
+                    mediaState = mediaState,
+                    screenSize = status.screenSize,
+                    variables = taskIntent?.variables.orEmpty(),
+                )
+                if (cachedStep == null) {
+                    // 含敏感参数或无法安全定位的步骤不能进入缓存。
+                    cacheable = false
+                } else {
+                    trajectory += cachedStep
+                }
+            }
+
             val result = withTimeoutOrNull(
                 (deadline - clock.nowMillis()).coerceAtLeast(1L),
             ) {
@@ -229,6 +346,18 @@ class AgentLoop(
                                 mediaState = terminal.mediaState,
                             ),
                         )
+                        if (terminal.success) {
+                            saveSuccessfulTrajectory(
+                                taskIntent = taskIntent,
+                                environment = environment,
+                                trajectory = trajectory,
+                                cacheable = cacheable,
+                                dangerousEncountered = dangerousEncountered,
+                                terminal = terminal,
+                                observation = observation,
+                                mediaState = terminal.mediaState ?: mediaState,
+                            )
+                        }
                         AgentResult(
                             success = terminal.success,
                             summary = terminal.summary,
@@ -239,6 +368,8 @@ class AgentLoop(
                             source = terminal.source,
                             episode = terminal.episode,
                             playbackState = terminal.mediaState?.playbackState?.name?.lowercase(),
+                            path = executionPath,
+                            cacheStatus = executionPath,
                         )
                     }
 
@@ -271,6 +402,10 @@ class AgentLoop(
                 beforeMediaState = mediaState,
                 afterMediaState = afterMedia,
             )
+            if (!result.success || reflection.outcome != AgentOutcome.A) {
+                // 只缓存每一步都成功且符合预期的干净轨迹。
+                cacheable = false
+            }
             val notes = if (reflection.outcome == AgentOutcome.A && limits.notetakerEnabled) {
                 notetaker.take(task, state, after, result)
             } else {
@@ -368,8 +503,63 @@ class AgentLoop(
     }
 
     private suspend fun emit(steps: MutableList<AgentProgress>, progress: AgentProgress) {
-        steps += progress
-        onProgress(progress)
+        val withPath = progress.copy(
+            path = progress.path ?: executionPath,
+            cacheStatus = progress.cacheStatus ?: progress.path ?: executionPath,
+        )
+        steps += withPath
+        onProgress(withPath)
+    }
+
+    /**
+     * 慢路径成功后保存轨迹；危险动作、失败步骤、含敏感参数的步骤
+     * 以及超过 [TaskCacheRecorder.MAX_STEPS] 的轨迹都不会写入缓存。
+     */
+    private fun saveSuccessfulTrajectory(
+        taskIntent: TaskIntent?,
+        environment: TaskCacheEnvironment?,
+        trajectory: List<CachedStep>,
+        cacheable: Boolean,
+        dangerousEncountered: Boolean,
+        terminal: AgentTerminal.Finish,
+        observation: Observation,
+        mediaState: MediaState?,
+    ) {
+        if (!cacheable || dangerousEncountered || taskIntent == null || environment == null) {
+            return
+        }
+        if (trajectory.isEmpty() || trajectory.size > TaskCacheRecorder.MAX_STEPS) {
+            return
+        }
+        val finalAnchor = TaskCacheRecorder.buildAnchor(observation, mediaState)
+        // 起播步骤使用 {{episode}} 占位符；原意图未指定剧集时补上默认剧集，
+        // 这样后续“播放第三集”可以复用同一脚本。
+        val needsDefaultEpisode = taskIntent.variables["episode"] == null &&
+            trajectory.any { it.toolName == "play" || it.toolName == "switch_source" }
+        val effectiveIntent = if (needsDefaultEpisode) {
+            taskIntent.copy(
+                variables = taskIntent.variables + ("episode" to (terminal.episode ?: 1).toString()),
+            )
+        } else {
+            taskIntent
+        }
+        val result = TaskCacheRecorder.buildResult(
+            summary = terminal.summary,
+            title = terminal.title,
+            source = terminal.source,
+            episode = terminal.episode,
+            playbackState = mediaState?.playbackState?.name?.lowercase(),
+            variables = effectiveIntent.variables,
+        )
+        val entry = TaskCacheRecorder.buildEntry(
+            taskIntent = effectiveIntent,
+            environment = environment,
+            steps = trajectory,
+            finalAnchor = finalAnchor,
+            result = result,
+            now = clock.nowMillis(),
+        ) ?: return
+        taskCache.record(entry)
     }
 
     private fun llmFailure(error: LlmException, steps: List<AgentProgress>): AgentResult {
@@ -395,6 +585,8 @@ class AgentLoop(
         errorCode = code,
         error = redact(message) ?: message,
         steps = steps.toList(),
+        path = executionPath,
+        cacheStatus = executionPath,
     )
 
     private fun cancelled(steps: List<AgentProgress>): AgentResult = AgentResult(
@@ -403,6 +595,8 @@ class AgentLoop(
         errorCode = AgentErrorCode.CANCELLED,
         error = "任务已取消",
         steps = steps.toList(),
+        path = executionPath,
+        cacheStatus = executionPath,
     )
 
     private fun redact(text: String?): String? = SensitiveTextRedactor.redact(text)
