@@ -12,9 +12,11 @@ import com.ohmytv.core.search.SearchErrorCode
 import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.search.SearchSource
 import com.ohmytv.core.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -702,6 +704,24 @@ class PlaybackOrchestratorTest {
         assertTrue(result.success, result.error)
         // 只有打开详情页时按了一次确认键。
         assertEquals(1, device.actions.count { it == PlaybackDeviceAction.PressKey(Key.DPAD_CENTER) })
+    }
+
+    @Test
+    fun `失去控制权时立即取消编排且不操作设备`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(realSearchObservation(), realDetailObservation()),
+        )
+        val search = PlaybackSearchGateway(successSearch())
+
+        assertFailsWith<CancellationException> {
+            PlaybackOrchestrator(device, search, FastClock(), fastConfig).play(
+                request = PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false),
+                isActive = { false },
+            )
+        }
+
+        assertTrue(device.actions.isEmpty())
+        assertEquals(0, search.calls)
     }
 
     private fun successSearch(): SearchOutcome = SearchOutcome(

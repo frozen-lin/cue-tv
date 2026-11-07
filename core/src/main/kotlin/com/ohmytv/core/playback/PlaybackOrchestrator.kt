@@ -40,8 +40,11 @@ class PlaybackOrchestrator(
     suspend fun play(
         request: PlaybackRequest,
         cachedSearch: SearchOutcome? = null,
+        /** 每次操作设备前调用；控制权被接管时返回 false，编排立即取消。 */
+        isActive: () -> Boolean = { true },
         onProgress: suspend (PlaybackProgress) -> Unit = {},
     ): PlaybackResult {
+        ensureActive(isActive)
         val startedAt = clock.nowMillis()
         val normalized = normalize(request)
             ?: return failure(
@@ -72,7 +75,7 @@ class PlaybackOrchestrator(
             onProgress(PlaybackProgress(step = step, message = "正在搜索节目"))
             val cachedUsable = cachedSearch?.let { it.success && it.cards.isNotEmpty() } == true
             if (normalized.cardNodeId == null && !cachedUsable) {
-                val launchError = ensureTargetApp(startedAt)
+                val launchError = ensureTargetApp(startedAt, isActive)
                 if (launchError != null) {
                     return launchError
                 }
@@ -83,6 +86,7 @@ class PlaybackOrchestrator(
             }
             resolution as CardResolution.Ready
 
+            ensureActive(isActive)
             var observation = device.observe()
             var detail = PlaybackUiParser.parse(observation)
             var searchState = SearchResultParser.parse(observation)
@@ -94,6 +98,7 @@ class PlaybackOrchestrator(
                 if (retried != null) {
                     return failure(retried.errorCode, retried.message, retried.suggestion, step)
                 }
+                ensureActive(isActive)
                 observation = device.observe()
                 detail = PlaybackUiParser.parse(observation)
                 searchState = SearchResultParser.parse(observation)
@@ -149,6 +154,7 @@ class PlaybackOrchestrator(
                     }
                 }
 
+                ensureActive(isActive)
                 val tap = device.tap(
                     nodeId = node.nodeId,
                     expectedText = node.displayText(),
@@ -177,10 +183,12 @@ class PlaybackOrchestrator(
                 if (expired(startedAt)) {
                     return timeout(step)
                 }
+                ensureActive(isActive)
                 observation = device.observe()
                 detail = PlaybackUiParser.parse(observation)
                 if (!detail.detailVisible) {
                     // 真实影视仓第一次点击只聚焦，需要再按确认键。
+                    ensureActive(isActive)
                     val center = device.pressKey(Key.DPAD_CENTER)
                     if (!center.success) {
                         return failure(
@@ -190,7 +198,7 @@ class PlaybackOrchestrator(
                             step,
                         )
                     }
-                    val awaited = awaitDetail(startedAt)
+                    val awaited = awaitDetail(startedAt, isActive)
                     if (awaited == null) {
                         return failure(
                             PlaybackErrorCode.DETAIL_NOT_REACHED,
@@ -243,6 +251,7 @@ class PlaybackOrchestrator(
                         episode = requestedEpisode,
                     ),
                 )
+                ensureActive(isActive)
                 val episodeTap = device.tap(
                     nodeId = episodeEntry.nodeId,
                     expectedText = episodeEntry.label,
@@ -256,6 +265,7 @@ class PlaybackOrchestrator(
                         step,
                     )
                 }
+                ensureActive(isActive)
                 observation = device.observe()
                 detail = PlaybackUiParser.parse(observation)
             }
@@ -271,6 +281,7 @@ class PlaybackOrchestrator(
                 ),
             )
             if (!playbackAlreadyVisible(detail)) {
+                ensureActive(isActive)
                 val start = device.pressKey(Key.DPAD_CENTER)
                 if (!start.success) {
                     return failure(
@@ -292,7 +303,7 @@ class PlaybackOrchestrator(
                     episode = requestedEpisode,
                 ),
             )
-            val verification = verifyPlayback(startedAt, observation, capabilities)
+            val verification = verifyPlayback(startedAt, observation, capabilities, isActive)
             if (!verification.confirmed) {
                 return failure(
                     PlaybackErrorCode.PLAYBACK_NOT_STARTED,
@@ -334,7 +345,7 @@ class PlaybackOrchestrator(
                         mediaState = verification.mediaState,
                     ),
                 )
-                val fullscreenOutcome = enterFullscreen(startedAt, finalSnapshot)
+                val fullscreenOutcome = enterFullscreen(startedAt, finalSnapshot, isActive)
                 fullscreen = fullscreenOutcome.fullscreen
                 finalSnapshot = fullscreenOutcome.snapshot
                 if (!fullscreen) {
@@ -413,12 +424,17 @@ class PlaybackOrchestrator(
      * 远程搜索接口不会把影视仓切到前台。搜索前先确认目标应用在前台，
      * 否则搜索结果页观测不到，会误判为空或超时。
      */
-    private suspend fun ensureTargetApp(startedAt: Long): PlaybackResult? {
+    private suspend fun ensureTargetApp(
+        startedAt: Long,
+        isActive: () -> Boolean,
+    ): PlaybackResult? {
         val packageName = targetPackageName ?: return null
+        ensureActive(isActive)
         val current = runCatching { device.observe() }.getOrNull()
         if (current?.packageName == packageName) {
             return null
         }
+        ensureActive(isActive)
         val launch = device.launchApp(packageName)
         if (!launch.success) {
             return failure(
@@ -434,6 +450,7 @@ class PlaybackOrchestrator(
         )
         while (now() < deadline) {
             clock.sleep(config.pollIntervalMs)
+            ensureActive(isActive)
             val observation = device.observe()
             if (observation.packageName == packageName) {
                 break
@@ -499,6 +516,7 @@ class PlaybackOrchestrator(
 
     private suspend fun awaitDetail(
         startedAt: Long,
+        isActive: () -> Boolean,
     ): Pair<Observation, PlaybackUiSnapshot>? {
         val deadline = minOf(
             startedAt + config.overallTimeoutMs,
@@ -510,6 +528,7 @@ class PlaybackOrchestrator(
                 return null
             }
             clock.sleep(config.pollIntervalMs)
+            ensureActive(isActive)
             val observation = device.observe()
             if (observation.error != null) {
                 consecutiveErrors += 1
@@ -530,6 +549,7 @@ class PlaybackOrchestrator(
         startedAt: Long,
         initialObservation: Observation,
         capabilities: DeviceCapabilities,
+        isActive: () -> Boolean,
     ): Verification {
         var lastSnapshot = PlaybackUiParser.parse(initialObservation)
         var lastMedia = MediaState()
@@ -545,6 +565,7 @@ class PlaybackOrchestrator(
                 return Verification(false, lastMedia, lastSnapshot, blackSeen)
             }
             if (capabilities.mediaState) {
+                ensureActive(isActive)
                 val media = runCatching { device.mediaState() }.getOrElse { MediaState() }
                 lastMedia = media
                 when (media.playbackState) {
@@ -556,6 +577,7 @@ class PlaybackOrchestrator(
                 }
             }
 
+            ensureActive(isActive)
             val observation = device.observe()
             if (observation.error != null) {
                 consecutiveErrors += 1
@@ -588,6 +610,7 @@ class PlaybackOrchestrator(
 
                         lastSnapshot.playerStateText != null -> Unit
                         capabilities.screenshot -> {
+                            ensureActive(isActive)
                             val shot = runCatching {
                                 device.screenshot("确认起播画面")
                             }.getOrNull()
@@ -625,8 +648,10 @@ class PlaybackOrchestrator(
     private suspend fun enterFullscreen(
         startedAt: Long,
         initialSnapshot: PlaybackUiSnapshot,
+        isActive: () -> Boolean,
     ): FullscreenOutcome {
         var snapshot = initialSnapshot
+        ensureActive(isActive)
         val fresh = device.observe()
         if (fresh.error == null) {
             snapshot = PlaybackUiParser.parse(fresh)
@@ -636,12 +661,14 @@ class PlaybackOrchestrator(
         }
 
         val previewNodeId = snapshot.previewNodeId
+        ensureActive(isActive)
         val action = if (previewNodeId != null) {
             device.tap(nodeId = previewNodeId)
         } else {
             device.pressKey(Key.DPAD_CENTER)
         }
         if (!action.success && previewNodeId != null) {
+            ensureActive(isActive)
             device.pressKey(Key.DPAD_CENTER)
         }
 
@@ -654,6 +681,7 @@ class PlaybackOrchestrator(
                 break
             }
             clock.sleep(config.pollIntervalMs)
+            ensureActive(isActive)
             val observation = device.observe()
             if (observation.error == null) {
                 snapshot = PlaybackUiParser.parse(observation)
@@ -669,6 +697,13 @@ class PlaybackOrchestrator(
         snapshot.playerVisible
 
     private fun now(): Long = clock.nowMillis()
+
+    /** 控制权被接管或连接断开时取消编排，避免旧连接继续操作电视。 */
+    private fun ensureActive(isActive: () -> Boolean) {
+        if (!isActive()) {
+            throw CancellationException("播放控制权已失效")
+        }
+    }
 
     private fun expired(startedAt: Long): Boolean =
         now() - startedAt >= config.overallTimeoutMs

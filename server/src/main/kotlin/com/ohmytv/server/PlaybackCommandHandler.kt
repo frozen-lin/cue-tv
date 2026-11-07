@@ -98,6 +98,7 @@ internal class PlaybackCommandHandler(
     suspend fun play(
         message: ClientMessage.Play,
         cachedSearch: SearchOutcome?,
+        isActive: () -> Boolean = { true },
         onProgress: suspend (PlaybackProgress) -> Unit,
     ): PlaybackResult {
         val playOrchestrator = orchestrator ?: return PlaybackResult(
@@ -117,7 +118,7 @@ internal class PlaybackCommandHandler(
         )
         lastKnownToggleState = PlaybackState.UNKNOWN
         return try {
-            playOrchestrator.play(request, cachedSearch, onProgress).also { result ->
+            playOrchestrator.play(request, cachedSearch, isActive, onProgress).also { result ->
                 if (result.success) {
                     lastKnownToggleState = result.mediaState.playbackState
                 }

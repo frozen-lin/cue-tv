@@ -1,6 +1,8 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
+import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.playback.PlaybackConfig
 import com.ohmytv.core.playback.PlaybackOrchestrator
@@ -24,6 +26,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.close
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.decodeFromString
@@ -418,6 +422,61 @@ class PlaybackCommandTest {
         assertTrue(body.contains("id=\"btn-ff\""))
         assertTrue(body.contains("type: 'play'"))
         assertTrue(body.contains("playback_action"))
+        assertTrue(body.contains("sendPlay(lastSearchKeyword, null)"))
+    }
+
+    @Test
+    fun `连接关闭后播放编排被立即取消`() = testApplication {
+        val slowDevice = SlowObserveGateway(
+            playbackDevice(
+                DeviceScript(observations = listOf(searchObservation(), detailObservation())),
+            ),
+        )
+        val search = FakeSearchGateway().apply {
+            enqueue(
+                SearchOutcome(
+                    success = true,
+                    resultCount = 3,
+                    totalSources = 32,
+                    cards = cards(),
+                    source = SearchSource.REMOTE,
+                ),
+            )
+        }
+        val controller = startAgent(
+            deviceGateway = slowDevice,
+            searchGateway = search,
+            playbackOrchestrator = orchestrator(slowDevice, search),
+        )
+        val ws = openPlaybackSession(controller)
+
+        ws.sendClientMessage(ClientMessage.Play(keyword = "庆余年", episode = 1, fullscreen = false))
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        withTimeout(2_000) { slowDevice.observing.await() }
+        ws.close()
+
+        withTimeout(2_000) { slowDevice.cancelled.await() }
+        assertTrue(slowDevice.actionsAfterCancel.isEmpty())
+    }
+
+    private class SlowObserveGateway(
+        private val delegate: DeviceGateway,
+    ) : DeviceGateway by delegate {
+        val cancelled = CompletableDeferred<Unit>()
+        val observing = CompletableDeferred<Unit>()
+        val actionsAfterCancel = mutableListOf<String>()
+
+        override suspend fun observe(): Observation {
+            observing.complete(Unit)
+            try {
+                delay(10_000)
+            } catch (error: CancellationException) {
+                cancelled.complete(Unit)
+                throw error
+            }
+            actionsAfterCancel += "observe"
+            return delegate.observe()
+        }
     }
 
     private fun playbackDevice(script: DeviceScript): ScriptedDeviceGateway =
@@ -433,7 +492,7 @@ class PlaybackCommandTest {
         )
 
     private fun orchestrator(
-        device: ScriptedDeviceGateway,
+        device: DeviceGateway,
         search: FakeSearchGateway,
         config: PlaybackConfig = PlaybackConfig(
             detailTimeoutMs = 2_000L,

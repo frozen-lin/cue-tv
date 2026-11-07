@@ -74,7 +74,8 @@ internal class WebSocketConnectionHandler(
         val keepAliveJob = launch { keepAliveLoop() }
         try {
             if (authenticate()) {
-                runMessageLoop()
+                // 播放任务挂在外层作用域，消息循环退出后由 cleanup 立即取消。
+                runMessageLoop(this)
             }
         } catch (e: CancellationException) {
             throw e
@@ -140,7 +141,7 @@ internal class WebSocketConnectionHandler(
         return AuthOutcome.SUCCESS
     }
 
-    private suspend fun runMessageLoop() = coroutineScope {
+    private suspend fun runMessageLoop(playScope: CoroutineScope) {
         for (frame in session.incoming) {
             lastActivityMillis.set(System.currentTimeMillis())
             if (!controller.isControlOwner(connectionId)) {
@@ -151,7 +152,7 @@ internal class WebSocketConnectionHandler(
                 rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
                 break
             }
-            if (handleFrame(frame, this) == FrameResult.STOP) {
+            if (handleFrame(frame, playScope) == FrameResult.STOP) {
                 break
             }
         }
@@ -195,6 +196,9 @@ internal class WebSocketConnectionHandler(
             return
         }
         playJob = scope.launch {
+            if (!controller.isControlOwner(connectionId)) {
+                return@launch
+            }
             handlePlay(message)
         }
     }
@@ -240,7 +244,11 @@ internal class WebSocketConnectionHandler(
                 detail = keyword?.let { "正在搜索：$it" } ?: "正在播放已选结果",
             ),
         )
-        val result = playbackCommands.play(message, cached) { progress ->
+        val result = playbackCommands.play(
+            message = message,
+            cachedSearch = cached,
+            isActive = { controller.isControlOwner(connectionId) },
+        ) { progress ->
             sendMessage(
                 ServerMessage.PlaybackState(
                     progress.toDto(config.fastForwardSupported),
