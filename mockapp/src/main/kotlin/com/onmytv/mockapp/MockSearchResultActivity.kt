@@ -19,6 +19,7 @@ class MockSearchResultActivity : Activity() {
         R.id.mock_result_item_3,
         R.id.mock_result_item_4,
     )
+    private val cards = mutableListOf<MockResultCard>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,17 +38,37 @@ class MockSearchResultActivity : Activity() {
         if (MockCatalog.isEmptyKeyword(keyword)) {
             summaryView.text = getString(R.string.search_summary_empty)
             emptyView.visibility = View.VISIBLE
+            emptyView.isFocusable = true
+            emptyView.isFocusableInTouchMode = true
+            emptyView.post { emptyView.requestFocus() }
             return
         }
 
         val results = MockCatalog.results
-        summaryView.text = "搜索(${results.size}/${MockCatalog.sources.size})"
+        require(results.size <= resultIds.size) {
+            "结果数量 ${results.size} 超过固定 resource-id 数量 ${resultIds.size}"
+        }
+        summaryView.text = getString(
+            R.string.search_summary_format,
+            results.size,
+            MockCatalog.sources.size,
+        )
 
         results.forEachIndexed { index, item ->
             val card = MockResultCard(this).apply {
                 id = resultIds[index]
                 bind(item) { openDetail(item) }
+                onFocusChanged = { focused ->
+                    if (focused) {
+                        cards.forEach { other ->
+                            if (other !== this@apply) {
+                                other.isSelected = false
+                            }
+                        }
+                    }
+                }
             }
+            cards += card
             resultList.addView(
                 card,
                 LinearLayout.LayoutParams(
@@ -55,10 +76,6 @@ class MockSearchResultActivity : Activity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = 16.dp(this@MockSearchResultActivity) },
             )
-        }
-
-        resultList.post {
-            resultList.getChildAt(0)?.requestFocus()
         }
     }
 

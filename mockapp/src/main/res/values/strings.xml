@@ -13,16 +13,24 @@
     <string name="home_show_rating">触发评分弹窗</string>
     <string name="home_status_ready">就绪</string>
     <string name="home_status_dialog_closed">已关闭弹窗</string>
+    <string name="home_status_ad_skipped">已跳过广告</string>
+    <string name="home_status_update_later">已暂不更新</string>
+    <string name="home_status_rating_later">以后再说</string>
+    <string name="home_status_rating_ack">我知道了</string>
 
     <!-- 搜索结果 -->
     <string name="search_keyword_prefix">搜索词：</string>
+    <string name="search_summary_format">搜索(%1$d/%2$d)</string>
     <string name="search_summary_empty">搜索(0/0)</string>
     <string name="search_empty">没有找到相关结果</string>
     <string name="result_hint">第一次点击聚焦，第二次点击进入详情</string>
+    <string name="result_card_content_description">%1$s，来源 %2$s</string>
 
     <!-- 详情页 -->
     <string name="detail_source_prefix">当前来源：</string>
     <string name="detail_episode_prefix">当前选择：</string>
+    <string name="detail_episode_list_title">剧集列表</string>
+    <string name="detail_source_selected">已选择来源：%1$s</string>
     <string name="detail_quick_search">快速搜索</string>
     <string name="detail_quick_search_collapse">收起快速搜索</string>
     <string name="detail_play">起播</string>
@@ -39,7 +47,11 @@
     <string name="player_paused">已暂停</string>
     <string name="player_toggle_pause">暂停</string>
     <string name="player_toggle_play">播放</string>
-    <string name="player_canvas_normal">假视频画面</string>
+    <string name="player_canvas_normal_format">假视频画面 · %1$s</string>
+    <string name="player_canvas_desc_black">黑屏画面</string>
+    <string name="player_canvas_desc_video">视频画面</string>
+    <string name="player_episode_format">%1$s · %2$s</string>
+    <string name="player_volume_format">音量 %1$d</string>
     <string name="player_volume_down">音量 -</string>
     <string name="player_volume_up">音量 +</string>
 

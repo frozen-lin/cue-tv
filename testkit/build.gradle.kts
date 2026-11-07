@@ -11,4 +11,10 @@ dependencies {
     api(project(":protocol"))
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.test)
+
+    testImplementation(libs.junit5)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }

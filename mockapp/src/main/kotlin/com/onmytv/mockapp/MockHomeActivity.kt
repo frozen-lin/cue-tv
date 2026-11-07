@@ -1,6 +1,7 @@
 package com.onmytv.mockapp
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
@@ -15,6 +16,7 @@ class MockHomeActivity : Activity() {
 
     private lateinit var searchInput: EditText
     private lateinit var statusView: TextView
+    private val openDialogs = mutableListOf<Dialog>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,14 +36,20 @@ class MockHomeActivity : Activity() {
         }
 
         findViewById<Button>(R.id.mock_show_ad).setOnClickListener {
-            MockDialogs.showAd(this, ::showStatus, ::showStatus)
+            track(MockDialogs.showAd(this, ::showStatus, ::showStatus))
         }
         findViewById<Button>(R.id.mock_show_update).setOnClickListener {
-            MockDialogs.showUpdate(this, ::showStatus, ::showStatus)
+            track(MockDialogs.showUpdate(this, ::showStatus, ::showStatus))
         }
         findViewById<Button>(R.id.mock_show_rating).setOnClickListener {
-            MockDialogs.showRating(this, ::showStatus, ::showStatus)
+            track(MockDialogs.showRating(this, ::showStatus, ::showStatus))
         }
+    }
+
+    override fun onDestroy() {
+        openDialogs.toList().forEach { it.dismiss() }
+        openDialogs.clear()
+        super.onDestroy()
     }
 
     private fun submitSearch() {
@@ -50,6 +58,11 @@ class MockHomeActivity : Activity() {
         val intent = Intent(this, MockSearchResultActivity::class.java)
             .putExtra(MockIntents.EXTRA_KEYWORD, keyword)
         startActivity(intent)
+    }
+
+    private fun track(dialog: Dialog) {
+        openDialogs += dialog
+        dialog.setOnDismissListener { openDialogs.remove(dialog) }
     }
 
     private fun showStatus(message: String) {

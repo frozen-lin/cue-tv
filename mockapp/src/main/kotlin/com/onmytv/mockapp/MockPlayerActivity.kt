@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 
@@ -19,10 +20,16 @@ import android.widget.TextView
  * 普通源会显示有色画面占位；黑屏源在播放状态下画面保持纯黑，
  * 用于验证“音频在播但截图黑屏”的换源场景。
  *
- * 播放/暂停支持 DPAD_CENTER、KEYCODE_MEDIA_PLAY_PAUSE 和界面按钮。
- * 音量显示的是真实媒体音量：系统音量键由系统在应用之前处理，
- * 因此通过 ContentObserver 监听系统音量变化并同步界面；
- * 界面音量按钮则直接调用 AudioManager 调整媒体音量。
+ * 本假播放器不实现真实音频，也不产生真实媒体状态；
+ * 媒体状态由 testkit 的 ScriptedDeviceGateway 按脚本注入，供 Agent 测试使用。
+ *
+ * 播放/暂停：
+ * - 默认焦点在播放/暂停按钮上，DPAD_CENTER/ENTER 由焦点视图处理。
+ * - KEYCODE_MEDIA_PLAY_PAUSE 在 Activity 层全局切换。
+ *
+ * 音量：
+ * - 音量键由系统在应用之前处理（本机实测每次步进 1），应用只监听系统音量变化并同步显示。
+ * - 界面音量按钮直接调用 AudioManager 调整媒体音量，不维护第二套模拟音量。
  */
 class MockPlayerActivity : Activity() {
 
@@ -46,6 +53,7 @@ class MockPlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_mock_player)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val title = intent.getStringExtra(MockIntents.EXTRA_TITLE) ?: MockCatalog.SERIES_TITLE
         val sourceName = intent.getStringExtra(MockIntents.EXTRA_SOURCE_NAME)
@@ -65,15 +73,25 @@ class MockPlayerActivity : Activity() {
         toggleButton = findViewById(R.id.mock_player_toggle)
 
         findViewById<TextView>(R.id.mock_player_title).text = title
-        findViewById<TextView>(R.id.mock_player_episode).text = "$sourceName · $episodeLabel"
+        findViewById<TextView>(R.id.mock_player_episode).text =
+            getString(R.string.player_episode_format, sourceName, episodeLabel)
 
-        canvas.contentDescription = if (isBlackSource) "黑屏画面" else "视频画面"
+        canvas.contentDescription = getString(
+            if (isBlackSource) {
+                R.string.player_canvas_desc_black
+            } else {
+                R.string.player_canvas_desc_video
+            },
+        )
         toggleButton.setOnClickListener { togglePlayback() }
+        // 触摸模式下也能获得默认焦点，保证 DPAD_CENTER/ENTER 有明确落点。
+        toggleButton.isFocusableInTouchMode = true
         findViewById<Button>(R.id.mock_volume_up).setOnClickListener { changeVolume(1) }
         findViewById<Button>(R.id.mock_volume_down).setOnClickListener { changeVolume(-1) }
 
         contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
         updateUi()
+        toggleButton.requestFocus()
     }
 
     override fun onDestroy() {
@@ -82,23 +100,9 @@ class MockPlayerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val keyCode = event.keyCode
-        val handled = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-            keyCode == KeyEvent.KEYCODE_ENTER ||
-            keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
-            keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-            keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-
-        if (handled) {
+        if (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> togglePlayback()
-
-                    KeyEvent.KEYCODE_VOLUME_UP -> changeVolume(1)
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> changeVolume(-1)
-                }
+                togglePlayback()
             }
             return true
         }
@@ -117,7 +121,10 @@ class MockPlayerActivity : Activity() {
     }
 
     private fun refreshVolume() {
-        volumeView.text = "音量 ${audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)}"
+        volumeView.text = getString(
+            R.string.player_volume_format,
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC),
+        )
     }
 
     private fun updateUi() {
@@ -133,6 +140,6 @@ class MockPlayerActivity : Activity() {
         )
         canvasLabel.visibility =
             if (!isBlackSource && playing) View.VISIBLE else View.GONE
-        canvasLabel.text = getString(R.string.player_canvas_normal) + " · $episodeLabel"
+        canvasLabel.text = getString(R.string.player_canvas_normal_format, episodeLabel)
     }
 }

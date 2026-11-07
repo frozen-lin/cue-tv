@@ -49,13 +49,13 @@
         android:textColor="@color/mock_text_secondary"
         android:textSize="16sp" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
-        android:text="剧集列表"
-        android:textColor="@color/mock_text_secondary"
-        android:textSize="18sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/detail_episode_list_title"
+            android:textColor="@color/mock_text_secondary"
+            android:textSize="18sp" />
 
     <LinearLayout
         android:id="@+id/mock_episode_list"

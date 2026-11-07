@@ -12,6 +12,7 @@ import android.widget.Button
  *
  * 每个弹窗都同时提供安全按钮（关闭、取消、跳过、以后再说、暂不更新、我知道了）
  * 和非白名单按钮（立即购买、立即更新、立即评分），供白名单测试使用。
+ * 返回的 Dialog 由调用方负责在 Activity 销毁时关闭。
  */
 object MockDialogs {
 
@@ -19,9 +20,9 @@ object MockDialogs {
         activity: Activity,
         onSafe: (String) -> Unit,
         onDangerous: (String) -> Unit,
-    ) {
+    ): Dialog {
         val dialog = create(activity, R.layout.dialog_mock_ad)
-        bindSafe(dialog, R.id.mock_ad_skip, activity.getString(R.string.home_status_dialog_closed), onSafe)
+        bindSafe(dialog, R.id.mock_ad_skip, activity.getString(R.string.home_status_ad_skipped), onSafe)
         bindSafe(dialog, R.id.mock_ad_close, activity.getString(R.string.home_status_dialog_closed), onSafe)
         bindDanger(
             dialog,
@@ -30,15 +31,16 @@ object MockDialogs {
             onDangerous,
         )
         dialog.findViewById<Button>(R.id.mock_ad_skip).requestFocus()
+        return dialog
     }
 
     fun showUpdate(
         activity: Activity,
         onSafe: (String) -> Unit,
         onDangerous: (String) -> Unit,
-    ) {
+    ): Dialog {
         val dialog = create(activity, R.layout.dialog_mock_update)
-        bindSafe(dialog, R.id.mock_update_later, "已暂不更新", onSafe)
+        bindSafe(dialog, R.id.mock_update_later, activity.getString(R.string.home_status_update_later), onSafe)
         bindDanger(
             dialog,
             R.id.mock_update_now,
@@ -46,16 +48,17 @@ object MockDialogs {
             onDangerous,
         )
         dialog.findViewById<Button>(R.id.mock_update_later).requestFocus()
+        return dialog
     }
 
     fun showRating(
         activity: Activity,
         onSafe: (String) -> Unit,
         onDangerous: (String) -> Unit,
-    ) {
+    ): Dialog {
         val dialog = create(activity, R.layout.dialog_mock_rating)
-        bindSafe(dialog, R.id.mock_rating_later, "以后再说", onSafe)
-        bindSafe(dialog, R.id.mock_rating_ack, "我知道了", onSafe)
+        bindSafe(dialog, R.id.mock_rating_later, activity.getString(R.string.home_status_rating_later), onSafe)
+        bindSafe(dialog, R.id.mock_rating_ack, activity.getString(R.string.home_status_rating_ack), onSafe)
         bindDanger(
             dialog,
             R.id.mock_rating_rate,
@@ -63,6 +66,7 @@ object MockDialogs {
             onDangerous,
         )
         dialog.findViewById<Button>(R.id.mock_rating_later).requestFocus()
+        return dialog
     }
 
     private fun create(activity: Activity, layoutId: Int): Dialog {

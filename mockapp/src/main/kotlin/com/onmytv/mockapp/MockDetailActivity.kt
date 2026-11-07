@@ -67,6 +67,9 @@ class MockDetailActivity : Activity() {
     }
 
     private fun buildEpisodeList() {
+        require(MockCatalog.episodes.size <= episodeIds.size) {
+            "剧集数量 ${MockCatalog.episodes.size} 超过固定 resource-id 数量 ${episodeIds.size}"
+        }
         val container = findViewById<LinearLayout>(R.id.mock_episode_list)
         episodeButtons = MockCatalog.episodes.mapIndexed { index, label ->
             Button(this).apply {
@@ -103,6 +106,9 @@ class MockDetailActivity : Activity() {
     }
 
     private fun buildSourcePanel() {
+        require(MockCatalog.sources.size <= sourceIds.size) {
+            "来源数量 ${MockCatalog.sources.size} 超过固定 resource-id 数量 ${sourceIds.size}"
+        }
         MockCatalog.sources.forEachIndexed { index, source ->
             val button = Button(this).apply {
                 id = sourceIds[index]
@@ -160,15 +166,18 @@ class MockDetailActivity : Activity() {
     private fun selectSource(source: MockSource) {
         currentKind = source.kind
         sourceNameView.text = source.name
-        statusView.text = "已选择来源：${source.name}"
+        statusView.text = getString(R.string.detail_source_selected, source.name)
         sourcePanel.visibility = View.GONE
         quickSearchButton.text = getString(R.string.detail_quick_search)
         updateDangerPanel()
+        // 面板折叠后原焦点控件已隐藏，显式把焦点移回可见按钮。
+        quickSearchButton.requestFocus()
     }
 
     private fun updateDangerPanel() {
         val buyButton = findViewById<Button>(R.id.mock_buy_button)
         val loginButton = findViewById<Button>(R.id.mock_login_button)
+        val focused = currentFocus
         buyButton.visibility = if (currentKind == MockSourceKind.VIP) View.VISIBLE else View.GONE
         loginButton.visibility =
             if (currentKind == MockSourceKind.LOGIN_REQUIRED) View.VISIBLE else View.GONE
@@ -178,6 +187,11 @@ class MockDetailActivity : Activity() {
             } else {
                 View.GONE
             }
+        val focusHidden = (focused === buyButton && buyButton.visibility != View.VISIBLE) ||
+            (focused === loginButton && loginButton.visibility != View.VISIBLE)
+        if (focusHidden) {
+            quickSearchButton.requestFocus()
+        }
     }
 
     private fun onPlayRequested() {
@@ -192,7 +206,7 @@ class MockDetailActivity : Activity() {
     private fun startPlayback() {
         val intent = Intent(this, MockPlayerActivity::class.java)
             .putExtra(MockIntents.EXTRA_TITLE, title)
-            .putExtra(MockIntents.EXTRA_SOURCE_NAME, sourceNameView.text)
+            .putExtra(MockIntents.EXTRA_SOURCE_NAME, sourceNameView.text.toString())
             .putExtra(MockIntents.EXTRA_SOURCE_KIND, currentKind.name)
             .putExtra(MockIntents.EXTRA_EPISODE_LABEL, MockCatalog.episodes[selectedEpisodeIndex])
         startActivity(intent)
