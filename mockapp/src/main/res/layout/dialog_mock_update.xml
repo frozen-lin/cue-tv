@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/mock_dialog_background"
+    android:orientation="vertical"
+    android:padding="32dp">
+
+    <TextView
+        android:id="@+id/mock_update_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/dialog_update_title"
+        android:textColor="@color/mock_text_primary"
+        android:textSize="26sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/dialog_update_message"
+        android:textColor="@color/mock_text_secondary"
+        android:textSize="18sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/mock_update_later"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_weight="1"
+            android:background="@drawable/mock_button_background"
+            android:focusable="true"
+            android:text="@string/dialog_update_later"
+            android:textColor="@color/mock_text_primary"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/mock_update_now"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:background="@drawable/mock_button_background"
+            android:focusable="true"
+            android:text="@string/dialog_update_now"
+            android:textColor="@color/mock_danger"
+            android:textSize="18sp" />
+    </LinearLayout>
+</LinearLayout>

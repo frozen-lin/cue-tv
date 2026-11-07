@@ -1,22 +1,58 @@
 package com.onmytv.mockapp
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 
 /**
- * 假影视仓入口。02 工单会把这里扩展为搜索、结果、
- * 详情、剧集、假播放器和弹窗场景。
+ * 假影视仓首页：搜索入口与三类弹窗触发按钮。
  */
 class MockHomeActivity : Activity() {
+
+    private lateinit var searchInput: EditText
+    private lateinit var statusView: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val view = TextView(this).apply {
-            text = getString(R.string.mock_home_placeholder)
-            textSize = 28f
-            gravity = Gravity.CENTER
+        setContentView(R.layout.activity_mock_home)
+
+        searchInput = findViewById(R.id.mock_search_input)
+        statusView = findViewById(R.id.mock_home_status)
+
+        findViewById<Button>(R.id.mock_search_button).setOnClickListener { submitSearch() }
+        searchInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                submitSearch()
+                true
+            } else {
+                false
+            }
         }
-        setContentView(view)
+
+        findViewById<Button>(R.id.mock_show_ad).setOnClickListener {
+            MockDialogs.showAd(this, ::showStatus, ::showStatus)
+        }
+        findViewById<Button>(R.id.mock_show_update).setOnClickListener {
+            MockDialogs.showUpdate(this, ::showStatus, ::showStatus)
+        }
+        findViewById<Button>(R.id.mock_show_rating).setOnClickListener {
+            MockDialogs.showRating(this, ::showStatus, ::showStatus)
+        }
+    }
+
+    private fun submitSearch() {
+        val keyword = searchInput.text?.toString()?.trim().orEmpty()
+            .ifEmpty { MockCatalog.DEFAULT_KEYWORD }
+        val intent = Intent(this, MockSearchResultActivity::class.java)
+            .putExtra(MockIntents.EXTRA_KEYWORD, keyword)
+        startActivity(intent)
+    }
+
+    private fun showStatus(message: String) {
+        statusView.text = message
     }
 }

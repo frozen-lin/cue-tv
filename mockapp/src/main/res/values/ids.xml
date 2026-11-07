@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 动态生成的结果卡片使用固定 id，便于 uiautomator 与 Espresso 稳定定位。 -->
+    <item name="mock_result_item_0" type="id" />
+    <item name="mock_result_item_1" type="id" />
+    <item name="mock_result_item_2" type="id" />
+    <item name="mock_result_item_3" type="id" />
+    <item name="mock_result_item_4" type="id" />
+
+    <item name="mock_episode_0" type="id" />
+    <item name="mock_episode_1" type="id" />
+    <item name="mock_episode_2" type="id" />
+    <item name="mock_episode_3" type="id" />
+
+    <item name="mock_source_item_0" type="id" />
+    <item name="mock_source_item_1" type="id" />
+    <item name="mock_source_item_2" type="id" />
+    <item name="mock_source_item_3" type="id" />
+</resources>
