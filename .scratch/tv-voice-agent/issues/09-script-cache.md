@@ -28,3 +28,11 @@
 - 剩余风险：UI 指纹仍以任务起始界面为样本，起始界面差异会降低命中率；SensitiveTextRedactor 无法覆盖所有裸凭证；play/switch_source 内部点击不经过逐动作分类；缓存文件为 app 私有目录明文 JSON，未加密。
 - 因电视关闭，真机项未执行：快路径与慢路径的实际耗时对比、真实影视仓 UI 指纹稳定性、影视仓版本升级后的失效行为、真实界面上的选择器重定位、回放失败后的实际回退体验。
 
+2026-11-08 合并 `spec/tv-voice-agent` 后复验：
+
+- 解决 `AgentLoop`、`TvAgentRuntime`、`TvAgentController`、`AgentCommandHandler`、`TvAgentServerTest` 的冲突，保留工单 09 的缓存参数与工单 10/11 的审计、确认、设置、恢复逻辑。
+- `./gradlew test --console=plain`：core 520 项、server 143 项、testkit 6 项、app 134 项，共 803 项，全部通过。
+- `./gradlew :app:assembleDebug --console=plain`：成功。
+- 覆盖率：core 行 89.2%、分支 67.5%；cache 包行 86.2%、分支 58.8%；server 行 87.7%、分支 67.2%。
+- 真机项仍未执行，结论同上。
+
