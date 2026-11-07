@@ -115,6 +115,7 @@ internal class PlaybackCommandHandler(
             episode = message.episode,
             fullscreen = message.fullscreen,
         )
+        lastKnownToggleState = PlaybackState.UNKNOWN
         return try {
             playOrchestrator.play(request, cachedSearch, onProgress).also { result ->
                 if (result.success) {
