@@ -521,7 +521,6 @@
         var capabilities = {};
         var observeTimer = null;
         var lastSearchKeyword = '';
-        var lastSearchCards = [];
         var currentMediaState = null;
         var fastForwardSupported = null;
 
@@ -1029,7 +1028,6 @@
             searchResultEl.textContent = '';
             searchHintEl.hidden = true;
             searchHintEl.textContent = '';
-            lastSearchCards = (result && result.cards) || [];
             lastSearchKeyword = (result && result.keyword) || '';
             updatePlayFirstButton();
             if (!result) {
@@ -1239,7 +1237,7 @@
         volumeUpBtn.addEventListener('click', function () { sendPlaybackAction('volume_up'); });
         volumeDownBtn.addEventListener('click', function () { sendPlaybackAction('volume_down'); });
         playbackBackBtn.addEventListener('click', function () { sendPlaybackAction('back'); });
-        playFirstBtn.addEventListener('click', function () { sendPlay(null, null); });
+        playFirstBtn.addEventListener('click', function () { sendPlay(lastSearchKeyword, null); });
 
         screenshotBtn.addEventListener('click', function () {
             setDeviceStatus('正在获取截图', 'info');
