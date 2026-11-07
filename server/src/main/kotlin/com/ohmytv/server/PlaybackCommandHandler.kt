@@ -11,11 +11,13 @@ import com.ohmytv.core.playback.PlaybackProgress
 import com.ohmytv.core.playback.PlaybackRequest
 import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackStep
+import com.ohmytv.core.playback.SourceAttempt
 import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.PlaybackActionNames
 import com.ohmytv.protocol.PlaybackStateDto
+import com.ohmytv.protocol.SourceAttemptDto
 import kotlinx.coroutines.CancellationException
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -268,6 +270,8 @@ internal fun PlaybackProgress.toDto(fastForwardSupported: Boolean? = null): Play
         fullscreen = fullscreen,
         mediaState = mediaState?.toDto(),
         fastForwardSupported = fastForwardSupported,
+        attemptedSources = attemptedSources.map { it.toDto() },
+        finalSource = SensitiveTextRedactor.redact(finalSource),
     )
 
 /** 播放结果映射为网页 DTO；只输出展示字段和结构化错误。 */
@@ -284,4 +288,15 @@ internal fun PlaybackResult.toDto(fastForwardSupported: Boolean? = null): Playba
         error = SensitiveTextRedactor.redact(error),
         suggestion = SensitiveTextRedactor.redact(suggestion),
         fastForwardSupported = fastForwardSupported,
+        attemptedSources = attemptedSources.map { it.toDto() },
+        finalSource = SensitiveTextRedactor.redact(finalSource),
     )
+
+/** 来源尝试记录映射为协议 DTO；来源名和说明再次脱敏。 */
+internal fun SourceAttempt.toDto(): SourceAttemptDto = SourceAttemptDto(
+    source = SensitiveTextRedactor.redact(source) ?: "",
+    success = success,
+    skipped = skipped,
+    reason = reason?.name,
+    message = SensitiveTextRedactor.redact(message),
+)
