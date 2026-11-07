@@ -1,0 +1,101 @@
+package com.ohmytv.server
+
+import com.ohmytv.core.search.SearchGateway
+import com.ohmytv.core.search.SearchOutcome
+import com.ohmytv.core.search.SearchSource
+import com.ohmytv.core.search.SensitiveTextRedactor
+import com.ohmytv.protocol.DeviceLimits
+import com.ohmytv.protocol.SearchCardDto
+import com.ohmytv.protocol.SearchResultDto
+import kotlinx.coroutines.CancellationException
+import java.util.logging.Level
+import java.util.logging.Logger
+
+/** 控制字符包括换行、制表符和 DEL，避免把控制序列带进影视仓搜索接口。 */
+private val CONTROL_CHARACTER_PATTERN = Regex("[\\u0000-\\u001F\\u007F]")
+
+private const val MAX_SEARCHES_PER_SECOND: Int = 1
+
+private val logger: Logger = Logger.getLogger(SearchCommandHandler::class.java.name)
+
+/**
+ * 搜索命令的协议边界：校验关键词、限流、调用搜索网关并把结果脱敏后映射为 DTO。
+ */
+internal class SearchCommandHandler(
+    private val gateway: SearchGateway?,
+    private val limiter: ConnectionCommandLimiter = ConnectionCommandLimiter(
+        maxCommands = MAX_SEARCHES_PER_SECOND,
+        windowMillis = 1_000L,
+    ),
+) {
+    fun validationError(keyword: String): String? = when {
+        keyword.isEmpty() -> "搜索关键词不能为空"
+        keyword.length > DeviceLimits.MAX_SEARCH_KEYWORD_LENGTH -> {
+            "搜索关键词不能超过 ${DeviceLimits.MAX_SEARCH_KEYWORD_LENGTH} 个字符"
+        }
+
+        CONTROL_CHARACTER_PATTERN.containsMatchIn(keyword) -> "搜索关键词包含非法字符"
+        else -> null
+    }
+
+    fun allow(nowMillis: Long): Boolean = limiter.allow(nowMillis)
+
+    fun rateLimited(keyword: String): SearchResultDto = SearchResultDto(
+        success = false,
+        keyword = keyword,
+        errorCode = "RATE_LIMITED",
+        error = "搜索过于频繁，请稍后再试",
+        suggestion = "请等待一秒后再试。",
+    )
+
+    suspend fun search(keyword: String): SearchResultDto {
+        val searchGateway = gateway ?: return SearchResultDto(
+            success = false,
+            keyword = keyword,
+            errorCode = "UNAVAILABLE",
+            error = "搜索服务未初始化",
+            suggestion = "请重新启动电视端应用后重试。",
+        )
+
+        return try {
+            val outcome = searchGateway.search(keyword)
+            logger.info(
+                "搜索完成 success=${outcome.success} count=${outcome.resultCount} " +
+                    "fallback=${outcome.fallbackUsed}",
+            )
+            outcome.toDto(keyword)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.log(Level.WARNING, "搜索执行失败", error)
+            SearchResultDto(
+                success = false,
+                keyword = keyword,
+                errorCode = "INTERNAL_ERROR",
+                error = "搜索执行失败",
+                suggestion = "请稍后重试，或检查影视仓是否正常运行。",
+            )
+        }
+    }
+}
+
+/** 映射为网页 DTO，所有文本再次脱敏，避免把地址或凭证带出电视。 */
+internal fun SearchOutcome.toDto(keyword: String): SearchResultDto = SearchResultDto(
+    success = success,
+    keyword = keyword,
+    resultCount = resultCount,
+    totalSources = totalSources,
+    cards = cards.map { card ->
+        SearchCardDto(
+            title = SensitiveTextRedactor.redact(card.title).orEmpty(),
+            source = SensitiveTextRedactor.redact(card.source),
+            note = SensitiveTextRedactor.redact(card.note),
+            nodeId = card.nodeId,
+        )
+    },
+    fallbackUsed = fallbackUsed,
+    source = if (source == SearchSource.NONE) null else source.name.lowercase(),
+    errorCode = errorCode?.name,
+    error = SensitiveTextRedactor.redact(message),
+    suggestion = SensitiveTextRedactor.redact(suggestion),
+)

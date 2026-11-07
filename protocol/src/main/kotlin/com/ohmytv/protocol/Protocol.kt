@@ -33,6 +33,11 @@ sealed interface ClientMessage {
     @SerialName("cancel")
     data object Cancel : ClientMessage
 
+    /** 搜索影视仓。关键词由服务端再次校验长度和字符。 */
+    @Serializable
+    @SerialName("search")
+    data class Search(val keyword: String) : ClientMessage
+
     /**
      * 直接设备操作。行走骨架阶段只开放固定动作，
      * [action] 取值见 [DeviceActionNames]。
@@ -105,6 +110,7 @@ object DeviceLimits {
     const val MAX_SCREEN_COORDINATE: Int = 20_000
     // base64 后约 3.9MB，仍在 4MB WebSocket 帧上限内。
     const val MAX_SCREENSHOT_BYTES: Int = 2_900_000
+    const val MAX_SEARCH_KEYWORD_LENGTH: Int = 100
 }
 
 /** 服务端到客户端消息。 */
@@ -153,6 +159,11 @@ sealed interface ServerMessage {
     @Serializable
     @SerialName("media_state")
     data class MediaState(val mediaState: MediaStateDto) : ServerMessage
+
+    /** 搜索结果。字段已脱敏，不包含播放地址或运行时凭证。 */
+    @Serializable
+    @SerialName("search_result")
+    data class SearchResult(val result: SearchResultDto) : ServerMessage
 }
 
 /** 屏幕坐标，单位为像素。 */
@@ -234,4 +245,26 @@ data class MediaStateDto(
     val positionMs: Long? = null,
     val durationMs: Long? = null,
     val volume: Int? = null,
+)
+
+@Serializable
+data class SearchCardDto(
+    val title: String,
+    val source: String? = null,
+    val note: String? = null,
+    val nodeId: String? = null,
+)
+
+@Serializable
+data class SearchResultDto(
+    val success: Boolean,
+    val keyword: String,
+    val resultCount: Int? = null,
+    val totalSources: Int? = null,
+    val cards: List<SearchCardDto> = emptyList(),
+    val fallbackUsed: Boolean = false,
+    val source: String? = null,
+    val errorCode: String? = null,
+    val error: String? = null,
+    val suggestion: String? = null,
 )

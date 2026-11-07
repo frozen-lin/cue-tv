@@ -12,6 +12,10 @@ import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
+import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
+import com.ohmytv.core.search.RemoteThenUiSearchGateway
+import com.ohmytv.core.search.SearchUiFallback
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -36,7 +40,6 @@ object TvAgentRuntime {
         // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
         extraAllowedLaunchPackages = if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet(),
     )
-
     private val lock = Any()
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -85,10 +88,20 @@ object TvAgentRuntime {
                 accessibility = accessibilityGateway,
                 shizukuStateProvider = { monitor.state.value },
             )
+            val searchGateway = RemoteThenUiSearchGateway(
+                transport = HttpUrlConnectionSearchTransport(),
+                baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
+                    NetworkAddress.findLanIpv4()
+                },
+                // 搜索观测与 UI 回退都走复合通道，Shizuku 可用时优先 Shizuku。
+                deviceGateway = composite,
+                uiSearch = SearchUiFallback(composite, config.targetPackageName),
+            )
             controllerRef = TvAgentController(
                 clock = RealClock(),
                 config = config,
                 deviceGateway = composite,
+                searchGateway = searchGateway,
             )
             monitorRef = monitor
             // Shizuku 就绪后缓存屏幕尺寸，服务端坐标校验和滑动都依赖它。
