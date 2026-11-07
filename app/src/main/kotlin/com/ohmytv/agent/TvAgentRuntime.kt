@@ -3,6 +3,10 @@ package com.ohmytv.agent
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
 import com.ohmytv.agent.accessibility.TvAccessibilityService
+import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
+import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
+import com.ohmytv.core.search.RemoteThenUiSearchGateway
+import com.ohmytv.core.search.SearchUiFallback
 import com.ohmytv.server.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -21,15 +25,25 @@ object TvAgentRuntime {
         // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
         extraAllowedLaunchPackages = if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet(),
     )
+    private val accessibilityGateway: AccessibilityDeviceGateway = AccessibilityDeviceGateway(
+        sessionProvider = {
+            TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
+        },
+        config = config,
+    )
+    private val searchGateway: RemoteThenUiSearchGateway = RemoteThenUiSearchGateway(
+        transport = HttpUrlConnectionSearchTransport(),
+        baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
+            NetworkAddress.findLanIpv4()
+        },
+        deviceGateway = accessibilityGateway,
+        uiSearch = SearchUiFallback(accessibilityGateway, config.targetPackageName),
+    )
     val controller: TvAgentController = TvAgentController(
         clock = RealClock(),
         config = config,
-        deviceGateway = AccessibilityDeviceGateway(
-            sessionProvider = {
-                TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
-            },
-            config = config,
-        ),
+        deviceGateway = accessibilityGateway,
+        searchGateway = searchGateway,
     )
 
     private val lock = Any()
