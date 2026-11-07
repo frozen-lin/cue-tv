@@ -106,6 +106,76 @@ class PlaybackSourceFallbackTest {
     }
 
     @Test
+    fun `Surface 黑屏且无媒体会话时不换源`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realDetailObservation(source = "来源：热播┃多线", quickSearch = true),
+                realDetailObservation(
+                    source = "来源：热播┃多线",
+                    quickSearch = true,
+                    playerVisible = true,
+                    fullscreen = true,
+                ),
+            ),
+            // 无 MediaSession 的 Surface 渲染源解析为 UNKNOWN，不能作为黑屏证据。
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+            screenshotResults = listOf(Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = true)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fallbackConfig,
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertFalse(result.success)
+        assertEquals(PlaybackErrorCode.PLAYBACK_NOT_STARTED, result.errorCode)
+        assertTrue(result.attemptedSources.isEmpty())
+        val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
+        assertTrue("0.10" !in taps, "不应打开快速搜索换源")
+    }
+
+    @Test
+    fun `播放器控制栏的会员按钮不会触发换源`() = runTest {
+        val player = realDetailObservation(
+            source = "来源：热播┃多线",
+            quickSearch = true,
+            playerVisible = true,
+            fullscreen = true,
+        )
+        val playerWithVipEntry = player.copy(
+            nodes = player.nodes + fixtureNode(
+                nodeId = "0.12",
+                text = "会员",
+                className = "android.widget.Button",
+                clickable = true,
+            ),
+        )
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realDetailObservation(source = "来源：热播┃多线", quickSearch = true),
+                playerWithVipEntry,
+            ),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.PLAYING)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fallbackConfig,
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertTrue(result.success, result.error)
+        assertTrue(result.attemptedSources.isEmpty())
+        val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
+        assertTrue("0.10" !in taps, "不应打开快速搜索换源")
+    }
+
+    @Test
     fun `命中 VIP 的来源被跳过且不点击购买按钮`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(

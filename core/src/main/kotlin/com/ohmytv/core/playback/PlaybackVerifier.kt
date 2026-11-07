@@ -59,6 +59,14 @@ internal class PlaybackVerifier(
             ensureActive(isActive)
             val observation = device.observe()
             if (observation.error != null) {
+                // UI dump 抖动时媒体状态仍可能可读，避免误判正在播放的源为失败。
+                val media = readMediaState(capabilities, isActive)
+                if (media != null) {
+                    lastMedia = media
+                    if (media.playbackState.isConfirmedPlayback()) {
+                        return PlaybackVerification(true, media, lastSnapshot, null, playerSeen)
+                    }
+                }
                 consecutiveErrors += 1
                 if (consecutiveErrors >= config.maxConsecutiveObservationErrors) {
                     return PlaybackVerification(false, lastMedia, lastSnapshot, null, playerSeen)
@@ -73,27 +81,18 @@ internal class PlaybackVerifier(
             }
 
             // 起播后可能才弹出 VIP/登录/购买弹窗；只观测，绝不点击。
-            val block = SourceBlockClassifier.classify(observation)
+            // 播放页只认强动作短语，避免控制栏里的“会员”入口误触发换源。
+            val block = SourceBlockClassifier.classifyPlaybackPage(observation)
             if (block != null) {
                 return PlaybackVerification(false, lastMedia, lastSnapshot, block.reason, playerSeen)
             }
 
             if (capabilities.mediaState) {
                 ensureActive(isActive)
-                val media = try {
-                    device.mediaState()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    MediaState()
-                }
+                val media = readMediaState(capabilities, isActive) ?: lastMedia
                 lastMedia = media
-                when (media.playbackState) {
-                    PlaybackState.PLAYING,
-                    PlaybackState.BUFFERING,
-                    PlaybackState.PAUSED,
-                    -> return PlaybackVerification(true, media, lastSnapshot, null)
-                    else -> Unit
+                if (media.playbackState.isConfirmedPlayback()) {
+                    return PlaybackVerification(true, media, lastSnapshot, null)
                 }
             }
 
@@ -231,6 +230,32 @@ internal class PlaybackVerifier(
             }
         }
         return FullscreenOutcome(false, snapshot)
+    }
+
+    private suspend fun readMediaState(
+        capabilities: DeviceCapabilities,
+        isActive: () -> Boolean,
+    ): MediaState? {
+        if (!capabilities.mediaState) {
+            return null
+        }
+        ensureActive(isActive)
+        return try {
+            device.mediaState()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            MediaState()
+        }
+    }
+
+    private fun PlaybackState.isConfirmedPlayback(): Boolean = when (this) {
+        PlaybackState.PLAYING,
+        PlaybackState.BUFFERING,
+        PlaybackState.PAUSED,
+        -> true
+
+        else -> false
     }
 
     private fun now(): Long = clock.nowMillis()

@@ -52,6 +52,13 @@ internal fun realSearchObservation(
     ),
 ): Observation {
     val nodes = mutableListOf<UiNode>()
+    // 普通搜索结果页左侧也有搜索词侧栏，不能当作快速搜索页标记。
+    nodes += fixtureNode(
+        nodeId = "0.0.0",
+        text = "庆余年",
+        resourceId = "com.huawei.himovceie:id/mGridViewWord",
+        bounds = Bounds(0, 0, 200, 40),
+    )
     nodes += fixtureNode(
         nodeId = "0.0",
         text = "搜索(${cards.size}/32)",

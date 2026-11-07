@@ -8,9 +8,9 @@ object MediaSessionDumpParser {
     private val DURATION_PATTERN = Regex("(?i)duration=(-?\\d+)")
 
     fun parse(dump: String, targetPackage: String? = null): MediaState {
-        val section = selectSection(dump, targetPackage) ?: return idle()
+        val section = selectSection(dump, targetPackage) ?: return unknown()
         val stateValue = STATE_PATTERN.find(section)?.groupValues?.get(1)?.toIntOrNull()
-            ?: return idle()
+            ?: return unknown()
         return MediaState(
             playbackState = mapState(stateValue),
             positionMs = POSITION_PATTERN.find(section)
@@ -44,5 +44,11 @@ object MediaSessionDumpParser {
         else -> PlaybackState.UNKNOWN
     }
 
-    private fun idle(): MediaState = MediaState(playbackState = PlaybackState.IDLE)
+    /**
+     * 没有匹配的媒体会话或缺少 state 时返回 UNKNOWN。
+     *
+     * 许多使用 Surface 渲染的播放器不会创建 MediaSession；此时不能假定
+     * 媒体处于空闲状态，否则会和黑屏截图一起被误判为真黑屏。
+     */
+    private fun unknown(): MediaState = MediaState(playbackState = PlaybackState.UNKNOWN)
 }

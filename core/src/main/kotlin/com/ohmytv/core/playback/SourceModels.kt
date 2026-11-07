@@ -133,6 +133,18 @@ object SourceBlockClassifier {
         )
     }
 
+    /**
+     * 起播后的播放页只按强动作短语判定阻断。
+     *
+     * 播放器控制栏常驻可点击的“会员/VIP”入口，弱关键词在此场景下会把
+     * 正在播放的来源误判为付费墙。
+     */
+    fun classifyPlaybackPage(observation: Observation): SourceBlock? {
+        val signals = mutableListOf<SourceTextSignal>()
+        collect(observation.nodes, signals)
+        return classifyStrongTexts(signals)
+    }
+
     /** 直接对一组文本信号分类，便于单元测试。 */
     fun classifyTexts(signals: List<SourceTextSignal>): SourceBlock? {
         signals.forEach { signal ->
@@ -154,6 +166,22 @@ object SourceBlockClassifier {
         return null
     }
 
+    private fun classifyStrongTexts(signals: List<SourceTextSignal>): SourceBlock? {
+        signals.forEach { signal ->
+            val text = signal.text.trim()
+            if (text.isEmpty()) {
+                return@forEach
+            }
+            val reason = classifyStrongReason(text) ?: return@forEach
+            return SourceBlock(
+                reason = reason.first,
+                keyword = reason.second,
+                evidence = SensitiveTextRedactor.redact(text),
+            )
+        }
+        return null
+    }
+
     private fun classifyReason(
         text: String,
         clickable: Boolean,
@@ -161,15 +189,7 @@ object SourceBlockClassifier {
     ): Pair<SourceSkipReason, String>? {
         val lower = text.lowercase()
         // 强动作短语可以在任意文本中出现；单个“购买/付费/充值”只在来源名或按钮中判定。
-        PURCHASE_STRONG_PHRASES.firstOrNull { it in lower }?.let {
-            return SourceSkipReason.PURCHASE_REQUIRED to it
-        }
-        LOGIN_PHRASES.firstOrNull { it in lower }?.let {
-            return SourceSkipReason.LOGIN_REQUIRED to it
-        }
-        VIP_PHRASES.firstOrNull { it in lower }?.let {
-            return SourceSkipReason.VIP_REQUIRED to it
-        }
+        classifyStrongReason(lower)?.let { return it }
         if (isSourceName) {
             PURCHASE_SHORT_KEYWORDS.firstOrNull { it in lower }?.let {
                 return SourceSkipReason.PURCHASE_REQUIRED to it
@@ -193,6 +213,21 @@ object SourceBlockClassifier {
             LOGIN_SHORT_KEYWORDS.firstOrNull { it in lower }?.let {
                 return SourceSkipReason.LOGIN_REQUIRED to it
             }
+        }
+        return null
+    }
+
+    /** 只匹配动作短语，不匹配“会员/VIP”等弱关键词。 */
+    private fun classifyStrongReason(text: String): Pair<SourceSkipReason, String>? {
+        val lower = text.lowercase()
+        PURCHASE_STRONG_PHRASES.firstOrNull { it in lower }?.let {
+            return SourceSkipReason.PURCHASE_REQUIRED to it
+        }
+        LOGIN_PHRASES.firstOrNull { it in lower }?.let {
+            return SourceSkipReason.LOGIN_REQUIRED to it
+        }
+        VIP_PHRASES.firstOrNull { it in lower }?.let {
+            return SourceSkipReason.VIP_REQUIRED to it
         }
         return null
     }
