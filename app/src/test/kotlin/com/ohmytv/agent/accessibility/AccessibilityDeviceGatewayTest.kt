@@ -287,6 +287,41 @@ class AccessibilityDeviceGatewayTest {
         assertTrue(session.globalActions.isEmpty())
     }
 
+    @Test
+    fun `受保护的本应用设置页拒绝观测和点击`() = runBlocking {
+        val protectedConfig = TvAgentConfig(protectedPackageName = "com.ohmytv.agent")
+        val observeRoot = TestAccessibilityNode(
+            children = listOf(TestAccessibilityNode(text = "保存配置", isClickable = true)),
+        )
+        val observeGateway = AccessibilityDeviceGateway(
+            sessionProvider = {
+                FakeSession(window = ActiveWindow(observeRoot, "com.ohmytv.agent"))
+            },
+            config = protectedConfig,
+        )
+
+        val observation = observeGateway.observe()
+
+        assertTrue(observation.error?.contains("设置页") == true)
+        assertTrue(observation.nodes.isEmpty())
+        assertTrue(observeRoot.recycled)
+
+        val tapRoot = TestAccessibilityNode(
+            children = listOf(TestAccessibilityNode(text = "保存配置", isClickable = true)),
+        )
+        val tapGateway = AccessibilityDeviceGateway(
+            sessionProvider = {
+                FakeSession(window = ActiveWindow(tapRoot, "com.ohmytv.agent"))
+            },
+            config = protectedConfig,
+        )
+
+        val tapResult = tapGateway.tap(nodeId = "0.0")
+
+        assertFalse(tapResult.success)
+        assertTrue(tapResult.error?.contains("设置页") == true)
+    }
+
     private fun gateway(session: AccessibilitySession?): AccessibilityDeviceGateway =
         AccessibilityDeviceGateway(sessionProvider = { session }, config = config)
 

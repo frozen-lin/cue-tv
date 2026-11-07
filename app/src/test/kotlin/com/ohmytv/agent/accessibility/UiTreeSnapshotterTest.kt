@@ -64,6 +64,27 @@ class UiTreeSnapshotterTest {
     }
 
     @Test
+    fun `密码字段不输出文本和描述`() {
+        val root = TestAccessibilityNode(
+            children = listOf(
+                TestAccessibilityNode(
+                    text = "test-api-key-1234",
+                    contentDescription = "API Key",
+                    viewIdResourceName = "com.ohmytv.agent:id/api_key",
+                    isPassword = true,
+                ),
+            ),
+        )
+
+        val observation = UiTreeSnapshotter.snapshot(root, "com.ohmytv.agent", 1L)
+
+        val node = observation.nodes.single()
+        assertNull(node.text)
+        assertNull(node.contentDescription)
+        assertEquals("com.ohmytv.agent:id/api_key", node.resourceId)
+    }
+
+    @Test
     fun `节点数量超过上限时截断并标记`() {
         val root = TestAccessibilityNode(
             children = (0 until UiTreeSnapshotter.MAX_NODES + 20).map { index ->

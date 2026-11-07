@@ -78,6 +78,10 @@ internal class AccessibilityDeviceGateway(
                 timestampMs = System.currentTimeMillis(),
                 error = "无法读取当前界面，请确认电视屏幕已点亮后重试",
             )
+        if (isProtected(window.packageName)) {
+            window.root.recycle()
+            return protectedObservation()
+        }
         return runCatching {
             UiTreeSnapshotter.snapshot(
                 root = window.root,
@@ -108,6 +112,10 @@ internal class AccessibilityDeviceGateway(
         val session = sessionProvider() ?: return disabled()
         val path = NodePath.parse(nodeId) ?: return failure("节点 ID 格式不正确")
         val window = session.activeWindow() ?: return failure("无法读取当前界面，请刷新后重试")
+        if (isProtected(window.packageName)) {
+            window.root.recycle()
+            return protectedFailure()
+        }
         val node = UiNodeLocator.find(window.root, path)
             ?: return failure("节点不存在，请刷新界面后重试")
         return try {
@@ -135,6 +143,10 @@ internal class AccessibilityDeviceGateway(
         val session = sessionProvider() ?: return disabled()
         val path = NodePath.parse(nodeId) ?: return failure("节点 ID 格式不正确")
         val window = session.activeWindow() ?: return failure("无法读取当前界面，请刷新后重试")
+        if (isProtected(window.packageName)) {
+            window.root.recycle()
+            return protectedFailure()
+        }
         val node = UiNodeLocator.find(window.root, path)
             ?: return failure("节点不存在，请刷新界面后重试")
         return try {
@@ -254,6 +266,17 @@ internal class AccessibilityDeviceGateway(
         }
         return false
     }
+
+    private fun isProtected(packageName: String?): Boolean =
+        packageName != null && packageName == config.protectedPackageName
+
+    private fun protectedObservation(): Observation = Observation(
+        timestampMs = System.currentTimeMillis(),
+        error = "不允许读取电视端设置页",
+    )
+
+    private fun protectedFailure(): ActionResult =
+        failure("不允许操作电视端设置页，请在电视上手动修改配置")
 
     private fun disabled(): ActionResult =
         failure(ACCESSIBILITY_DISABLED_MESSAGE, hint = ACCESSIBILITY_ACTIVATION_HINT)
