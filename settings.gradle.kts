@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "on-my-tv-agent"
+rootProject.name = "oh-my-tv-agent"
 
 include(":protocol")
 include(":core")
