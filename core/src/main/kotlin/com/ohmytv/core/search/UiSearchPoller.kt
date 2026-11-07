@@ -53,6 +53,8 @@ class UiSearchPoller(
             val observation = observe()
             if (observation.error != null) {
                 consecutiveErrors += 1
+                // 观测失败打断连续性，空结果必须重新累计稳定窗口。
+                zeroSinceMillis = null
                 if (consecutiveErrors >= config.maxConsecutiveObservationErrors) {
                     return UiPollResult(UiPollStatus.NOT_FOUND, lastState)
                 }

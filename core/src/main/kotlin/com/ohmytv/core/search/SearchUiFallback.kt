@@ -1,5 +1,6 @@
 package com.ohmytv.core.search
 
+import com.ohmytv.core.device.ActionResult
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.Observation
@@ -56,12 +57,7 @@ class SearchUiFallback(
         if (input == null) {
             val entry = findSearchEntry(observation)
             if (entry != null) {
-                val tap = device.tap(
-                    nodeId = entry.nodeId,
-                    expectedText = entry.displayText(),
-                    expectedResourceId = entry.resourceId,
-                    expectedBounds = entry.bounds,
-                )
+                val tap = tapEntry(entry)
                 if (!tap.success) {
                     return failed(
                         SearchErrorCode.UI_FALLBACK_FAILED,
@@ -80,6 +76,21 @@ class SearchUiFallback(
                     )
                 }
                 observation = awaitInput()
+                if (findInput(observation) == null) {
+                    // 首页可能只有“搜索”入口而没有输入框，启动后需要再点一次入口。
+                    val postLaunchEntry = findSearchEntry(observation)
+                    if (postLaunchEntry != null) {
+                        val tap = tapEntry(postLaunchEntry)
+                        if (!tap.success) {
+                            return failed(
+                                SearchErrorCode.UI_FALLBACK_FAILED,
+                                tap.error ?: "点击搜索入口失败",
+                                SEARCH_PAGE_SUGGESTION,
+                            )
+                        }
+                        observation = awaitInput()
+                    }
+                }
             }
             input = findInput(observation) ?: return failed(
                 SearchErrorCode.UI_FALLBACK_FAILED,
@@ -151,6 +162,14 @@ class SearchUiFallback(
         }
         return observation
     }
+
+    private suspend fun tapEntry(entry: UiNode): ActionResult =
+        device.tap(
+            nodeId = entry.nodeId,
+            expectedText = entry.displayText(),
+            expectedResourceId = entry.resourceId,
+            expectedBounds = entry.bounds,
+        )
 
     private fun findInput(observation: Observation): UiNode? =
         flatten(observation).firstOrNull { it.resourceName() in INPUT_IDS }

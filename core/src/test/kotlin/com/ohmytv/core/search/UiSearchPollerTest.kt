@@ -134,6 +134,36 @@ class UiSearchPollerTest {
     }
 
     @Test
+    fun `观测错误会重置空结果稳定窗口`() = runTest {
+        val zero = realTvboxObservation(summary = "搜索(0/32)", cards = emptyList())
+        val errorObservation = com.ohmytv.core.device.Observation(error = "读取当前界面失败")
+        // 先累计一段 0 结果，再连续观测失败，之后重新累计稳定窗口。
+        val observations = listOf(
+            zero,
+            zero,
+            zero,
+            errorObservation,
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+        )
+        var index = 0
+        val poller = UiSearchPoller(config) { testScheduler.currentTime }
+
+        val result = poller.poll {
+            observations[minOf(index, observations.lastIndex)].also { index += 1 }
+        }
+
+        assertEquals(UiPollStatus.EMPTY, result.status)
+        // 0 结果从第二次连续零结果重新计时，总耗时应晚于单个稳定窗口。
+        assertTrue(testScheduler.currentTime > config.emptyStableMs)
+    }
+
+    @Test
     fun `空结果提示未到稳定窗口时超时返回空`() = runTest {
         val emptyHint = com.ohmytv.core.device.Observation(
             packageName = MOCK_PACKAGE,

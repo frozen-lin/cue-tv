@@ -372,4 +372,30 @@ class SearchUiFallbackTest {
         assertIs<UiSearchAttempt.Completed>(result)
         assertTrue(device.actions.contains(RecordedAction.SetText("0.0", "庆余年", submit = false)))
     }
+
+    @Test
+    fun `启动应用后仍可点击首页搜索入口`() = runTest {
+        val homeWithEntry = Observation(
+            packageName = MOCK_PACKAGE,
+            nodes = listOf(uiNode("0.5", text = "搜索", clickable = true)),
+        )
+        val device = FallbackDeviceGateway(
+            initialObservation = emptyObservation(),
+            resultsObservation = mockObservation(),
+            submitNodeId = "0.1",
+            observationAfterLaunch = homeWithEntry,
+            tapDestinations = mapOf("0.5" to mockHomeObservation()),
+        )
+        val fallback = SearchUiFallback(
+            device = device,
+            targetPackageName = MOCK_PACKAGE,
+            poller = UiSearchPoller(config) { testScheduler.currentTime },
+        )
+
+        val result = fallback.search("庆余年")
+
+        assertIs<UiSearchAttempt.Completed>(result)
+        assertTrue(device.actions.contains(RecordedAction.LaunchApp(MOCK_PACKAGE)))
+        assertTrue(device.actions.contains(RecordedAction.Tap("0.5")))
+    }
 }
