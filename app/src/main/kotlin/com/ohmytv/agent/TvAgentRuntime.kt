@@ -12,6 +12,7 @@ import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.search.RemoteThenUiSearchGateway
@@ -97,11 +98,18 @@ object TvAgentRuntime {
                 deviceGateway = composite,
                 uiSearch = SearchUiFallback(composite, config.targetPackageName),
             )
+            val playbackOrchestrator = PlaybackOrchestrator(
+                device = composite,
+                searchGateway = searchGateway,
+                clock = RealClock(),
+                targetPackageName = config.targetPackageName,
+            )
             controllerRef = TvAgentController(
                 clock = RealClock(),
                 config = config,
                 deviceGateway = composite,
                 searchGateway = searchGateway,
+                playbackOrchestrator = playbackOrchestrator,
             )
             monitorRef = monitor
             // Shizuku 就绪后缓存屏幕尺寸，服务端坐标校验和滑动都依赖它。
