@@ -176,7 +176,24 @@ sealed interface ServerMessage {
 
     @Serializable
     @SerialName("error")
-    data class Error(val message: String) : ServerMessage
+    data class Error(
+        val message: String,
+        /** 结构化错误码，例如 LLM_NOT_CONFIGURED、LLM_TIMEOUT。 */
+        val code: String? = null,
+    ) : ServerMessage
+
+    /** Agent 单步进度。字段已脱敏，不包含播放地址或凭证。 */
+    @Serializable
+    @SerialName("agent_step")
+    data class AgentStep(
+        val step: Int,
+        val thought: String? = null,
+        val tool: String? = null,
+        val summary: String? = null,
+        /** A 符合预期、B 进入错误页面、C 无变化或失败。 */
+        val outcome: String? = null,
+        val mediaState: MediaStateDto? = null,
+    ) : ServerMessage
 
     @Serializable
     @SerialName("device_status")

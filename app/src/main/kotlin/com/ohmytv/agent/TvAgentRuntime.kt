@@ -12,6 +12,7 @@ import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
@@ -108,6 +109,7 @@ object TvAgentRuntime {
                 clock = RealClock(),
                 config = config,
                 deviceGateway = composite,
+                llmClient = buildLlmClient(),
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
             )
@@ -125,6 +127,36 @@ object TvAgentRuntime {
 
     /** 必须在 MainActivity 前台调用，授权界面不能在后台启动。 */
     fun requestShizukuPermission(): Boolean = monitorRef?.requestPermission() ?: false
+
+    /**
+     * 运行时注入 LLM 配置。配置 UI 由工单 11 提供；
+     * 这里只暴露给设置页或测试使用的入口。
+     */
+    fun configureLlm(baseUrl: String, apiKey: String, model: String) {
+        controller.updateLlmClient(
+            OpenAiCompatibleLlmClient(
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                model = model,
+            ),
+        )
+    }
+
+    /** 清除 LLM 配置，网页发送文字时返回“LLM 未配置”。 */
+    fun clearLlm() {
+        controller.updateLlmClient(null)
+    }
+
+    private fun buildLlmClient(): OpenAiCompatibleLlmClient? {
+        if (!config.hasLlmConfig()) {
+            return null
+        }
+        return OpenAiCompatibleLlmClient(
+            baseUrl = requireNotNull(config.llmBaseUrl),
+            apiKey = requireNotNull(config.llmApiKey),
+            model = requireNotNull(config.llmModel),
+        )
+    }
 
     fun refreshShizuku(): ShizukuState? = monitorRef?.refresh()
 

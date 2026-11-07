@@ -34,3 +34,18 @@ data class LlmResponse(
 interface LlmClient {
     suspend fun complete(request: LlmRequest): LlmResponse
 }
+
+/** LLM 调用的结构化错误分类，Agent 层再映射为 [com.ohmytv.core.agent.AgentErrorCode]。 */
+enum class LlmErrorCode {
+    UNAUTHORIZED,
+    TIMEOUT,
+    TOOL_CALL_UNSUPPORTED,
+    BAD_RESPONSE,
+}
+
+/** LLM 调用失败。消息中不得包含 API Key、令牌或请求体。 */
+class LlmException(
+    val errorCode: LlmErrorCode,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)

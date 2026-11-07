@@ -65,6 +65,9 @@ internal class WebSocketConnectionHandler(
     /** 播放编排可能持续数十秒，放到独立协程避免阻塞保活和后续消息。 */
     private var playJob: Job? = null
 
+    /** Agent 慢路径任务；与播放任务互斥。 */
+    private var agentHandler: AgentCommandHandler? = null
+
     suspend fun run(): Unit = coroutineScope {
         if (!controller.tryAcquireUnauthenticatedConnection()) {
             rejectAndClose("未认证连接数过多，请稍后再试", CloseReason.Codes.TRY_AGAIN_LATER.code)
@@ -135,6 +138,14 @@ internal class WebSocketConnectionHandler(
         }
         opened = true
         sessionExpiresAtMillis.set(validation.expiresAtMillis)
+        agentHandler = AgentCommandHandler(
+            controller = controller,
+            config = config,
+            connectionId = connectionId,
+            conversationId = validation.sessionId,
+            clock = controller.clock,
+            send = ::sendMessage,
+        )
         releaseUnauthenticatedSlot()
         controller.onConnectionOpened()
         sendMessage(ServerMessage.State(state = "connected"))
@@ -167,7 +178,7 @@ internal class WebSocketConnectionHandler(
             if (message is ClientMessage.Play) {
                 startPlay(scope, message)
             } else {
-                handleClientMessage(message)
+                handleClientMessage(message, scope)
             }
             FrameResult.CONTINUE
         }
@@ -195,29 +206,59 @@ internal class WebSocketConnectionHandler(
             sendMessage(ServerMessage.Error("已有播放任务正在进行，请稍后再试"))
             return
         }
-        playJob = scope.launch {
+        if (agentHandler?.isActive() == true) {
+            sendMessage(ServerMessage.Error("Agent 任务正在进行，请稍后再试", "DEVICE_BUSY"))
+            return
+        }
+        if (!controller.acquireDeviceTask(connectionId, DeviceTaskKind.PLAY)) {
+            sendMessage(ServerMessage.Error("电视正在执行其他任务，请稍后再试", "DEVICE_BUSY"))
+            return
+        }
+        val startedJob = scope.launch {
             if (!controller.isControlOwner(connectionId)) {
                 return@launch
             }
             handlePlay(message)
         }
+        startedJob.invokeOnCompletion {
+            controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
+            if (playJob === startedJob) {
+                playJob = null
+            }
+        }
+        playJob = startedJob
     }
 
-    private suspend fun handleClientMessage(message: ClientMessage?) {
+    private suspend fun handleClientMessage(message: ClientMessage?, scope: CoroutineScope) {
         when (message) {
             null -> sendMessage(ServerMessage.Error("无法识别的消息"))
             // 已认证后重复 auth 直接忽略，避免旧客户端误判状态。
             is ClientMessage.Auth -> Unit
-            is ClientMessage.Text -> handleText(message.text)
+            is ClientMessage.Text -> handleText(message.text, scope)
             is ClientMessage.Cancel -> {
                 controller.onCancelRequested(clientIp)
-                sendMessage(ServerMessage.State(state = "cancelled", detail = "已收到取消请求"))
+                val handler = agentHandler
+                if (handler != null) {
+                    handler.cancel()
+                } else {
+                    sendMessage(ServerMessage.State(state = "cancelled", detail = "已收到取消请求"))
+                }
+                playJob?.cancel()
+                playJob = null
             }
 
-            is ClientMessage.Confirm -> sendMessage(ServerMessage.Error("当前版本还不支持确认操作"))
+            is ClientMessage.Confirm -> {
+                val handler = agentHandler
+                if (handler != null) {
+                    handler.confirm(message.id, message.approved)
+                } else {
+                    sendMessage(ServerMessage.Error("没有待确认的操作", "NO_PENDING_CONFIRMATION"))
+                }
+            }
+
             is ClientMessage.Device -> handleDeviceCommand(message)
             is ClientMessage.Search -> handleSearch(message)
-            is ClientMessage.Play -> handlePlay(message)
+            is ClientMessage.Play -> startPlay(scope, message)
             is ClientMessage.PlaybackAction -> handlePlaybackAction(message)
         }
     }
@@ -294,6 +335,19 @@ internal class WebSocketConnectionHandler(
     }
 
     private suspend fun handleDeviceCommand(message: ClientMessage.Device) {
+        // Agent 或播放任务执行期间禁止手动操作设备，避免动作交错。
+        if (message.action != DeviceActionNames.STATUS &&
+            controller.activeDeviceTask(connectionId) != null
+        ) {
+            sendMessage(
+                ServerMessage.ActionResult(
+                    action = message.action,
+                    success = false,
+                    error = "电视正在执行其他任务，请稍后再试",
+                ),
+            )
+            return
+        }
         val allowed = message.action == DeviceActionNames.STATUS ||
             deviceCommandLimiter.allow(controller.nowMillis())
         if (!allowed) {
@@ -309,7 +363,7 @@ internal class WebSocketConnectionHandler(
         sendMessage(deviceCommands.execute(message))
     }
 
-    private suspend fun handleText(text: String) {
+    private suspend fun handleText(text: String, scope: CoroutineScope) {
         when {
             text.isBlank() -> sendMessage(ServerMessage.Error("文字内容不能为空"))
             text.length > MAX_TEXT_LENGTH -> {
@@ -319,6 +373,17 @@ internal class WebSocketConnectionHandler(
             else -> {
                 controller.onTextReceived(text)
                 sendMessage(ServerMessage.State(state = "received", detail = text))
+                // 已配置 LLM 时把文字交给 Agent 慢路径；否则保留回显并给出明确错误。
+                if (controller.llmClient != null) {
+                    agentHandler?.start(scope, text)
+                } else {
+                    sendMessage(
+                        ServerMessage.Error(
+                            "LLM 未配置，请在电视端设置 base_url、api_key 和 model",
+                            "LLM_NOT_CONFIGURED",
+                        ),
+                    )
+                }
             }
         }
     }
@@ -341,6 +406,9 @@ internal class WebSocketConnectionHandler(
     private suspend fun cleanup() {
         playJob?.cancel()
         playJob = null
+        controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
+        agentHandler?.dispose()
+        agentHandler = null
         releaseUnauthenticatedSlot()
         controller.endControl(connectionId)
         if (opened) {

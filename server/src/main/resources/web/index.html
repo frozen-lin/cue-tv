@@ -362,6 +362,80 @@
             line-height: 1.6;
             white-space: pre-wrap;
         }
+
+        .agent-steps {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 10px;
+            max-height: 32vh;
+            overflow-y: auto;
+        }
+
+        .agent-step {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 14px;
+            line-height: 1.5;
+            word-break: break-word;
+            white-space: pre-wrap;
+        }
+
+        .agent-step[data-outcome="A"] {
+            border-color: rgba(63, 185, 80, 0.45);
+        }
+
+        .agent-step[data-outcome="B"] {
+            border-color: rgba(210, 153, 34, 0.6);
+        }
+
+        .agent-step[data-outcome="C"] {
+            border-color: rgba(248, 81, 73, 0.5);
+        }
+
+        .agent-step .step-title {
+            display: block;
+            margin-bottom: 4px;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .confirm-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.72);
+        }
+
+        .confirm-layer[hidden] {
+            display: none;
+        }
+
+        .confirm-card {
+            width: 100%;
+            max-width: 420px;
+            padding: 18px;
+            border: 1px solid var(--warn);
+            border-radius: 14px;
+            background: var(--panel);
+        }
+
+        .confirm-card h2 {
+            margin: 0 0 10px;
+            color: var(--warn);
+            font-size: 19px;
+        }
+
+        .confirm-card p {
+            margin: 0 0 10px;
+            line-height: 1.6;
+            word-break: break-word;
+        }
     </style>
 </head>
 <body>
@@ -422,6 +496,19 @@
     </section>
 
     <section class="panel">
+        <p class="log-title">Agent 任务</p>
+        <div id="agent-status" class="status" data-kind="info" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="agent-status-text">还没有 Agent 任务</span>
+        </div>
+        <p id="agent-detail" class="hint"></p>
+        <div id="agent-steps" class="agent-steps"></div>
+        <div class="button-row">
+            <button type="button" id="btn-agent-cancel" disabled>取消任务</button>
+        </div>
+    </section>
+
+    <section class="panel">
         <p class="log-title">电视控制</p>
         <div id="device-status" class="status" data-kind="warn" aria-live="polite">
             <span class="status-dot" aria-hidden="true"></span>
@@ -474,6 +561,18 @@
     </section>
 </main>
 
+<div id="confirm-layer" class="confirm-layer" hidden>
+    <div class="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">需要确认</h2>
+        <p id="confirm-action"></p>
+        <p id="confirm-reason" class="hint"></p>
+        <div class="button-row">
+            <button type="button" id="btn-confirm-deny">拒绝</button>
+            <button type="button" id="btn-confirm-approve">允许</button>
+        </div>
+    </div>
+</div>
+
 <script>
     (function () {
         var statusEl = document.getElementById('status');
@@ -522,6 +621,18 @@
         var playbackHintEl = document.getElementById('playback-hint');
         var playbackSourcesEl = document.getElementById('playback-sources');
         var playbackBackBtn = document.getElementById('btn-playback-back');
+        var agentStatusEl = document.getElementById('agent-status');
+        var agentStatusTextEl = document.getElementById('agent-status-text');
+        var agentDetailEl = document.getElementById('agent-detail');
+        var agentStepsEl = document.getElementById('agent-steps');
+        var agentCancelBtn = document.getElementById('btn-agent-cancel');
+        var confirmLayerEl = document.getElementById('confirm-layer');
+        var confirmActionEl = document.getElementById('confirm-action');
+        var confirmReasonEl = document.getElementById('confirm-reason');
+        var confirmDenyBtn = document.getElementById('btn-confirm-deny');
+        var confirmApproveBtn = document.getElementById('btn-confirm-approve');
+        var pendingConfirmId = '';
+        var agentRunning = false;
 
         var MAX_TEXT_LENGTH = 1000;
         var MAX_SEARCH_LENGTH = 100;
@@ -643,13 +754,13 @@
         }
 
         function updatePlayFirstButton() {
-            playFirstBtn.disabled = !deviceAvailable || !lastSearchKeyword;
+            playFirstBtn.disabled = !deviceAvailable || !lastSearchKeyword || agentRunning;
         }
 
         function updateCardPlayButtons() {
             var buttons = searchResultEl.querySelectorAll('button[data-play-card]');
             for (var index = 0; index < buttons.length; index += 1) {
-                buttons[index].disabled = !deviceAvailable ||
+                buttons[index].disabled = !deviceAvailable || agentRunning ||
                     !buttons[index].getAttribute('data-play-card');
             }
         }
@@ -669,6 +780,77 @@
             playbackHintEl.textContent = text;
         }
 
+        function setAgentStatus(text, kind) {
+            agentStatusEl.setAttribute('data-kind', kind || 'info');
+            agentStatusTextEl.textContent = text;
+        }
+
+        function setAgentRunning(running) {
+            agentRunning = !!running;
+            agentCancelBtn.disabled = !agentRunning;
+            // Agent 执行期间禁用电视控制，避免与 Agent 动作交错。
+            setDeviceButtonsEnabled(!agentRunning && deviceAvailable);
+        }
+
+        function appendAgentStep(step) {
+            if (!agentStepsEl) {
+                return;
+            }
+            var entry = document.createElement('div');
+            entry.className = 'agent-step';
+            if (step.outcome) {
+                entry.setAttribute('data-outcome', step.outcome);
+            }
+            var title = document.createElement('span');
+            title.className = 'step-title';
+            var parts = ['第 ' + (step.step || 0) + ' 步'];
+            if (step.tool) {
+                parts.push(step.tool);
+            }
+            if (step.outcome) {
+                parts.push(step.outcome);
+            }
+            title.textContent = parts.join(' · ');
+            var body = document.createElement('span');
+            body.textContent = step.summary || step.thought || '';
+            entry.appendChild(title);
+            entry.appendChild(body);
+            agentStepsEl.appendChild(entry);
+            while (agentStepsEl.children.length > 50) {
+                agentStepsEl.removeChild(agentStepsEl.firstElementChild);
+            }
+            agentStepsEl.scrollTop = agentStepsEl.scrollHeight;
+        }
+
+        function showConfirm(request) {
+            pendingConfirmId = request.id || '';
+            confirmActionEl.textContent = '动作：' + (request.action || '未知');
+            confirmReasonEl.textContent = request.reason || '';
+            confirmLayerEl.hidden = false;
+            confirmDenyBtn.focus();
+        }
+
+        function hideConfirm() {
+            pendingConfirmId = '';
+            confirmLayerEl.hidden = true;
+        }
+
+        function sendConfirm(approved) {
+            if (!pendingConfirmId) {
+                return;
+            }
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setAgentStatus('尚未连接电视，无法回传确认结果', 'warn');
+                return;
+            }
+            socket.send(JSON.stringify({
+                type: 'confirm',
+                id: pendingConfirmId,
+                approved: !!approved
+            }));
+            hideConfirm();
+        }
+
         function parseEpisode() {
             var raw = playEpisodeInput ? playEpisodeInput.value : '1';
             var value = parseInt(raw, 10);
@@ -681,6 +863,10 @@
         function sendPlay(keyword, card) {
             if (!socket || socket.readyState !== WebSocket.OPEN) {
                 setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (agentRunning) {
+                setPlaybackStatus('Agent 任务进行中，请稍后再试', 'warn');
                 return;
             }
             if (!deviceAvailable) {
@@ -714,6 +900,10 @@
         function sendPlaybackAction(action) {
             if (!socket || socket.readyState !== WebSocket.OPEN) {
                 setPlaybackStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (agentRunning) {
+                setPlaybackStatus('Agent 任务进行中，请稍后再试', 'warn');
                 return;
             }
             if (!deviceAvailable) {
@@ -824,6 +1014,10 @@
         function sendDevice(action, payload) {
             if (!socket || socket.readyState !== WebSocket.OPEN) {
                 setDeviceStatus('尚未连接电视，请等待重连', 'warn');
+                return;
+            }
+            if (agentRunning && action !== 'status') {
+                setDeviceStatus('Agent 任务进行中，请稍后再试', 'warn');
                 return;
             }
             if (!deviceAvailable && action !== 'status') {
@@ -1202,6 +1396,7 @@
             socket.onopen = function () {
                 retryCount = 0;
                 setStatus('已连接电视', 'ok');
+                setAgentRunning(false);
                 requestDeviceStatus();
             };
 
@@ -1220,6 +1415,13 @@
                         appendLog('tv', message.detail || '');
                     } else if (message.state === 'cancelled') {
                         setStatus('已发送取消请求', 'ok');
+                        setAgentStatus(message.detail || '任务已取消', 'warn');
+                        setAgentRunning(false);
+                        hideConfirm();
+                    } else if (message.state === 'running') {
+                        setAgentStatus(message.detail || 'Agent 正在执行', 'info');
+                        agentDetailEl.textContent = message.detail || '';
+                        setAgentRunning(true);
                     } else if (message.state === 'searching') {
                         searchSummaryEl.textContent = '正在搜索：' + (message.detail || '');
                         searchResultEl.textContent = '';
@@ -1233,6 +1435,17 @@
                     }
                 } else if (message.type === 'error') {
                     setStatus(message.message || '电视端返回错误', 'error');
+                    if (agentRunning || message.code) {
+                        setAgentStatus(message.message || 'Agent 执行失败', 'error');
+                        setAgentRunning(false);
+                        hideConfirm();
+                    }
+                } else if (message.type === 'agent_step') {
+                    appendAgentStep(message);
+                    agentDetailEl.textContent = message.summary || message.thought || '';
+                } else if (message.type === 'confirm_request') {
+                    setAgentStatus('等待确认：' + (message.action || '危险操作'), 'warn');
+                    showConfirm(message);
                 } else if (message.type === 'device_status') {
                     renderDeviceStatus(message.status || {});
                 } else if (message.type === 'observation') {
@@ -1250,6 +1463,9 @@
                 } else if (message.type === 'task_done') {
                     setStatus(message.summary || '任务完成', 'ok');
                     setPlaybackStatus(message.summary || '任务完成', 'ok');
+                    setAgentStatus(message.summary || '任务完成', 'ok');
+                    setAgentRunning(false);
+                    hideConfirm();
                 }
             };
 
@@ -1261,6 +1477,8 @@
                     observeTimer = null;
                 }
                 setDeviceButtonsEnabled(false);
+                setAgentRunning(false);
+                hideConfirm();
                 if (stopped) {
                     return;
                 }
@@ -1395,6 +1613,23 @@
             if (socket) {
                 socket.close();
             }
+        });
+
+        agentCancelBtn.addEventListener('click', function () {
+            if (!socket || socket.readyState !== WebSocket.OPEN) {
+                setAgentStatus('尚未连接电视，无法取消任务', 'warn');
+                return;
+            }
+            setAgentStatus('正在取消任务', 'warn');
+            socket.send(JSON.stringify({ type: 'cancel' }));
+        });
+
+        confirmDenyBtn.addEventListener('click', function () {
+            sendConfirm(false);
+        });
+
+        confirmApproveBtn.addEventListener('click', function () {
+            sendConfirm(true);
         });
 
         connect();
