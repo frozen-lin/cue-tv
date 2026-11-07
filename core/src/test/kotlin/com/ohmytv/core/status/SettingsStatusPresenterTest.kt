@@ -76,6 +76,22 @@ class SettingsStatusPresenterTest {
     }
 
     @Test
+    fun `检测失败时展示回退控制目标`() {
+        val items = SettingsStatusPresenter.present(
+            RuntimeStatus(
+                targetAppDetected = false,
+                targetAppActivePackageName = "com.huawei.himovceie",
+            ),
+        )
+
+        val target = item(items, "影视仓")
+        assertEquals(StatusLevel.ERROR, target.level)
+        assertTrue(target.value.contains("未检测到"))
+        assertTrue(target.value.contains("回退控制目标"))
+        assertTrue(target.value.contains("com.huawei.himovceie"))
+    }
+
+    @Test
     fun `任务状态展示运行详情`() {
         val items = SettingsStatusPresenter.present(
             RuntimeStatus(taskState = "running", taskDetail = "第 3 步：observe"),

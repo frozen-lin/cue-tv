@@ -110,7 +110,11 @@ object SettingsStatusPresenter {
 
     private fun targetAppValue(status: RuntimeStatus): String {
         if (!status.targetAppDetected) {
-            return "未检测到影视仓，请确认已安装后重新检测"
+            val active = status.targetAppActivePackageName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "\n当前回退控制目标：$it" }
+                .orEmpty()
+            return "未检测到影视仓，请确认已安装后重新检测$active"
         }
         val packageName = status.targetAppPackageName ?: "未知包名"
         val version = status.targetAppVersion?.takeIf { it.isNotBlank() } ?: "版本未知"

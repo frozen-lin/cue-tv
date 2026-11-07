@@ -94,8 +94,14 @@ class FakeDeviceGateway(
         DeviceAction.Tap(nodeId, x, y, expectedText, expectedResourceId, expectedBounds),
     )
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult =
-        record(DeviceAction.SetText(nodeId, text, submit))
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult = record(DeviceAction.SetText(nodeId, text, submit))
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult =
         record(DeviceAction.PressKey(key, count))

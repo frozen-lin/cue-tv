@@ -7,6 +7,7 @@ import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
+import com.ohmytv.agent.settings.AndroidAppPackageProvider
 import com.ohmytv.agent.settings.EncryptedSettingsRepository
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
@@ -110,14 +111,24 @@ object TvAgentRuntime {
             }
             val repository = EncryptedSettingsRepository(appContext)
             settingsRepositoryRef = repository
-            // 包名检测与 Keystore 解密放到 IO，避免 Activity/Service 主线程 ANR。
+            // 运行时发现影视仓包名和版本；检测失败回退默认包，状态页会提示。
+            val detection = runCatching {
+                TargetAppDetector.detect(
+                    AndroidAppPackageProvider(appContext.packageManager),
+                )
+            }.getOrNull()
+            val targetPackageName = detection
+                ?.takeIf { it.detected }
+                ?.packageName
+                ?: DEFAULT_TARGET_PACKAGE
+            // 包名检测只做 PackageManager 查询；Keystore 解密仍放到 IO，避免主线程 ANR。
             val currentConfig = TvAgentConfig(
                 extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
                     setOf(MOCK_APP_PACKAGE)
                 } else {
                     emptySet()
                 },
-                targetPackageName = DEFAULT_TARGET_PACKAGE,
+                targetPackageName = targetPackageName,
                 protectedPackageName = appContext.packageName,
             )
             configRef = currentConfig
@@ -145,6 +156,7 @@ object TvAgentRuntime {
                 shizuku = shizukuGateway,
                 accessibility = accessibilityGateway,
                 shizukuStateProvider = { monitor.state.value },
+                protectedPackageProvider = { currentConfig.protectedPackageName },
             )
             val searchGateway = RemoteThenUiSearchGateway(
                 transport = HttpUrlConnectionSearchTransport(),
@@ -194,7 +206,7 @@ object TvAgentRuntime {
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
                 taskCache = taskCache,
-                targetAppVersion = targetAppVersion(appContext),
+                targetAppVersion = detection?.versionName ?: targetAppVersion(appContext),
                 settingsRepository = repository,
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,

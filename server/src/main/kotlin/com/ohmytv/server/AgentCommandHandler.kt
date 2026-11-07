@@ -159,12 +159,9 @@ internal class AgentCommandHandler(
         }
     }
 
-    /** 回传手机确认结果；没有待确认项时返回明确错误。 */
-    suspend fun confirm(id: String, approved: Boolean) {
-        if (!remoteConfirmationGate.resolve(id, approved)) {
-            send(ServerMessage.Error("没有待确认的操作", "NO_PENDING_CONFIRMATION"))
-        }
-    }
+    /** 回传手机确认结果；返回 false 表示没有匹配的待确认项。 */
+    suspend fun confirm(id: String, approved: Boolean): Boolean =
+        remoteConfirmationGate.resolve(id, approved)
 
     /** 把最终确认结果推送给手机网页，并记录审计。 */
     private suspend fun reportConfirmationDecision(

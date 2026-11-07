@@ -41,6 +41,11 @@ internal class DeviceCommandHandler(
     private val gateway: DeviceGateway?,
     private val config: TvAgentConfig,
 ) {
+    /** 最近一次成功观测，供直控危险动作分类使用；不包含敏感原文。 */
+    @Volatile
+    var lastObservation: Observation? = null
+        private set
+
     fun statusDto(): DeviceStatusDto {
         val device = gateway ?: return unavailableStatus(config.targetPackageName, "设备网关未初始化")
         return runCatching { device.status() }
@@ -90,8 +95,13 @@ internal class DeviceCommandHandler(
         return device.launchApp(packageName).toMessage(command.action)
     }
 
-    private suspend fun observe(device: DeviceGateway): ServerMessage =
-        ServerMessage.Observation(device.observe().toDto())
+    private suspend fun observe(device: DeviceGateway): ServerMessage {
+        val observation = device.observe()
+        if (observation.error == null) {
+            lastObservation = observation
+        }
+        return ServerMessage.Observation(observation.toDto())
+    }
 
     private suspend fun tap(device: DeviceGateway, command: ClientMessage.Device): ServerMessage {
         val nodeId = command.nodeId?.trim().orEmpty()
@@ -140,7 +150,24 @@ internal class DeviceCommandHandler(
         if (text.length > DeviceLimits.MAX_SET_TEXT_LENGTH) {
             return failure(command.action, "文本不能超过 ${DeviceLimits.MAX_SET_TEXT_LENGTH} 个字符")
         }
-        return device.setText(nodeId, text, command.submit).toMessage(command.action)
+        val expectedText = normalizeExpected(command.expectedText)
+        val expectedResourceId = normalizeExpected(command.expectedResourceId)
+        val expectedBounds = command.expectedBounds?.let { bounds ->
+            if (bounds.left < 0 || bounds.top < 0 ||
+                bounds.right <= bounds.left || bounds.bottom <= bounds.top
+            ) {
+                return failure(command.action, "期望区域不合法")
+            }
+            Bounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        }
+        return device.setText(
+            nodeId = nodeId,
+            text = text,
+            submit = command.submit,
+            expectedText = expectedText,
+            expectedResourceId = expectedResourceId,
+            expectedBounds = expectedBounds,
+        ).toMessage(command.action)
     }
 
     private suspend fun tapCoordinate(
@@ -251,7 +278,11 @@ internal class DeviceCommandHandler(
         if (reason.length > DeviceLimits.MAX_REASON_LENGTH) {
             return failure(command.action, "原因不能超过 ${DeviceLimits.MAX_REASON_LENGTH} 个字符")
         }
-        return ServerMessage.Observation(device.dumpUi(reason.ifEmpty { null }).toDto())
+        val observation = device.dumpUi(reason.ifEmpty { null })
+        if (observation.error == null) {
+            lastObservation = observation
+        }
+        return ServerMessage.Observation(observation.toDto())
     }
 
     private fun com.ohmytv.core.device.ActionResult.toMessage(action: String): ServerMessage =

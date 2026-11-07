@@ -492,8 +492,14 @@ internal class PlaybackScriptedGateway(
         return ActionResult(success = true)
     }
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult =
-        ActionResult(success = true)
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult = ActionResult(success = true)
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult {
         val call = synchronized(recorded) {

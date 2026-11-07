@@ -123,6 +123,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
 
@@ -150,6 +151,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
 
@@ -177,6 +179,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
         var requestId = ""
@@ -208,6 +211,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
 
@@ -236,6 +240,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(confirmationTimeout = 100L),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.TIMEOUT),
         )
         val ws = openAgentSession(controller)
 
@@ -263,6 +268,7 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
 
@@ -344,6 +350,7 @@ class AgentCommandTest {
             llmClient = llm,
             config = agentConfig(),
             auditLogger = audit,
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
         )
         val ws = openAgentSession(controller)
 
@@ -433,13 +440,14 @@ class AgentCommandTest {
             deviceGateway = device,
             llmClient = llm,
             config = agentConfig(confirmationTimeout = 100L),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.TIMEOUT),
         )
         val ws = openAgentSession(controller)
 
         ws.sendClientMessage(ClientMessage.Text("打开影视仓搜索庆余年并播放"))
         val messages = ws.receiveAgent()
 
-        assertTrue(messages.any { it is ServerMessage.ConfirmRequest })
+        assertTrue(messages.any { it is ServerMessage.ConfirmResult })
         assertTrue(device.actions.none { it is DeviceAction.Tap })
         assertIs<ServerMessage.TaskDone>(messages.last())
         ws.close()

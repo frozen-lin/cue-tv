@@ -45,7 +45,7 @@ class AgentTools(
             when (call.name) {
                 "observe" -> observe()
                 "tap" -> tap(call.arguments, observation)
-                "set_text" -> setText(call.arguments)
+                "set_text" -> setText(call.arguments, observation)
                 "press_key" -> pressKey(call.arguments)
                 "swipe" -> swipe(call.arguments)
                 "launch_app" -> launchApp(call.arguments)
@@ -132,7 +132,10 @@ class AgentTools(
         return actionResult("tap", result.success, result.error ?: "已点击坐标 ($x, $y)")
     }
 
-    private suspend fun setText(arguments: JsonObject): AgentToolResult {
+    private suspend fun setText(
+        arguments: JsonObject,
+        observation: com.ohmytv.core.device.Observation,
+    ): AgentToolResult {
         val nodeId = arguments.stringOrNull("nodeId")
             ?: return failure("set_text", "缺少 nodeId")
         validateNodeId(nodeId)?.let { return failure("set_text", it) }
@@ -141,8 +144,18 @@ class AgentTools(
         if (text.length > DeviceLimits.MAX_SET_TEXT_LENGTH) {
             return failure("set_text", "文本不能超过 ${DeviceLimits.MAX_SET_TEXT_LENGTH} 个字符")
         }
+        // 用当前观测校验节点，跨通道写入前拒绝已变化的节点。
+        val node = observation.flattenNodes().firstOrNull { it.nodeId == nodeId }
+            ?: return failure("set_text", "节点已过期，请重新观察界面")
         val submit = arguments.booleanOrDefault("submit", false)
-        val result = device.setText(nodeId, text, submit)
+        val result = device.setText(
+            nodeId = nodeId,
+            text = text,
+            submit = submit,
+            expectedText = node.displayText(),
+            expectedResourceId = node.resourceId,
+            expectedBounds = node.bounds,
+        )
         return actionResult("set_text", result.success, result.error ?: "已输入文本")
     }
 

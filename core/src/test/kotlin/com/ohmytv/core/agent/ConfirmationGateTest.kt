@@ -1,6 +1,5 @@
 package com.ohmytv.core.agent
 
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,9 +15,9 @@ class ConfirmationGateTest {
     )
 
     @Test
-    fun `本地允许先返回时立即允许`() = runTest {
+    fun `电视允许且手机允许时允许`() = runTest {
         val gate = CompositeConfirmationGate(
-            remote = DelayedGate(AgentConfirmationDecision.DENIED, delayMs = 10_000),
+            remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
             local = ImmediateGate(AgentConfirmationDecision.APPROVED),
         )
 
@@ -26,13 +25,43 @@ class ConfirmationGateTest {
     }
 
     @Test
-    fun `远端拒绝先返回时立即拒绝`() = runTest {
+    fun `电视拒绝且手机允许时拒绝`() = runTest {
         val gate = CompositeConfirmationGate(
-            remote = ImmediateGate(AgentConfirmationDecision.DENIED),
-            local = DelayedGate(AgentConfirmationDecision.APPROVED, delayMs = 10_000),
+            remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
+            local = ImmediateGate(AgentConfirmationDecision.DENIED),
         )
 
         assertEquals(AgentConfirmationDecision.DENIED, gate.requestDecision(request))
+    }
+
+    @Test
+    fun `手机拒绝可以否决电视允许`() = runTest {
+        val gate = CompositeConfirmationGate(
+            remote = ImmediateGate(AgentConfirmationDecision.DENIED),
+            local = ImmediateGate(AgentConfirmationDecision.APPROVED),
+        )
+
+        assertEquals(AgentConfirmationDecision.DENIED, gate.requestDecision(request))
+    }
+
+    @Test
+    fun `电视超时默认拒绝即使手机允许`() = runTest {
+        val gate = CompositeConfirmationGate(
+            remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
+            local = ImmediateGate(AgentConfirmationDecision.TIMEOUT),
+        )
+
+        assertEquals(AgentConfirmationDecision.TIMEOUT, gate.requestDecision(request))
+    }
+
+    @Test
+    fun `手机超时不影响电视允许`() = runTest {
+        val gate = CompositeConfirmationGate(
+            remote = ImmediateGate(AgentConfirmationDecision.TIMEOUT),
+            local = ImmediateGate(AgentConfirmationDecision.APPROVED),
+        )
+
+        assertEquals(AgentConfirmationDecision.APPROVED, gate.requestDecision(request))
     }
 
     @Test
@@ -46,25 +75,29 @@ class ConfirmationGateTest {
     }
 
     @Test
-    fun `没有本地确认层时使用远端结果`() = runTest {
+    fun `没有电视本地确认层时拒绝即使手机允许`() = runTest {
         val gate = CompositeConfirmationGate(
             remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
             local = null,
         )
 
-        assertEquals(AgentConfirmationDecision.APPROVED, gate.requestDecision(request))
+        assertEquals(AgentConfirmationDecision.DENIED, gate.requestDecision(request))
+        assertFalse(gate.requestConfirmation(request))
     }
 
     @Test
-    fun `requestConfirmation 只在允许时返回真`() = runTest {
+    fun `requestConfirmation 只在电视与手机都允许时返回真`() = runTest {
         val approved = CompositeConfirmationGate(
             remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
+            local = ImmediateGate(AgentConfirmationDecision.APPROVED),
         )
         val denied = CompositeConfirmationGate(
-            remote = ImmediateGate(AgentConfirmationDecision.DENIED),
+            remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
+            local = ImmediateGate(AgentConfirmationDecision.DENIED),
         )
         val timeout = CompositeConfirmationGate(
-            remote = ImmediateGate(AgentConfirmationDecision.TIMEOUT),
+            remote = ImmediateGate(AgentConfirmationDecision.APPROVED),
+            local = ImmediateGate(AgentConfirmationDecision.TIMEOUT),
         )
 
         assertTrue(approved.requestConfirmation(request))
@@ -81,22 +114,5 @@ class ConfirmationGateTest {
         override suspend fun requestDecision(
             request: AgentConfirmationRequest,
         ): AgentConfirmationDecision = decision
-    }
-
-    private class DelayedGate(
-        private val decision: AgentConfirmationDecision,
-        private val delayMs: Long,
-    ) : AgentConfirmationGate {
-        override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean {
-            delay(delayMs)
-            return decision == AgentConfirmationDecision.APPROVED
-        }
-
-        override suspend fun requestDecision(
-            request: AgentConfirmationRequest,
-        ): AgentConfirmationDecision {
-            delay(delayMs)
-            return decision
-        }
     }
 }

@@ -113,7 +113,14 @@ class SearchUiFallback(
             )
         }
 
-        val typed = device.setText(input.nodeId, keyword, submit = false)
+        val typed = device.setText(
+            nodeId = input.nodeId,
+            text = keyword,
+            submit = false,
+            expectedText = input.displayText(),
+            expectedResourceId = input.resourceId,
+            expectedBounds = input.bounds,
+        )
         if (!typed.success) {
             return failed(
                 SearchErrorCode.UI_FALLBACK_FAILED,

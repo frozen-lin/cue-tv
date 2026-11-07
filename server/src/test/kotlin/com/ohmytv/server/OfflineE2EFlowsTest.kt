@@ -1,5 +1,8 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.agent.AgentConfirmationDecision
+import com.ohmytv.core.agent.AgentConfirmationGate
+import com.ohmytv.core.agent.AgentConfirmationRequest
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.MediaState
@@ -55,6 +58,11 @@ class OfflineE2EFlowsTest {
             deviceGateway = device,
             llmClient = llm,
             config = flowConfig(confirmationTimeout = 120L),
+            localConfirmationGate = ScriptedLocalGate(
+                AgentConfirmationDecision.APPROVED,
+                AgentConfirmationDecision.APPROVED,
+                AgentConfirmationDecision.TIMEOUT,
+            ),
         )
         val ws = openE2ESession(controller)
 
@@ -349,6 +357,22 @@ class OfflineE2EFlowsTest {
         override suspend fun complete(request: LlmRequest): LlmResponse {
             delay(delayMs)
             return LlmResponse(message = LlmMessage(role = "assistant", content = "{}"))
+        }
+    }
+
+    /** 按顺序返回预设的电视本地确认结果，模拟电视端确认层。 */
+    private class ScriptedLocalGate(
+        vararg decisions: AgentConfirmationDecision,
+    ) : AgentConfirmationGate {
+        private val queue = ArrayDeque(decisions.toList())
+
+        override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean =
+            requestDecision(request) == AgentConfirmationDecision.APPROVED
+
+        override suspend fun requestDecision(
+            request: AgentConfirmationRequest,
+        ): AgentConfirmationDecision = synchronized(this) {
+            queue.removeFirstOrNull() ?: AgentConfirmationDecision.DENIED
         }
     }
 

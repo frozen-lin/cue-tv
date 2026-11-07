@@ -73,8 +73,14 @@ internal class SequencedObservationGateway(
         expectedBounds: Bounds?,
     ): ActionResult = ActionResult(success = true)
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult =
-        ActionResult(success = true)
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult = ActionResult(success = true)
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult = ActionResult(success = true)
     override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult =
@@ -153,7 +159,14 @@ internal class FallbackDeviceGateway(
         return ActionResult(success = true)
     }
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult {
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult {
         recorded += RecordedAction.SetText(nodeId, text, submit)
         return if (failSetText) {
             ActionResult(success = false, error = "输入失败")

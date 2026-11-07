@@ -136,7 +136,14 @@ internal class AccessibilityDeviceGateway(
         }
     }
 
-    override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult {
+    override suspend fun setText(
+        nodeId: String,
+        text: String,
+        submit: Boolean,
+        expectedText: String?,
+        expectedResourceId: String?,
+        expectedBounds: Bounds?,
+    ): ActionResult {
         if (text.length > DeviceLimits.MAX_SET_TEXT_LENGTH) {
             return failure("文本不能超过 ${DeviceLimits.MAX_SET_TEXT_LENGTH} 个字符")
         }
@@ -150,8 +157,15 @@ internal class AccessibilityDeviceGateway(
         val node = UiNodeLocator.find(window.root, path)
             ?: return failure("节点不存在，请刷新界面后重试")
         return try {
-            if (node.performSetText(text)) {
-                success()
+            if (!matchesExpectation(node, expectedText, expectedResourceId, expectedBounds)) {
+                failure("界面已变化，请刷新后重试")
+            } else if (node.performSetText(text)) {
+                // 无障碍通道不能注入确认键；提交必须由复合通道用 Shizuku 完成。
+                if (submit) {
+                    failure("已输入文本，但无障碍通道无法提交，请启用 Shizuku 通道后重试")
+                } else {
+                    success()
+                }
             } else {
                 failure("节点不接受文本输入")
             }

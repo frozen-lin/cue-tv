@@ -2,7 +2,7 @@ package com.ohmytv.core.agent
 
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -247,9 +247,13 @@ object DenyAllConfirmationGate : AgentConfirmationGate {
 }
 
 /**
- * 同时向本地（TV 确认层）和远端（手机网页）请求确认，先返回者生效。
+ * 同时请求电视本地确认和手机网页确认。
  *
- * 没有本地确认层时直接使用远端结果；任一侧返回拒绝或超时都会立即结束等待。
+ * 安全规则：
+ * - 电视本地确认是必需条件；没有本地确认层时一律拒绝；
+ * - 手机允许不能替代电视确认；
+ * - 手机拒绝可以否决电视允许；
+ * - 电视拒绝或超时默认拒绝。
  */
 class CompositeConfirmationGate(
     private val remote: AgentConfirmationGate,
@@ -262,17 +266,25 @@ class CompositeConfirmationGate(
     override suspend fun requestDecision(
         request: AgentConfirmationRequest,
     ): AgentConfirmationDecision {
-        val localGate = local ?: return remote.requestDecision(request)
+        val localGate = local ?: return AgentConfirmationDecision.DENIED
         return kotlinx.coroutines.coroutineScope {
-            val result = kotlinx.coroutines.CompletableDeferred<AgentConfirmationDecision>()
-            val jobs = listOf(
-                launch { result.complete(remote.requestDecision(request)) },
-                launch { result.complete(localGate.requestDecision(request)) },
-            )
-            try {
-                result.await()
-            } finally {
-                jobs.forEach { it.cancel() }
+            val localDeferred = async {
+                localGate.requestDecision(request)
+            }
+            val remoteDeferred = async {
+                remote.requestDecision(request)
+            }
+            val localDecision = localDeferred.await()
+            if (localDecision != AgentConfirmationDecision.APPROVED) {
+                remoteDeferred.cancel()
+                return@coroutineScope localDecision
+            }
+            // 电视已允许；手机只能补充或否决，不能替代电视。
+            val remoteDecision = remoteDeferred.await()
+            if (remoteDecision == AgentConfirmationDecision.DENIED) {
+                AgentConfirmationDecision.DENIED
+            } else {
+                AgentConfirmationDecision.APPROVED
             }
         }
     }

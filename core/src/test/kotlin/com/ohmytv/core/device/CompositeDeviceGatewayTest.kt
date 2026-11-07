@@ -38,6 +38,18 @@ class CompositeDeviceGatewayTest {
         screenSize = ScreenSize(1920, 1080),
     )
 
+    private val editableObservation = Observation(
+        packageName = "com.huawei.himovceie",
+        nodes = listOf(
+            UiNode(
+                nodeId = "0.0",
+                text = "搜索框",
+                resourceId = "com.huawei.himovceie:id/etSearch",
+                bounds = Bounds(0, 0, 100, 50),
+            ),
+        ),
+    )
+
     @Test
     fun `Shizuku 可用时优先使用 Shizuku 并保留无障碍文本输入`() {
         val shizuku = FakeGateway(shizukuReadyStatus)
@@ -148,14 +160,115 @@ class CompositeDeviceGatewayTest {
     @Test
     fun `文本输入始终优先无障碍通道`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
-        val accessibility = FakeGateway(accessibilityStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = editableObservation)
         val composite = composite(shizuku, accessibility, { ShizukuState.READY })
 
         val result = composite.setText("0.0", "庆余年", submit = false)
 
         assertTrue(result.success)
-        assertEquals(listOf("setText:0.0"), accessibility.calls)
+        assertTrue(accessibility.calls.contains("setText:0.0"))
         assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `跨通道 setText 前重新观测并拒绝已变化的节点`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = editableObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.setText(
+            nodeId = "0.0",
+            text = "庆余年",
+            submit = false,
+            expectedText = "旧文本",
+            expectedResourceId = "id/etSearch",
+            expectedBounds = Bounds(0, 0, 100, 50),
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("节点已变化"))
+        assertTrue(accessibility.calls.none { it.startsWith("setText") })
+    }
+
+    @Test
+    fun `setText submit 为真时通过可用按键通道提交`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = editableObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.setText("0.0", "庆余年", submit = true)
+
+        assertTrue(result.success)
+        assertTrue(accessibility.calls.contains("setText:0.0"))
+        assertEquals(listOf("key:DPAD_CENTER"), shizuku.calls)
+    }
+
+    @Test
+    fun `setText submit 无按键通道时返回明确错误而不是静默成功`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus, observation = editableObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val result = composite.setText("0.0", "庆余年", submit = true)
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("无法提交"))
+    }
+
+    @Test
+    fun `受保护包观测不返回节点且后续动作全部拒绝`() = runBlocking {
+        val protectedObservation = Observation(
+            packageName = "com.ohmytv.agent",
+            nodes = listOf(
+                UiNode(nodeId = "0.0", text = "API Key", bounds = Bounds(0, 0, 100, 50)),
+            ),
+        )
+        val shizuku = FakeGateway(shizukuReadyStatus, observation = protectedObservation)
+        val accessibility = FakeGateway(accessibilityStatus, observation = protectedObservation)
+        val composite = CompositeDeviceGateway(
+            shizuku = shizuku,
+            accessibility = accessibility,
+            shizukuStateProvider = { ShizukuState.READY },
+            protectedPackageProvider = { "com.ohmytv.agent" },
+        )
+
+        val observation = composite.observe()
+        val tap = composite.tap(nodeId = "0.0")
+        val setText = composite.setText("0.0", "x", submit = false)
+        val press = composite.pressKey(Key.DPAD_CENTER)
+        val swipe = composite.swipe(SwipeDirection.UP, 500L)
+        val screenshot = composite.screenshot("测试")
+
+        assertTrue(observation.error!!.contains("不允许"))
+        assertTrue(observation.nodes.isEmpty())
+        assertFalse(tap.success)
+        assertFalse(setText.success)
+        assertFalse(press.success)
+        assertFalse(swipe.success)
+        assertTrue(screenshot.isBlack)
+        assertTrue(screenshot.error!!.contains("不允许"))
+        assertTrue(shizuku.calls.none { it.startsWith("tap") || it.startsWith("key") })
+    }
+
+    @Test
+    fun `离开受保护界面后动作恢复`() = runBlocking {
+        val protectedObservation = Observation(packageName = "com.ohmytv.agent")
+        val normalObservation = Observation(packageName = "com.huawei.himovceie")
+        val shizuku = FakeGateway(shizukuReadyStatus, observation = protectedObservation)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = CompositeDeviceGateway(
+            shizuku = shizuku,
+            accessibility = accessibility,
+            shizukuStateProvider = { ShizukuState.READY },
+            protectedPackageProvider = { "com.ohmytv.agent" },
+        )
+
+        composite.observe()
+        shizuku.observation = normalObservation
+        composite.observe()
+        val result = composite.pressKey(Key.BACK)
+
+        assertTrue(result.success)
     }
 
     @Test
@@ -256,14 +369,28 @@ class CompositeDeviceGatewayTest {
             return ActionResult(success = true)
         }
 
-        override suspend fun setText(nodeId: String, text: String, submit: Boolean): ActionResult {
+        override suspend fun setText(
+            nodeId: String,
+            text: String,
+            submit: Boolean,
+            expectedText: String?,
+            expectedResourceId: String?,
+            expectedBounds: Bounds?,
+        ): ActionResult {
             calls += "setText:$nodeId"
             return ActionResult(success = true)
         }
 
         override suspend fun pressKey(key: Key, count: Int): ActionResult {
             calls += "key:${key.name}"
-            return ActionResult(success = true)
+            // 无障碍通道只支持返回和主页，与真实网关能力保持一致。
+            return if (statusValue.channel == DeviceChannel.ACCESSIBILITY &&
+                key != Key.BACK && key != Key.HOME
+            ) {
+                ActionResult(success = false, error = "无障碍通道不支持按键 ${key.name}")
+            } else {
+                ActionResult(success = true)
+            }
         }
 
         override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult {

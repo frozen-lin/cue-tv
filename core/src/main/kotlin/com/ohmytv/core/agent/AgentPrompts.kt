@@ -59,13 +59,13 @@ object AgentPrompts {
         appendLine("当前计划：${state.plan.ifEmpty { listOf("尚未规划") }.joinToString("；")}")
         appendLine()
         appendLine("### 最近观测摘要 ###")
-        appendLine(sanitize(state.observationSummary, 1_000) ?: "无")
+        appendLine(sanitizeObservation(state.observationSummary, 1_000) ?: "无")
         appendLine()
         appendLine("### 最近动作与结果 ###")
         appendLine(renderHistory(state))
         appendLine()
         appendLine("### 重要笔记 ###")
-        appendLine(state.importantNotes.ifEmpty { listOf("无") }.joinToString("\n"))
+        appendLine(renderNotes(state.importantNotes))
         appendLine()
         appendLine("### 输出格式 ###")
         appendLine("只输出一个 JSON 对象，不要输出解释或代码块标记：")
@@ -103,10 +103,10 @@ object AgentPrompts {
         appendLine(renderHistory(state))
         appendLine()
         appendLine("### 上一次错误 ###")
-        appendLine(sanitize(state.errorDescriptions.lastOrNull(), MAX_TEXT_LENGTH) ?: "无")
+        appendLine(sanitizeObservation(state.errorDescriptions.lastOrNull(), MAX_TEXT_LENGTH) ?: "无")
         appendLine()
         appendLine("### 重要笔记 ###")
-        appendLine(state.importantNotes.ifEmpty { listOf("无") }.joinToString("\n"))
+        appendLine(renderNotes(state.importantNotes))
         appendLine()
         appendLine("### 可用工具 ###")
         tools.forEach { tool ->
@@ -167,7 +167,7 @@ object AgentPrompts {
         appendLine(renderObservation(observation, toolResult.mediaState))
         appendLine()
         appendLine("### 已有笔记 ###")
-        appendLine(state.importantNotes.ifEmpty { listOf("无") }.joinToString("\n"))
+        appendLine(renderNotes(state.importantNotes))
         appendLine()
         appendLine("### 输出格式 ###")
         appendLine("只输出 JSON：{\"notes\":[\"值得记住的界面事实\"]}；没有新内容时 notes 为空数组。")
@@ -225,17 +225,18 @@ object AgentPrompts {
         if (turns.isEmpty()) {
             return "无"
         }
-        return turns.takeLast(6).joinToString("\n") { turn ->
+        val content = turns.takeLast(6).joinToString("\n") { turn ->
             buildString {
                 append("- 用户：${sanitize(turn.instruction, 120)}")
                 append("；结果：${if (turn.success) "成功" else "失败"}")
-                turn.title?.let { append("；片名：${sanitize(it, 80)}") }
-                turn.source?.let { append("；来源：${sanitize(it, 80)}") }
+                turn.title?.let { append("；片名：${sanitizeUntrusted(it, 80)}") }
+                turn.source?.let { append("；来源：${sanitizeUntrusted(it, 80)}") }
                 turn.episode?.let { append("；剧集：第 $it 集") }
-                turn.playbackState?.let { append("；播放状态：$it") }
-                append("；摘要：${sanitize(turn.summary, 120)}")
+                turn.playbackState?.let { append("；播放状态：${sanitizeUntrusted(it, 40)}") }
+                append("；摘要：${sanitizeUntrusted(turn.summary, 120)}")
             }
         }
+        return ObservationSanitizer.wrapData(content)
     }
 
     private fun renderHistory(state: AgentState): String {
@@ -244,13 +245,25 @@ object AgentPrompts {
         }
         val records = state.actionHistory.takeLast(MAX_HISTORY_LINES)
         val outcomes = state.actionOutcomes.takeLast(records.size)
-        return records.mapIndexed { index, record ->
+        val content = records.mapIndexed { index, record ->
             val outcome = outcomes.getOrNull(index)?.name
             "- 第 ${record.step} 步 ${record.toolName}" +
                 (outcome?.let { "（$it）" } ?: "") +
-                "：${sanitize(record.argumentsSummary, 80)} -> " +
-                "${sanitize(record.resultSummary, 120)}"
+                "：${sanitizeUntrusted(record.argumentsSummary, 80)} -> " +
+                "${sanitizeUntrusted(record.resultSummary, 120)}"
         }.joinToString("\n")
+        return ObservationSanitizer.wrapData(content)
+    }
+
+    /** 笔记可能来自页面文本，统一清理并放进不可信数据区。 */
+    private fun renderNotes(notes: List<String>): String {
+        if (notes.isEmpty()) {
+            return "无"
+        }
+        val content = notes.joinToString("\n") { note ->
+            "- ${sanitizeUntrusted(note, 200) ?: ""}"
+        }
+        return ObservationSanitizer.wrapData(content)
     }
 
     private fun sanitize(text: String?, maxLength: Int): String? {
@@ -258,8 +271,14 @@ object AgentPrompts {
         return if (redacted.length <= maxLength) redacted else redacted.take(maxLength) + "…"
     }
 
-    /** 观测文本先脱敏，再标记指令性注入模式。 */
+    /** 屏幕派生文本先脱敏，再标记指令性注入模式。 */
     private fun sanitizeObservation(text: String?, maxLength: Int = 300): String? {
+        val redacted = sanitize(text, maxLength) ?: return null
+        return ObservationSanitizer.sanitize(redacted)
+    }
+
+    /** 来自观测、笔记或历史的不可信文本：脱敏并移除指令性模式。 */
+    private fun sanitizeUntrusted(text: String?, maxLength: Int): String? {
         val redacted = sanitize(text, maxLength) ?: return null
         return ObservationSanitizer.sanitize(redacted)
     }
