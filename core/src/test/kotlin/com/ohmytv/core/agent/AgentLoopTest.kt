@@ -1,0 +1,357 @@
+package com.ohmytv.core.agent
+
+import com.ohmytv.core.device.ActionResult
+import com.ohmytv.core.device.MediaState
+import com.ohmytv.core.device.PlaybackState
+import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.llm.LlmErrorCode
+import com.ohmytv.core.llm.LlmException
+import com.ohmytv.core.llm.LlmResponse
+import com.ohmytv.core.time.Clock
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class AgentLoopTest {
+
+    private val home = observation(node("0.0", text = "桌面"))
+    private val searchPage = observation(node("0.0", text = "搜索页"))
+    private val detailPage = observation(node("0.0", text = "详情页"))
+
+    @Test
+    fun `正常流程按顺序执行观察启动和完成`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("observe"),
+                toolResponse("launch_app", """{"packageName":"com.huawei.himovceie"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已开始播放庆余年"}"""),
+            ),
+        )
+
+        assertTrue(result.success)
+        assertEquals("已开始播放庆余年", result.summary)
+        assertEquals(3, result.steps.size)
+        assertTrue(device.actions.contains("launch:com.huawei.himovceie"))
+        assertTrue(result.steps.all { it.outcome == AgentOutcome.A })
+    }
+
+    @Test
+    fun `达到最大步数停止`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage, home)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("observe"),
+                toolResponse("observe"),
+                toolResponse("observe"),
+            ),
+            config = agentConfig(maxSteps = 2),
+        )
+
+        assertEquals(AgentErrorCode.STEP_LIMIT, result.errorCode)
+        assertEquals(2, result.steps.size)
+    }
+
+    @Test
+    fun `总超时使用注入时钟停止任务`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage)
+        val result = run(
+            device = device,
+            responses = listOf(toolResponse("observe"), toolResponse("observe")),
+            config = agentConfig(totalTimeoutMs = 100_000L),
+            clock = TestClock(incrementOnRead = 60_000L),
+        )
+
+        assertEquals(AgentErrorCode.TOTAL_TIMEOUT, result.errorCode)
+    }
+
+    @Test
+    fun `连续三次界面无变化停止`() = runTest {
+        val device = StubDevice(observation = home)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+            ),
+        )
+
+        assertEquals(AgentErrorCode.NO_PROGRESS, result.errorCode)
+        assertEquals(3, device.actions.count { it == "tap:0.0" })
+    }
+
+    @Test
+    fun `连续三次同类失败停止`() = runTest {
+        val device = StubDevice(
+            observation = home,
+            actionResult = ActionResult(success = false, error = "点击失败"),
+        )
+        device.enqueueObservations(searchPage, detailPage, observation(node("0.0", text = "第四页")))
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+            ),
+        )
+
+        assertEquals(AgentErrorCode.REPEATED_FAILURE, result.errorCode)
+        assertEquals(3, device.actions.count { it == "tap:0.0" })
+    }
+
+    @Test
+    fun `取消后不再执行新动作并返回 CANCELLED`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage)
+        var cancelled = false
+        val result = run(
+            device = device,
+            responses = listOf(toolResponse("observe"), toolResponse("finish")),
+            isCancelled = { cancelled },
+            onProgress = { cancelled = true },
+        )
+
+        assertEquals(AgentErrorCode.CANCELLED, result.errorCode)
+        assertEquals(1, result.steps.size)
+        assertEquals(2, device.actions.count { it == "observe" })
+    }
+
+    @Test
+    fun `危险动作被拒绝时不执行设备动作`() = runTest {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+        val device = StubDevice(observation = page)
+        device.enqueueObservations(page)
+        val gate = RecordingGate(approved = false)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            ),
+            gate = gate,
+        )
+
+        assertTrue(result.success)
+        assertFalse(device.actions.contains("tap:0.1"))
+        assertEquals(1, gate.requests.size)
+    }
+
+    @Test
+    fun `危险动作获准后执行`() = runTest {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+        val device = StubDevice(observation = page)
+        device.enqueueObservations(page)
+        val gate = RecordingGate(approved = true)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            ),
+            gate = gate,
+        )
+
+        assertTrue(result.success)
+        assertTrue(device.actions.contains("tap:0.1"))
+        assertEquals(1, gate.requests.size)
+    }
+
+    @Test
+    fun `同一危险动作被拒绝后不再重复询问`() = runTest {
+        val page = observation(node("0.1", text = "立即购买", clickable = true))
+        val device = StubDevice(observation = page)
+        device.enqueueObservations(page, page)
+        val gate = RecordingGate(approved = false)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            ),
+            gate = gate,
+        )
+
+        assertTrue(result.success)
+        assertEquals(1, gate.requests.size)
+        assertFalse(device.actions.contains("tap:0.1"))
+    }
+
+    @Test
+    fun `反思为 B 时自动发送返回键恢复`() = runTest {
+        val errorPage = observation(node("0.0", text = "加载失败，请重试"))
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(home, errorPage, detailPage)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("tap", """{"nodeId":"0.0"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已恢复"}"""),
+            ),
+        )
+
+        assertTrue(result.success)
+        assertTrue(device.actions.contains("key:BACK:1"))
+        assertTrue(result.steps.any { it.outcome == AgentOutcome.B })
+    }
+
+    @Test
+    fun `fail 工具直接结束任务`() = runTest {
+        val device = StubDevice(observation = home)
+        val result = run(
+            device = device,
+            responses = listOf(toolResponse("fail", """{"reason":"没有找到结果"}""")),
+        )
+
+        assertFalse(result.success)
+        assertEquals(AgentErrorCode.TOOL_FAILED, result.errorCode)
+        assertTrue(result.error.orEmpty().contains("没有找到结果"))
+    }
+
+    @Test
+    fun `无效动作不会执行设备动作并最终受连续失败上限约束`() = runTest {
+        val device = StubDevice(observation = home)
+        val result = run(
+            device = device,
+            responses = listOf(
+                textResponse("我不知道"),
+                textResponse("我还是不知道"),
+                textResponse("仍然不知道"),
+            ),
+            config = agentConfig(maxConsecutiveFailure = 3),
+        )
+
+        assertEquals(AgentErrorCode.REPEATED_FAILURE, result.errorCode)
+        assertTrue(device.actions.none { it.startsWith("tap:") })
+    }
+
+    @Test
+    fun `规划开启时先调用 Manager`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage)
+        val llm = QueueLlm(
+            textResponse("""{"thought":"先观察","completed":[],"plan":["观察界面"]}"""),
+            toolResponse("observe"),
+            toolResponse("finish", """{"success":true,"summary":"完成"}"""),
+        )
+        val loop = AgentLoop(
+            device = device,
+            llm = llm,
+            clock = TestClock(),
+            targetPackageName = "com.huawei.himovceie",
+        )
+
+        val result = loop.run(task(config = agentConfig(plannerEnabled = true)))
+
+        assertTrue(result.success)
+        assertTrue(llm.requests.first().tools.isEmpty())
+        assertTrue(llm.requests.first().messages.last().content.orEmpty().contains("输出格式"))
+    }
+
+    @Test
+    fun `LLM 认证失败映射为结构化错误`() = runTest {
+        val device = StubDevice(observation = home)
+        val loop = AgentLoop(
+            device = device,
+            llm = ThrowingLlm(LlmException(LlmErrorCode.UNAUTHORIZED, "401")),
+            clock = TestClock(),
+        )
+
+        val result = loop.run(task())
+
+        assertEquals(AgentErrorCode.LLM_UNAUTHORIZED, result.errorCode)
+    }
+
+    @Test
+    fun `设备不可用时直接返回错误`() = runTest {
+        val device = StubDevice(
+            deviceStatus = StubDevice.DEFAULT_STATUS.copy(available = false, message = "无障碍未启用"),
+        )
+        val loop = AgentLoop(device = device, llm = QueueLlm(), clock = TestClock())
+
+        val result = loop.run(task())
+
+        assertEquals(AgentErrorCode.DEVICE_UNAVAILABLE, result.errorCode)
+        assertTrue(result.error.orEmpty().contains("无障碍未启用"))
+    }
+
+    @Test
+    fun `空指令被拒绝`() = runTest {
+        val loop = AgentLoop(device = StubDevice(), llm = QueueLlm(), clock = TestClock())
+
+        val result = loop.run(task(instruction = "   "))
+
+        assertEquals(AgentErrorCode.INVALID_REQUEST, result.errorCode)
+    }
+
+    @Test
+    fun `播放动作会更新媒体状态并进入步骤结果`() = runTest {
+        val runner = RecordingPlaybackRunner(
+            com.ohmytv.core.playback.PlaybackResult(
+                success = true,
+                step = com.ohmytv.core.playback.PlaybackStep.DONE,
+                title = "庆余年",
+                episode = 3,
+                mediaState = MediaState(playbackState = PlaybackState.PLAYING),
+            ),
+        )
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("play", """{"keyword":"庆余年","episode":3}"""),
+                toolResponse("finish", """{"success":true,"summary":"已播放第三集"}"""),
+            ),
+            playback = runner,
+        )
+
+        assertTrue(result.success)
+        assertEquals(3, runner.requests.first().episode)
+        assertEquals(PlaybackState.PLAYING, result.steps.first().mediaState?.playbackState)
+    }
+
+    private suspend fun run(
+        device: StubDevice,
+        responses: List<LlmResponse>,
+        config: AgentConfig = agentConfig(),
+        clock: Clock = TestClock(),
+        gate: AgentConfirmationGate = DenyAllConfirmationGate,
+        isCancelled: () -> Boolean = { false },
+        onProgress: suspend (AgentProgress) -> Unit = {},
+        playback: com.ohmytv.core.playback.PlaybackRunner? = null,
+        search: com.ohmytv.core.search.SearchGateway? = null,
+    ): AgentResult {
+        val loop = AgentLoop(
+            device = device,
+            llm = QueueLlm(*responses.toTypedArray()),
+            clock = clock,
+            search = search,
+            playback = playback,
+            targetPackageName = "com.huawei.himovceie",
+            allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+            confirmationGate = gate,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+        )
+        return loop.run(task(config = config))
+    }
+
+    private class RecordingGate(private val approved: Boolean) : AgentConfirmationGate {
+        val requests = mutableListOf<AgentConfirmationRequest>()
+
+        override suspend fun requestConfirmation(request: AgentConfirmationRequest): Boolean {
+            requests += request
+            return approved
+        }
+    }
+}
