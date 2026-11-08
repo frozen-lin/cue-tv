@@ -68,6 +68,20 @@ class LlmSettingsResolverTest {
     }
 
     @Test
+    fun `切换到本地端点且 Key 为空时允许保存且不复用旧 Key`() {
+        val resolved = LlmSettingsResolver.resolve(
+            baseUrl = "http://192.168.1.10:11434/v1",
+            apiKey = "",
+            model = "qwen2.5",
+            existing = existing,
+        )
+
+        assertEquals("", resolved.apiKey)
+        assertFalse(resolved.keyHostMismatch)
+        assertNull(resolved.validationError())
+    }
+
+    @Test
     fun `没有已保存配置时按普通校验处理`() {
         val resolved = LlmSettingsResolver.resolve(
             baseUrl = "https://api.example.com/v1",

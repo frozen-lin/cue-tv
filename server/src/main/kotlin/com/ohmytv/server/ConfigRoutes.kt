@@ -1,6 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.session.SessionValidation
+import com.ohmytv.core.settings.LlmProfileValidationException
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.llmConfigSummary
@@ -126,10 +127,19 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
         val settings = resolved.requireSettings()
         val saved = runCatching { repository.saveLlmSettings(settings) }
         if (saved.isFailure) {
-            call.respondApiError(HttpStatusCode.InternalServerError, "配置保存失败，请重试")
+            val error = saved.exceptionOrNull()
+            if (error is LlmProfileValidationException) {
+                call.respondApiError(
+                    HttpStatusCode.BadRequest,
+                    error.message ?: "配置不合法",
+                )
+            } else {
+                call.respondApiError(HttpStatusCode.InternalServerError, "配置保存失败，请重试")
+            }
             return@put
         }
-        controller.applyLlmSettings(settings)
+        // 以仓库中的生效档案为准，确保留空 Key 时沿用已保存的 Key。
+        controller.applyLlmSettings(repository.loadLlmSettings())
         call.respondConfig(controller, repository)
     }
 
