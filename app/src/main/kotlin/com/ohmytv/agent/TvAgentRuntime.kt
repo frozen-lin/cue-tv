@@ -8,7 +8,9 @@ import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
 import com.ohmytv.agent.settings.AndroidAppPackageProvider
-import com.ohmytv.agent.settings.EncryptedSettingsRepository
+import com.ohmytv.agent.settings.AndroidKeystoreSettingsCipher
+import com.ohmytv.agent.settings.EncryptedProfileRepository
+import com.ohmytv.agent.settings.SharedPreferencesProfileStore
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
 import com.ohmytv.agent.shizuku.ShizukuShellRunner
@@ -27,8 +29,11 @@ import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.search.SearchUiFallback
+import com.ohmytv.core.settings.LlmProfileSummary
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestResult
+import com.ohmytv.core.settings.ProfileBackedSettingsRepository
+import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.status.RuntimeStatus
@@ -73,6 +78,9 @@ object TvAgentRuntime {
     private var settingsRepositoryRef: SettingsRepository? = null
 
     @Volatile
+    private var profileRepositoryRef: ProfileRepository? = null
+
+    @Volatile
     private var statusProviderRef: RuntimeStatusProvider? = null
 
     /** 可选视觉模型；默认不配置，注入后 Agent 才会调用视觉回退。 */
@@ -114,7 +122,19 @@ object TvAgentRuntime {
             if (controllerRef != null) {
                 return
             }
-            val repository = EncryptedSettingsRepository(appContext)
+            // 存储层是多份档案；旧单份配置键在仓库构造时清理，不做迁移。
+            val profiles = EncryptedProfileRepository(
+                store = SharedPreferencesProfileStore(
+                    appContext.getSharedPreferences(
+                        EncryptedProfileRepository.PREFS_NAME,
+                        Context.MODE_PRIVATE,
+                    ),
+                ),
+                cipher = AndroidKeystoreSettingsCipher(),
+            )
+            profileRepositoryRef = profiles
+            // 现有设置页和配置接口继续读写当前生效档案。
+            val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
             // 运行时发现影视仓包名和版本；检测失败回退默认包，状态页会提示。
             val detection = runCatching {
@@ -213,15 +233,16 @@ object TvAgentRuntime {
                 taskCache = taskCache,
                 targetAppVersion = detection?.versionName ?: targetAppVersion(appContext),
                 settingsRepository = repository,
+                profileRepository = profiles,
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
                 visionClient = visionClientRef,
             )
             monitorRef = monitor
-            // 读取加密配置并异步启用 Agent；主线程不接触 Keystore。
+            // 读取生效档案并异步启用 Agent；主线程不接触 Keystore。
             runtimeScope.launch {
-                val client = runCatching { buildLlmClient(repository) }.getOrNull()
+                val client = runCatching { buildLlmClient(profiles) }.getOrNull()
                 if (client != null) {
                     controllerRef?.updateLlmClient(client)
                 }
@@ -243,10 +264,15 @@ object TvAgentRuntime {
     /** 保存 LLM 配置并立即重建 Agent 客户端；调用方应放在 IO 线程。 */
     internal fun saveLlmSettings(settings: LlmSettings) {
         settingsRepository.saveLlmSettings(settings)
-        controller.applyLlmSettings(settings)
+        // 以仓库中的生效档案为准，确保留空 Key 时沿用已保存的 Key。
+        controller.applyLlmSettings(settingsRepository.loadLlmSettings())
     }
 
     internal fun currentLlmSettings(): LlmSettings? = settingsRepositoryRef?.loadLlmSettings()
+
+    /** 当前生效档案摘要；调用方应放在 IO 线程，读取会解密全部 Key。 */
+    internal fun currentActiveProfileSummary(): LlmProfileSummary? =
+        profileRepositoryRef?.listSummaries()?.firstOrNull { it.active }
 
     /** 设置页的运行时自检快照；调用方应放在 IO 线程。 */
     internal fun runtimeStatus(): RuntimeStatus = statusProviderRef?.snapshot() ?: RuntimeStatus()
@@ -261,8 +287,12 @@ object TvAgentRuntime {
         controllerRef?.updateVisionClient(client)
     }
 
-    private fun buildLlmClient(repository: SettingsRepository): OpenAiCompatibleLlmClient? {
-        val settings = repository.loadLlmSettings()?.takeIf { it.isComplete() } ?: return null
+    private fun buildLlmClient(profiles: ProfileRepository): OpenAiCompatibleLlmClient? {
+        // 没有生效档案或档案不完整时保持 Agent 不可用。
+        val settings = profiles.activeProfile()
+            ?.toLlmSettings()
+            ?.takeIf { it.isComplete() }
+            ?: return null
         return runCatching {
             OpenAiCompatibleLlmClient(
                 baseUrl = settings.baseUrl,

@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.ohmytv.core.settings.ProfileCipher
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -11,14 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** 配置值加解密抽象，便于在 JVM 测试中替换为假实现。 */
-interface SettingsCipher {
-    fun encrypt(plain: String): String
-
-    fun decrypt(encoded: String): String
-
-    /** 删除 Keystore 密钥；密钥永久失效或解密失败时调用。 */
-    fun reset()
-}
+interface SettingsCipher : ProfileCipher
 
 /**
  * Android Keystore 的 AES-256-GCM 实现。

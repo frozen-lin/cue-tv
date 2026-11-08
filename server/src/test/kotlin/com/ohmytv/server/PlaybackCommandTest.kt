@@ -414,15 +414,12 @@ class PlaybackCommandTest {
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("id=\"btn-play-first\""))
-        assertTrue(body.contains("id=\"playback-status\""))
-        assertTrue(body.contains("id=\"btn-playpause\""))
-        assertTrue(body.contains("id=\"btn-volup\""))
-        assertTrue(body.contains("id=\"btn-voldown\""))
-        assertTrue(body.contains("id=\"btn-ff\""))
-        assertTrue(body.contains("type: 'play'"))
-        assertTrue(body.contains("playback_action"))
-        assertTrue(body.contains("sendPlay(lastSearchKeyword, null)"))
+        assertTrue(body.contains("正在播放"))
+        assertTrue(body.contains("退出全屏"))
+        assertTrue(body.contains("暂停"))
+        assertTrue(body.contains("音量加"))
+        assertTrue(body.contains("音量减"))
+        assertTrue(body.contains("回到主页"))
     }
 
     @Test

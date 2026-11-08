@@ -1,32 +1,22 @@
 package com.ohmytv.server
 
-import com.ohmytv.core.session.SessionValidation
+import com.ohmytv.core.settings.LlmProfileValidationException
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.llmConfigSummary
 import com.ohmytv.core.status.RuntimeStatus
 import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.contentType
 import io.ktor.server.request.receiveText
-import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-
-private val configJson: Json = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
-}
 
 private const val MAX_CONFIG_BODY_BYTES: Int = 8 * 1024
 
@@ -59,9 +49,6 @@ internal data class LlmTestResponse(
     val message: String? = null,
 )
 
-@Serializable
-internal data class ApiError(val error: String)
-
 /** 手机网页使用的运行时自检响应。 */
 @Serializable
 internal data class RuntimeStatusDto(
@@ -91,7 +78,7 @@ internal data class RuntimeStatusDto(
  */
 internal fun Route.installConfigRoutes(controller: TvAgentController, config: TvAgentConfig) {
     get("/api/config") {
-        if (!call.authorizeConfigRequest(controller, config)) {
+        if (!call.authorizeProtectedRequest(controller, config)) {
             return@get
         }
         val repository = controller.settingsRepository
@@ -103,7 +90,7 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
     }
 
     put("/api/config") {
-        if (!call.authorizeConfigRequest(controller, config)) {
+        if (!call.authorizeProtectedRequest(controller, config)) {
             return@put
         }
         val repository = controller.settingsRepository
@@ -126,15 +113,24 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
         val settings = resolved.requireSettings()
         val saved = runCatching { repository.saveLlmSettings(settings) }
         if (saved.isFailure) {
-            call.respondApiError(HttpStatusCode.InternalServerError, "配置保存失败，请重试")
+            val error = saved.exceptionOrNull()
+            if (error is LlmProfileValidationException) {
+                call.respondApiError(
+                    HttpStatusCode.BadRequest,
+                    error.message ?: "配置不合法",
+                )
+            } else {
+                call.respondApiError(HttpStatusCode.InternalServerError, "配置保存失败，请重试")
+            }
             return@put
         }
-        controller.applyLlmSettings(settings)
+        // 以仓库中的生效档案为准，确保留空 Key 时沿用已保存的 Key。
+        controller.applyLlmSettings(repository.loadLlmSettings())
         call.respondConfig(controller, repository)
     }
 
     post("/api/config/test") {
-        if (!call.authorizeConfigRequest(controller, config)) {
+        if (!call.authorizeProtectedRequest(controller, config)) {
             return@post
         }
         val repository = controller.settingsRepository
@@ -166,7 +162,7 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
     }
 
     get("/api/status") {
-        if (!call.authorizeConfigRequest(controller, config)) {
+        if (!call.authorizeProtectedRequest(controller, config)) {
             return@get
         }
         val repository = controller.settingsRepository
@@ -195,33 +191,6 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
             ),
         )
     }
-}
-
-private suspend fun ApplicationCall.authorizeConfigRequest(
-    controller: TvAgentController,
-    config: TvAgentConfig,
-): Boolean {
-    val clientIp = request.local.remoteAddress
-    if (!NetworkAccess.isPrivateOrLoopback(clientIp)) {
-        respondApiError(HttpStatusCode.Forbidden, "仅允许在局域网内访问")
-        return false
-    }
-    val origin = request.headers[HttpHeaders.Origin]
-    if (origin != null && !NetworkAccess.isSameOrigin(origin, config.port)) {
-        respondApiError(HttpStatusCode.Forbidden, "来源站点不被允许")
-        return false
-    }
-    val token = request.cookies[config.sessionCookieName]
-    val validation = token?.let { controller.validateSession(it) }
-    if (validation !is SessionValidation.Valid) {
-        respondApiError(HttpStatusCode.Unauthorized, "未认证或会话已过期，请重新扫码")
-        return false
-    }
-    if (!controller.allowConfigRequest(clientIp)) {
-        respondApiError(HttpStatusCode.TooManyRequests, "请求过于频繁，请稍后再试")
-        return false
-    }
-    return true
 }
 
 private suspend fun ApplicationCall.respondConfig(
@@ -265,29 +234,9 @@ private suspend fun ApplicationCall.receiveUpdateRequest(): LlmConfigUpdateReque
         return null
     }
     return runCatching {
-        configJson.decodeFromString(LlmConfigUpdateRequest.serializer(), body)
+        routeJson.decodeFromString(LlmConfigUpdateRequest.serializer(), body)
     }.getOrElse {
         respondApiError(HttpStatusCode.BadRequest, "请求体不是合法 JSON")
         null
     }
-}
-
-private suspend fun ApplicationCall.respondApiError(
-    status: HttpStatusCode,
-    message: String,
-) {
-    respondJson(status, ApiError(message))
-}
-
-private suspend inline fun <reified T> ApplicationCall.respondJson(
-    status: HttpStatusCode,
-    value: T,
-) {
-    response.headers.append(HttpHeaders.CacheControl, "no-store")
-    response.headers.append("X-Content-Type-Options", "nosniff")
-    respondText(
-        text = configJson.encodeToString(value),
-        contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8),
-        status = status,
-    )
 }

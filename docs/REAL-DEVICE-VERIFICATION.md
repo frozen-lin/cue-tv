@@ -97,3 +97,50 @@ caller=com.ohmytv.agent, isCallerSystem=false
 - 黑屏换源：根因已定位并修复（见第 4 节第 7 条），单元与编排器测试已覆盖。真机在修复后连续运行 3 次正常起播，均未遇到坏源，因此“坏源黑屏后实际换到可用源”仍未在真机观察到；需要在遇到黑屏源时复测，网页的 `attemptedSources` 应出现 `reason=BLACK_SCREEN`。
 - VIP 跳过、广告弹窗、缓存失效、Wi-Fi 切换等场景未在真机触发。
 - 以上未验项已按已知限制归档，后续补验清单见 `.scratch/tv-real-device-followup/spec.md`。
+
+## 6. 多档案配置真机验收清单（电视占用期间不执行）
+
+状态：**未执行**。电视当前正在使用，以下步骤只作为电视空闲后的操作清单；占用期间不得运行 adb、安装 APK、连接 `10.17.245.199`，也不得执行 `tools/real-device-e2e.ps1` 的非 DryRun 模式。
+
+执行前确认电视无人使用，并记录实际结果；任何一项未执行时不要勾选。
+
+### 6.1 准备与安装
+
+```powershell
+adb connect <TV_IP>:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.ohmytv.agent/.MainActivity
+```
+
+电视 App 显示二维码和访问地址后，再开始下面的手机网页验收。
+
+### 6.2 验收项
+
+| 编号 | 步骤 | 预期结果 | 结果 |
+| --- | --- | --- | --- |
+| M1 扫码配对 | 手机扫描电视二维码，打开 `http://<TV_IP>:8080/?pair=<二维码令牌>` | 页面显示控制、设备、配置、日志四个 Tab；浏览器写入 `tv_session` Cookie | 未执行 |
+| M2 创建档案 | 配置 Tab -> 新增档案 -> 选择 DeepSeek -> 填写 API Key -> 保存并启用 | 配置页显示“当前生效”；`GET /api/profiles` 只返回掩码，不含明文 Key | 未执行 |
+| M3 拉取模型 | 在 M2 的编辑页等待自动拉取，或在模型区点“刷新” | 模型 chip 出现；`POST /api/models` 返回模型列表；10 分钟内再次进入使用缓存，手动刷新绕过缓存 | 未执行 |
+| M4 切换生效 | 再创建一份档案（例如 Ollama 或第二份 DeepSeek），在配置页点击另一份档案卡片 | 提示“已切换到「档案名」”；生效卡片与 `activeProfileId` 同步更新；同一时间只有一份生效 | 未执行 |
+| M5 删除档案 | 编辑当前生效档案 -> 删除这份档案 -> 确认 | 弹出删除确认；确认后自动切换到列表第一份；删完所有档案后显示“还没有配置档案” | 未执行 |
+| M6 Agent 使用新档案 | 切换到新档案后，在控制页发送“打开影视仓搜索庆余年并播放” | 任务正常执行；`GET /api/status` 的 `llmModel` 与生效档案一致；审计日志不含 API Key | 未执行 |
+| M7 本地 Ollama 空 Key | 新增档案 -> 选择 Ollama -> 保持 API Key 为空 -> 拉取模型 -> 保存并启用 | 允许保存；模型拉取可用或回退手输；`hasApiKey=false`，Agent 能调用本地端点 | 未执行 |
+| M8 云端 401 | 新增云端档案，填写无效 API Key 后保存，再点“测试连接”或执行任务 | 返回 `LLM_UNAUTHORIZED` 或“API Key 认证失败”；输入不丢失；接口与日志不出现明文 Key | 未执行 |
+| M9 端点变更后重填 Key | 编辑已有云端档案，修改端点主机或端口，保持 Key 为空并保存 | 阻止保存并提示“更换端点主机后必须重新填写 API Key”；填写新 Key 后可保存 | 未执行 |
+
+### 6.3 辅助检查命令
+
+电视空闲且已配对后，可在开发机执行：
+
+```powershell
+# 查看运行时状态与生效模型
+curl.exe -s "http://<TV_IP>:8080/api/status" -H "Cookie: tv_session=<会话 Cookie>"
+
+# 查看档案摘要（不得出现明文 Key）
+curl.exe -s "http://<TV_IP>:8080/api/profiles" -H "Cookie: tv_session=<会话 Cookie>"
+
+# 检查审计日志是否泄露 Key、令牌或播放地址
+adb shell "grep -Ei 'api[_-]?key|token|m3u8|magnet' /data/data/com.ohmytv.agent/files/audit/audit.jsonl"
+```
+
+`grep` 无输出表示未命中敏感词。若需要重新扫码，等待电视刷新二维码后使用新的 `<二维码令牌>`。

@@ -37,7 +37,11 @@
     <string name="settings_model_hint">例如：qwen-plus</string>
     <string name="settings_save">保存配置</string>
     <string name="settings_test">测试连接</string>
-    <string name="settings_saved">配置已保存，Agent 将使用新配置</string>
+    <string name="settings_profile_active">当前生效档案：%1$s</string>
+    <string name="settings_profile_none">尚未创建档案；保存后将创建「默认配置」并生效</string>
+    <string name="settings_saved_default">已创建「默认配置」并生效，Agent 将使用新配置</string>
+    <string name="settings_saved_active">已保存到档案「%1$s」，Agent 将使用新配置</string>
+    <string name="settings_load_failed">读取配置失败，请重试</string>
     <string name="settings_save_failed">配置保存失败，请重试</string>
     <string name="settings_testing">正在测试连接</string>
     <string name="settings_test_success">连接成功，模型可用</string>
