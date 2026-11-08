@@ -170,6 +170,71 @@ class ModelCatalogCommandTest {
     }
 
     @Test
+    fun `档案 ID 过长返回 400`() = testApplication {
+        val controller = startAgent(modelCatalog = FakeCatalogGateway())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/models") {
+            jsonBody("""{"profileId":"${"p".repeat(129)}"}""")
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("档案 ID"))
+    }
+
+    @Test
+    fun `已保存档案缺少 API Key 返回 400`() = testApplication {
+        val profiles = FakeProfileRepository(
+            listOf(
+                LlmProfile(
+                    id = "p1",
+                    name = "缺少 Key",
+                    providerId = "deepseek",
+                    endpoint = "https://api.example.test/v1",
+                    apiKey = "",
+                    model = "model",
+                ),
+            ),
+        )
+        val controller = startAgent(
+            profileRepository = profiles,
+            modelCatalog = FakeCatalogGateway(),
+        )
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/models") {
+            jsonBody("""{"profileId":"p1"}""")
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("API Key"))
+    }
+
+    @Test
+    fun `过长的临时 Key 和厂商标识返回 400`() = testApplication {
+        val controller = startAgent(modelCatalog = FakeCatalogGateway())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+        val client = authorizedClient(cookie)
+
+        val longKey = client.post("/api/models") {
+            jsonBody(
+                """{"endpoint":"https://api.example.test/v1","apiKey":"${"k".repeat(4_097)}"}""",
+            )
+        }
+        val longProvider = client.post("/api/models") {
+            jsonBody(
+                """{"endpoint":"https://api.example.test/v1","apiKey":"key",""" +
+                    """"providerId":"${"p".repeat(101)}"}""",
+            )
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, longKey.status)
+        assertEquals(HttpStatusCode.BadRequest, longProvider.status)
+        assertTrue(longKey.bodyAsText().contains("API Key"))
+        assertTrue(longProvider.bodyAsText().contains("厂商"))
+    }
+
+    @Test
     fun `非法 JSON、非 JSON 内容类型和超大请求体返回 400 或 415`() = testApplication {
         val controller = startAgent(modelCatalog = FakeCatalogGateway())
         val cookie = pairingClient().pairAndGetCookie(controller)
@@ -421,6 +486,24 @@ class ModelCatalogCommandTest {
             error?.let { throw it }
             return listOf("cached-model")
         }
+    }
+
+    private class FakeProfileRepository(
+        private val profiles: List<LlmProfile>,
+    ) : ProfileRepository {
+        override fun listProfiles(): List<LlmProfile> = profiles
+
+        override fun listSummaries() = profiles.map { it.toSummary(isActive = false) }
+
+        override fun activeProfile(): LlmProfile? = profiles.firstOrNull()
+
+        override fun activeProfileId(): String? = profiles.firstOrNull()?.id
+
+        override fun saveProfile(profile: LlmProfile): LlmProfile = profile
+
+        override fun activateProfile(id: String): Boolean = profiles.any { it.id == id }
+
+        override fun deleteProfile(id: String): Boolean = false
     }
 
     private class InMemoryProfileStore(
