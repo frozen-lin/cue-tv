@@ -1,15 +1,218 @@
 # AGENTS.md
 
-## Agent skills
+本文件为在本仓库工作的编码智能体提供操作指引。
 
-### Issue tracker
+## 项目概览
 
-Issue 与规格以本地 Markdown 文件形式存放在 `.scratch/<feature>/` 下。详见 `docs/agents/issue-tracker.md`。
+oh-my-tv-agent（应用名 ohMyTV）是运行在 Android TV 上的语音代理。TV 端 App 内嵌 Ktor 服务器并显示二维码；手机扫码后通过局域网网页完成配对、任务输入、设备控制、模型配置和日志查看。Agent 循环、LLM 调用、界面观测和设备操作全部在 TV 端完成，手机只负责输入与展示（ADR-0002）。
 
-### Triage labels
+目标应用是「影视仓」（TVBox 魔改分支），包名在运行时检测，默认 `com.huawei.himovceie`。
 
-五个标准 triage 角色与标签名一一对应（`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`）。详见 `docs/agents/triage-labels.md`。
+## 常用命令
 
-### Domain docs
+### 构建与安装
 
-单上下文：根目录 `GLOSSARY.md` 与 `docs/adr/`。详见 `docs/agents/domain.md`。
+```bash
+# 构建 debug APK（会先执行 npm ci 与 npm run build）
+./gradlew :app:assembleDebug
+
+# 已有前端产物时跳过前端构建
+./gradlew :app:assembleDebug -PskipWebBuild=true
+
+# 安装到电视
+adb connect <TV_IP>:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Windows PowerShell 使用 `.\gradlew.bat`。`local.properties` 中的 `sdk.dir` 指向本机 Android SDK，该文件不提交。前端构建需要 Node.js 20+ 与 npm；Playwright E2E 需要本机安装 Chrome。
+
+### JVM 测试
+
+```bash
+./gradlew test                              # 全部 JVM 测试
+./gradlew :core:test :server:test           # core 与 server
+./gradlew :app:testDebugUnitTest            # app 单元测试
+
+# 单个测试类
+./gradlew :core:test --tests "com.ohmytv.core.agent.AgentLoopTest"
+
+# 单个测试方法
+./gradlew :core:test --tests "com.ohmytv.core.agent.AgentLoopTest.达到最大步数停止"
+```
+
+覆盖率报告：
+
+```bash
+./gradlew :core:jacocoTestReport :server:jacocoTestReport
+./gradlew :app:jacocoTestReport
+```
+
+报告分别位于 `core/build/reports/jacoco/test/html/index.html`、`server/build/reports/jacoco/test/html/index.html`、`app/build/reports/jacoco/jacocoTestReport/html/index.html`。验收基线见 `docs/COVERAGE.md`：core 与 server 行覆盖目标 85%，app 排除 Android 胶水层后目标 50%。
+
+### 前端（`web/`）
+
+```bash
+cd web
+npm ci
+npm run dev        # Vite 开发服务器，默认 5173
+npm run build      # vue-tsc 类型检查 + Vite 生产构建
+npm test           # Vitest 单元测试
+npm test -- src/stores/profiles.test.ts   # 单个测试文件
+npm run e2e        # Playwright，需先 npm run build
+npx playwright test e2e/config-flow.spec.ts   # 单个 E2E 用例
+```
+
+E2E 使用本机 Chrome（`channel: 'chrome'`），通过 `page.route` 拦截 `/api/*` 与 WebSocket，不依赖真实电视或 LLM。视口固定 390x844。
+
+### 假影视仓与真机工具
+
+```bash
+./gradlew :mockapp:assembleDebug
+adb install -r mockapp/build/outputs/apk/debug/mockapp-debug.apk
+adb shell am start -n com.ohmytv.mockapp/.MockHomeActivity
+./gradlew :mockapp:connectedDebugAndroidTest
+```
+
+`mockapp` 的页面与稳定 resource-id 见 `mockapp/README.md`，用于 Agent、观测、安全白名单和仪器测试。
+
+```bash
+pwsh tools/dump-ui.ps1 -TvIp <TV_IP>                     # 抓取当前界面节点
+bash tools/phase0-check.sh --ip <TV_IP>                  # Phase 0 只读检查
+pwsh -NoProfile -File tools/real-device-e2e.ps1 -TvIp <TV_IP> -PairingToken <TOKEN> -Runs 20 -DryRun
+```
+
+真机 E2E 脚本只做配对 HTTP、WebSocket 文本和超时取消，危险确认一律发送拒绝，不会执行 adb 或破坏性操作。
+
+## 模块与依赖方向
+
+```
+protocol  <- core <- server <- app
+testkit   <- core/server/app 的测试
+mockapp   独立 Android 应用（测试目标）
+web       Vite 构建产物进入 server/src/main/resources/web
+```
+
+| 目录 | 职责 |
+| --- | --- |
+| `protocol/` | 手机与 TV 共用的 WebSocket/JSON 协议模型，纯 Kotlin serialization |
+| `core/` | Agent 循环、LLM 客户端、设备网关、搜索、播放编排、缓存、配置档案、审计等纯 JVM 逻辑 |
+| `server/` | Ktor 路由、WebSocket 生命周期、会话与配对、配置/模型接口；内部按 `routes/`、`commands/`、`ws/`、`support/` 分组 |
+| `app/` | Android TV 胶水层：Activity、Service、无障碍、Shizuku、Keystore、运行时装配 |
+| `testkit/` | 假 LLM、假设备、脚本化设备、假时钟等 JVM 测试替身 |
+| `mockapp/` | 界面与仪器测试用的假影视仓 |
+| `web/` | Vue 3 + TypeScript + Vite + Tailwind CSS 4 手机网页 |
+| `tools/` | 真机验证与 Phase 0 检查脚本 |
+
+依赖方向不要反转：`core` 不依赖 Android，`server` 不依赖 Android，Android 相关实现只放在 `app/`。新增平台能力时先抽接口到 `core`，再在 `app` 中实现。
+
+## 架构要点
+
+### 运行时装配
+
+`app/.../TvAgentRuntime` 是进程内单例。`MainActivity` 与 `TvAgentService` 都必须先调用幂等的 `initialize(context)`，再访问 `controller`。装配顺序：
+
+1. `EncryptedProfileRepository`（Android Keystore 加密 Key）与 `ProfileBackedSettingsRepository`（只读写生效档案）。
+2. `TargetAppDetector` 运行时检测影视仓包名与版本，失败回退默认包名。
+3. `ShizukuStatusMonitor`、`ShizukuDeviceGateway`、`AccessibilityDeviceGateway` 组合成 `CompositeDeviceGateway`。
+4. `RemoteThenUiSearchGateway` 与 `PlaybackOrchestrator`。
+5. `TvAgentController`（状态中心）与 `TvAgentServer`（Ktor CIO，默认端口 8080）。
+
+`TvAgentRuntime` 用 generation 计数避免旧服务器的异步 stop 误停新实例。
+
+### 协议与认证
+
+协议定义在 `protocol/src/main/kotlin/com/ohmytv/protocol/Protocol.kt`，判别字段固定为 `type`（`ProtocolJson.classDiscriminator`）。客户端消息是 `ClientMessage`，服务端消息是 `ServerMessage`，两者都是 sealed interface。
+
+认证链路：
+
+1. TV 启动后签发一次性配对令牌，二维码地址形如 `http://<TV_IP>:8080/?pair=<token>`。
+2. 手机 `GET /?pair=` 兑换令牌，服务端下发 HttpOnly `tv_session` Cookie（24 小时）。
+3. 手机连接 `/ws`；Cookie 有效则直接认证，否则等待首帧 `auth` 消息，5 秒超时。
+4. `ControlSessionRegistry` 保证同一会话同一时间只有一个控制连接；新连接接管后旧连接失权。
+5. 仅允许私有网段/回环地址，校验 `Origin` 端口；配对、WebSocket、配置接口各有 IP 限流。
+
+所有 HTTP 与 WebSocket 路由都通过 `installTvAgent` 安装，测试宿主与生产服务器共用同一实现。
+
+### Agent 执行
+
+`core/.../agent/AgentLoop` 是慢路径主循环；快路径回放与结果构造分别拆在 `AgentLoopCache.kt` 与 `AgentLoopResults.kt`：
+
+1. 检查设备状态与 `observe` 能力。
+2. 快路径：`TaskCache.lookup`（任务意图 + UI 指纹 + 目标应用版本）。命中则 `TaskCacheReplayer` 回放；回放失败后必须重新观测，再从当前真实界面进入慢路径。
+3. 慢路径：关闭白名单弹窗 -> 可选规划 -> Executor 选择工具 -> 危险动作分类 -> 确认门 -> 执行 -> 重新观测 -> Reflector -> 更新记忆 -> 检查 finish/fail。
+4. 只有每一步都成功、无危险动作、无敏感参数的轨迹才写入缓存。
+
+危险动作由 `DangerousActionClassifier` 统一分类，必须经过 `AgentConfirmationGate`。TV 本地确认与手机网页确认同时等待，先返回者生效；拒绝后的同一签名不再询问。网页直控设备动作也走同一套分类与确认逻辑。
+
+所有输出在进入协议或审计前经 `SensitiveTextRedactor` 脱敏，审计日志不得包含 API Key、令牌、播放地址或网盘 token。
+
+### 设备控制通道
+
+`CompositeDeviceGateway` 的路由规则（ADR-0001、ADR-0007）：
+
+- 观测优先无障碍快照；无障碍不可用、读取失败或显式 dump 被截断时才回退 Shizuku `uiautomator dump`。
+- 按键、启动应用、截图、媒体状态和滑动由 Shizuku 承担；Shizuku 不可用时降级为无障碍。
+- 文本输入始终优先无障碍 `ACTION_SET_TEXT`。
+- 点击必须路由到最近一次观测的来源通道；`nodeId` 过期或跨通道直接拒绝。
+- 本应用自己的设置页是受保护界面，禁止观测和操作，避免远程修改 LLM 配置。
+
+### 播放编排
+
+`PlaybackOrchestrator` 执行确定性的搜索 -> 选卡 -> 详情 -> 选集 -> 起播 -> 验证 -> 换源流程。搜索优先访问影视仓远程搜索端口 9978，失败回退 UI 搜索（`RemoteThenUiSearchGateway`）。
+
+换源会跳过 VIP、会员、登录、购买等来源；黑屏判定结合截图、UI 树和媒体状态，避免 Surface 渲染黑屏被误判。快进能力尚未真机确认，配置中保持 `null` 并在网页标记“待验证”。
+
+### 配置档案
+
+领域模型在 `core/.../settings/`，接口契约在 `server/.../routes/ProfileRoutes.kt` 与 `ModelRoutes.kt`。多份 `LlmProfile` 中同一时间只有一份生效；每份 API Key 独立使用 Android Keystore 加密。模型目录通过厂商端点 `GET /models` 拉取并缓存 10 分钟，失败时保留缓存并允许手动输入。厂商预设是前端内置数据，定义在 `web/src/lib/providers.ts`。
+
+### 前端
+
+网页通过同源接口访问 TV：`/api/profiles`、`/api/models`、`/api/status`，控制与日志复用 `/ws`。`web/src/api/protocol.ts` 镜像服务端协议，`web/src/api/ws.ts` 负责带 Cookie 的连接与指数退避重连（4401/1008 不重连）。连接状态、消息分发、用户动作和运行时轮询拆在 `web/src/stores/connection/` 下。
+
+Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被 `.gitignore` 忽略，不要提交构建产物。
+
+## 修改时必须同步的位置
+
+- 协议字段或消息类型：`protocol/.../Protocol.kt`、服务端处理器、`web/src/api/protocol.ts`、`web/e2e/fake-server.ts`。
+- 配置档案接口字段：`server/.../routes/ProfileRoutes.kt`、`web/src/api/profiles.ts`、`web/e2e/fake-server.ts`。
+- 设备动作：`DeviceActionNames`、`server/.../commands/DeviceCommandHandler.kt`、`web/src/lib/actions.ts` 及相关测试。
+- Agent 工具：`AgentToolSchema`、`AgentTools`、`AgentPrompts` 及相关测试。
+- 新增 Android 平台能力：先在 `core` 定义接口，再在 `app` 实现，最后在 `TvAgentRuntime` 装配。
+
+## 关键约束
+
+- Shizuku 固定为 13.1.0：13.1.2 起 `newProcess` 变为 private。
+- `targetSdk 29`、`minSdk 26`、`compileSdk 34`，JDK 17。
+- 不要绕过危险动作确认，也不要在脚本或测试中自动批准危险操作。
+- 不要在日志、审计、协议消息中写入密钥、令牌、播放地址等敏感信息。
+- 前端构建产物、`local.properties`、`docs/phase0-artifacts/`、`.scratch/tv-verify/` 不纳入版本控制。
+- MIUI TV 拒绝第三方应用启动前台服务；当前通过透明、不可触摸的画中画窗口保活，相关限制见 `docs/DELIVERY.md`。
+- 不提供 HTTPS、公网访问、多用户、多电视、手机原生 App、TTS 或自动支付/登录。
+
+## 代码风格与提交
+
+- 代码、注释、文档使用简体中文；禁用 Emoji。
+- 注释解释“为什么”，不要复述代码。
+- 优先拆成多个小文件：典型 200-400 行，单文件不超过 800 行。
+- 使用约定式提交：`feat:`、`fix:`、`refactor:`、`docs:`、`test:`；提交信息使用中文，保持小而专注。
+
+## 规格、文档与工作流
+
+- 术语表：`GLOSSARY.md`。提及领域概念时使用其中的术语，不要漂移到 `_Avoid_` 列出的同义词。
+- 架构决策：`docs/adr/`。与现有 ADR 冲突时明确指出，不要悄悄覆盖。
+- 交付与故障排查：`docs/DELIVERY.md`；真机验收：`docs/REAL-DEVICE-VERIFICATION.md`；覆盖率：`docs/COVERAGE.md`。
+- Issue 与规格以本地 Markdown 存放在 `.scratch/<feature>/`：
+  - 规格：`.scratch/<feature>/spec.md`
+  - 工单：`.scratch/<feature>/issues/NN-<slug>.md`，从 `01` 开始，一单一文件
+  - 文件顶部用 `Status:` 记录 triage 状态，评论追加到 `## Comments`
+- Triage 状态固定为 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。
+- 领域文档消费方式见 `docs/agents/domain.md`，问题追踪约定见 `docs/agents/issue-tracker.md`。
+
+## 测试策略
+
+- 纯 JVM 逻辑优先用 `testkit` 的假实现（`FakeLlm`、`FakeDeviceGateway`、`ScriptedDeviceGateway`、`FakeClock`、`FakeSettings`、`FakeSearchGateway`），不要为单元测试启动 Android 或真实 LLM。
+- server 测试使用 Ktor `testApplication` 与离线 E2E 夹具，覆盖配对、会话、协议、播放与确认流程。
+- 前端单测使用 Vitest；E2E 用 Playwright 拦截接口，字段变化时同步更新 `web/e2e/fake-server.ts`。
+- Android Activity、Service、Shizuku、Keystore 和确认 UI 属于胶水层，不计入 JVM 覆盖率；可测逻辑应尽量抽到纯函数或 `core`。
+- 声称功能可用前，至少运行相关模块的 JVM 测试；涉及前端时运行 `npm test`，涉及构建产物时运行 `npm run build`。真机未验证的项目在文档中明确标注。
