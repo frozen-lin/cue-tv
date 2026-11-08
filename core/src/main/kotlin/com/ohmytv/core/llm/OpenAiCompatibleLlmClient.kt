@@ -49,7 +49,7 @@ class OpenAiCompatibleLlmClient(
         require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
             "LLM base_url 必须以 http:// 或 https:// 开头"
         }
-        require(apiKey.isNotBlank()) { "LLM API Key 不能为空" }
+        // 本地端点允许空 Key；云端端点必须填写 Key 由配置校验层保证。
         require(model.isNotBlank()) { "LLM 模型不能为空" }
         require(connectTimeoutMs > 0) { "连接超时必须大于 0" }
         require(readTimeoutMs > 0) { "读取超时必须大于 0" }
@@ -71,7 +71,10 @@ class OpenAiCompatibleLlmClient(
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer $apiKey")
+                // 本地端点不填 Key 时不发送 Authorization 头。
+                if (apiKey.isNotBlank()) {
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                }
             }
             val body = buildRequestBody(request)
             connection.outputStream.use { output ->
