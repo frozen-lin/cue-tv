@@ -64,9 +64,16 @@ class SettingsActivity : Activity() {
         setContentView(buildContent())
         scope.launch {
             // 设置页只编辑当前生效档案；没有档案时保存会创建「默认配置」。
-            val (saved, activeProfile) = withContext(Dispatchers.IO) {
-                TvAgentRuntime.currentLlmSettings() to
-                    TvAgentRuntime.currentActiveProfileSummary()
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    TvAgentRuntime.currentLlmSettings() to
+                        TvAgentRuntime.currentActiveProfileSummary()
+                }
+            }
+            val (saved, activeProfile) = loaded.getOrElse {
+                showConfigStatus(getString(R.string.settings_load_failed), COLOR_ERROR)
+                refreshStatus()
+                return@launch
             }
             cachedSavedSettings = saved
             cachedProfileState = ProfileEditorStateResolver.resolve(activeProfile)
@@ -212,20 +219,20 @@ class SettingsActivity : Activity() {
         val settings = collectSettings() ?: return
         saveButton.isEnabled = false
         scope.launch {
-            // 保存后重新读取生效档案，界面展示的名称以仓库为准。
             val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    TvAgentRuntime.saveLlmSettings(settings)
-                    TvAgentRuntime.currentActiveProfileSummary()
-                }
+                runCatching { TvAgentRuntime.saveLlmSettings(settings) }
             }
             saveButton.isEnabled = true
             if (saved.isFailure) {
                 showConfigStatus(getString(R.string.settings_save_failed), COLOR_ERROR)
                 return@launch
             }
+            // 摘要读取失败只影响名称展示，不把已成功的保存误报为失败。
+            val activeProfile = withContext(Dispatchers.IO) {
+                runCatching { TvAgentRuntime.currentActiveProfileSummary() }.getOrNull()
+            }
             val outcome = ProfileEditorStateResolver.saveOutcome(cachedProfileState)
-            cachedProfileState = ProfileEditorStateResolver.resolve(saved.getOrNull())
+            cachedProfileState = ProfileEditorStateResolver.resolve(activeProfile)
             renderProfileState(cachedProfileState)
             cachedSavedSettings = settings
             apiKeyInput.setText("")

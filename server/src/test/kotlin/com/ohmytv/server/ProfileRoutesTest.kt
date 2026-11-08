@@ -14,14 +14,15 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -105,6 +107,8 @@ class ProfileRoutesTest {
         val response = authorizedClient(cookie).get("/api/profiles")
 
         assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
+        assertEquals("nosniff", response.headers["X-Content-Type-Options"])
         val body = response.bodyAsText()
         assertFalse(body.contains("{{SECRET_plq7w1zk}}"))
         val json = Json.parseToJsonElement(body).jsonObject
@@ -115,7 +119,9 @@ class ProfileRoutesTest {
         assertEquals("true", profile["active"]!!.jsonPrimitive.content)
         assertEquals("true", profile["hasApiKey"]!!.jsonPrimitive.content)
         assertEquals("true", profile["configured"]!!.jsonPrimitive.content)
-        assertNotNull(profile["maskedApiKey"]!!.jsonPrimitive.content)
+        val masked = profile["maskedApiKey"]!!.jsonPrimitive.content
+        assertTrue(masked.contains("****"))
+        assertTrue(masked != "{{SECRET_plq7w1zk}}")
         assertEquals("p1", json["activeProfileId"]!!.jsonPrimitive.content)
     }
 
@@ -222,7 +228,9 @@ class ProfileRoutesTest {
         assertEquals("{{SECRET_plq7w1zk}}", updated.apiKey)
         assertEquals("new-model", updated.model)
         assertNotNull(controller.llmClient)
-        assertFalse(response.bodyAsText().contains("{{SECRET_plq7w1zk}}"))
+        val body = response.bodyAsText()
+        assertFalse(body.contains("{{SECRET_plq7w1zk}}"))
+        assertFalse(body.contains("{{SECRET_8kdm2v3x}}"))
     }
 
     @Test
@@ -265,13 +273,20 @@ class ProfileRoutesTest {
         val cookie = pairingClient().pairAndGetCookie(controller)
         assertEquals("p2", repository.activeProfileId())
 
-        val response = authorizedClient(cookie).post("/api/profiles/p1/activate")
+        val client = authorizedClient(cookie)
+        val response = client.post("/api/profiles/p1/activate")
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("p1", repository.activeProfileId())
-        assertNotNull(controller.llmClient)
+        val firstClient = assertNotNull(controller.llmClient)
         val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         assertEquals("p1", json["activeProfileId"]!!.jsonPrimitive.content)
+
+        // 再次切换必须重建客户端，而不是沿用旧档案的实例。
+        assertEquals(HttpStatusCode.OK, client.post("/api/profiles/p2/activate").status)
+        val secondClient = assertNotNull(controller.llmClient)
+        assertNotSame(firstClient, secondClient)
+        assertEquals("p2", repository.activeProfileId())
     }
 
     @Test
@@ -338,16 +353,24 @@ class ProfileRoutesTest {
 
     @Test
     fun `非 JSON 内容类型返回 415`() = testApplication {
-        val controller = startAgent(profileRepository = newRepository())
+        val repository = newRepository()
+        repository.saveProfile(profile(id = "p1"))
+        val controller = startAgent(profileRepository = repository)
         val cookie = pairingClient().pairAndGetCookie(controller)
+        val client = authorizedClient(cookie)
 
-        val response = authorizedClient(cookie).post("/api/profiles") {
+        val postResponse = client.post("/api/profiles") {
+            contentType(ContentType.Text.Plain)
+            setBody(PROFILE_BODY)
+        }
+        val putResponse = client.put("/api/profiles/p1") {
             contentType(ContentType.Text.Plain)
             setBody(PROFILE_BODY)
         }
 
-        assertEquals(HttpStatusCode.UnsupportedMediaType, response.status)
-        assertTrue(response.bodyAsText().contains("application/json"))
+        assertEquals(HttpStatusCode.UnsupportedMediaType, postResponse.status)
+        assertEquals(HttpStatusCode.UnsupportedMediaType, putResponse.status)
+        assertTrue(postResponse.bodyAsText().contains("application/json"))
     }
 
     @Test
@@ -366,6 +389,26 @@ class ProfileRoutesTest {
     }
 
     @Test
+    fun `chunked 超大请求体也返回 400`() = testApplication {
+        val controller = startAgent(profileRepository = newRepository())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/profiles") {
+            setBody(
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = ContentType.Application.Json
+                    override val contentLength: Long? = null
+                    override fun readFrom(): ByteReadChannel =
+                        ByteReadChannel("x".repeat(20_000))
+                },
+            )
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("过大"))
+    }
+
+    @Test
     fun `档案仓库未初始化时返回 503`() = testApplication {
         val controller = startAgent()
         val cookie = pairingClient().pairAndGetCookie(controller)
@@ -378,8 +421,74 @@ class ProfileRoutesTest {
         )
         assertEquals(
             HttpStatusCode.ServiceUnavailable,
+            client.put("/api/profiles/p1") { jsonBody(PROFILE_BODY) }.status,
+        )
+        assertEquals(
+            HttpStatusCode.ServiceUnavailable,
+            client.post("/api/profiles/p1/activate").status,
+        )
+        assertEquals(
+            HttpStatusCode.ServiceUnavailable,
             client.delete("/api/profiles/p1").status,
         )
+    }
+
+    @Test
+    fun `档案读取失败返回明确的 500`() = testApplication {
+        val repository = FaultyProfileRepository(newRepository()).apply { failListProfiles = true }
+        val controller = startAgent(profileRepository = repository)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).put("/api/profiles/p1") { jsonBody(PROFILE_BODY) }
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+        assertTrue(response.bodyAsText().contains("档案读取失败"))
+    }
+
+    @Test
+    fun `摘要读取失败返回明确的 500`() = testApplication {
+        val repository = FaultyProfileRepository(newRepository()).apply { failListSummaries = true }
+        val controller = startAgent(profileRepository = repository)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val getResponse = authorizedClient(cookie).get("/api/profiles")
+        val createResponse = authorizedClient(cookie).post("/api/profiles") { jsonBody(PROFILE_BODY) }
+
+        assertEquals(HttpStatusCode.InternalServerError, getResponse.status)
+        assertEquals(HttpStatusCode.InternalServerError, createResponse.status)
+        assertTrue(getResponse.bodyAsText().contains("档案读取失败"))
+    }
+
+    @Test
+    fun `生效配置读取失败返回明确的 500`() = testApplication {
+        val repository = FaultyProfileRepository(newRepository()).apply { failActiveProfile = true }
+        val controller = startAgent(profileRepository = repository)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/profiles") { jsonBody(PROFILE_BODY) }
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+        assertTrue(response.bodyAsText().contains("生效配置读取失败"))
+    }
+
+    @Test
+    fun `切换或删除失败返回明确的 500`() = testApplication {
+        val repository = FaultyProfileRepository(newRepository()).apply {
+            saveProfile(profile(id = "p1"))
+            failActivate = true
+            failDelete = true
+        }
+        val controller = startAgent(profileRepository = repository)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+        val client = authorizedClient(cookie)
+
+        val activateResponse = client.post("/api/profiles/p1/activate")
+        val deleteResponse = client.delete("/api/profiles/p1")
+
+        assertEquals(HttpStatusCode.InternalServerError, activateResponse.status)
+        assertEquals(HttpStatusCode.InternalServerError, deleteResponse.status)
+        assertTrue(activateResponse.bodyAsText().contains("档案切换失败"))
+        assertTrue(deleteResponse.bodyAsText().contains("档案删除失败"))
     }
 
     @Test
@@ -456,6 +565,39 @@ class ProfileRoutesTest {
         override fun decrypt(encoded: String): String = encoded.removePrefix("enc:").reversed()
 
         override fun reset() = Unit
+    }
+
+    /** 可按操作注入失败的档案仓库；保存正常走内存实现。 */
+    private class FaultyProfileRepository(
+        private val delegate: ProfileRepository,
+    ) : ProfileRepository {
+        var failListProfiles: Boolean = false
+        var failListSummaries: Boolean = false
+        var failActiveProfile: Boolean = false
+        var failActivate: Boolean = false
+        var failDelete: Boolean = false
+
+        override fun listProfiles(): List<LlmProfile> =
+            if (failListProfiles) error("boom") else delegate.listProfiles()
+
+        override fun listSummaries() = if (failListSummaries) {
+            error("boom")
+        } else {
+            delegate.listSummaries()
+        }
+
+        override fun activeProfile(): LlmProfile? =
+            if (failActiveProfile) error("boom") else delegate.activeProfile()
+
+        override fun activeProfileId(): String? = delegate.activeProfileId()
+
+        override fun saveProfile(profile: LlmProfile): LlmProfile = delegate.saveProfile(profile)
+
+        override fun activateProfile(id: String): Boolean =
+            if (failActivate) error("boom") else delegate.activateProfile(id)
+
+        override fun deleteProfile(id: String): Boolean =
+            if (failDelete) error("boom") else delegate.deleteProfile(id)
     }
 
     private class ValidationFailingProfileRepository : ProfileRepository {
