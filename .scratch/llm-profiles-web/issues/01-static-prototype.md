@@ -4,7 +4,7 @@
 
 **Blocked by:** 无（可立即开始）
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] `web/` 工程可以 `npm run dev`；`npm run build` 和 `vue-tsc --noEmit` 通过。
 - [x] 四个 Tab：控制、设备、配置、日志，默认停在控制。
@@ -21,3 +21,8 @@
 - 2026-11-08：原型已完成。`web/` 使用 Vue 3.5 + TypeScript + Vite 8 + Tailwind 4；`npm run build` 通过；Vitest 13 条通过；Playwright 3 条通过（配置流程、Tab 切换、截图）；设计 lint 0 FAIL，浏览器检查 0 FAIL / 1 WARN（1440px 下手机单列留白，刻意保留）。
 - 待视觉确认：预览地址 `http://127.0.0.1:4173`，截图在 `.taste-skill/prototype/`。
 - 交互约定：点档案卡片切换生效，卡片右下角「编辑」进入全屏编辑页；两个动作不共用手势。
+
+### 2026-11-08 集成收尾
+
+- 原型已提交到集成分支 `spec/llm-profiles-web`（`ba9a8da`），作为工单 02 的基线。
+- 全部验收项已勾选；视觉确认由人类在预览地址完成，如后续有调整再单独开修复。

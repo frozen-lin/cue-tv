@@ -57,10 +57,12 @@ class TvAgentServerTest {
 
         val page = pairingClient().get("/")
         assertEquals(HttpStatusCode.OK, page.status)
-        assertTrue(page.bodyAsText().contains("发送"))
+        assertTrue(page.bodyAsText().contains("/assets/"), "首页应引用 Vite 构建资源")
         assertEquals("nosniff", page.headers["X-Content-Type-Options"])
         val csp = assertNotNull(page.headers["Content-Security-Policy"])
+        assertTrue(csp.contains("font-src 'self'"), "字体必须只允许同源加载")
         assertTrue(csp.contains("script-src 'self'"), "脚本必须只允许同源加载")
+        assertTrue(csp.contains("style-src 'self'"), "样式必须只允许同源加载")
         assertFalse(csp.contains("unsafe-inline"), "CSS/JS 已外置，不应再允许内联执行")
 
         val ws = websocketClient().openSession(cookie)
@@ -395,14 +397,18 @@ internal fun ApplicationTestBuilder.pairingClient(): HttpClient = createClient {
 }
 
 /**
- * 首页已拆分为 HTML、CSS 和 JS；测试断言用户可见内容时读取完整资源包。
+ * 首页只包含 Vue 挂载点和 Vite 资源引用；测试断言用户可见内容时读取完整资源包。
  */
 internal suspend fun ApplicationTestBuilder.webBundle(): String {
     val client = pairingClient()
     val html = client.get("/").bodyAsText()
-    val css = client.get("/app.css").bodyAsText()
-    val js = client.get("/app.js").bodyAsText()
-    return "$html\n$css\n$js"
+    val assetPaths = Regex("""(?:src|href)="(/assets/[^"]+)"""")
+        .findAll(html)
+        .map { it.groupValues[1] }
+        .filter { it.endsWith(".js") || it.endsWith(".css") }
+        .toList()
+    val assets = assetPaths.map { path -> client.get(path).bodyAsText() }
+    return (listOf(html) + assets).joinToString("\n")
 }
 
 internal fun ApplicationTestBuilder.websocketClient(): HttpClient = createClient {

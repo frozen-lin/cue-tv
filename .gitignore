@@ -7,6 +7,9 @@ local.properties
 *.apk
 *.aab
 
+# Vite 构建产物，由 Gradle 的 processResources 调用 npm run build 生成
+/server/src/main/resources/web/
+
 # Phase 0 产物可能包含运行时凭证，不纳入版本控制
 docs/phase0-artifacts/
 

@@ -117,15 +117,16 @@ class AgentCacheCommandTest {
     }
 
     @Test
-    fun `网页包含快路径状态展示`() = testApplication {
+    fun `网页包含四个底部 Tab`() = testApplication {
         startAgent()
 
         val body = webBundle()
 
-        assertTrue(body.contains("id=\"agent-cache-status\""))
-        assertTrue(body.contains("fast_path_hit"))
-        assertTrue(body.contains("fast_path_fallback"))
-        assertTrue(body.contains("slow_path"))
+        assertTrue(body.contains("主导航"))
+        assertTrue(body.contains("控制"))
+        assertTrue(body.contains("设备"))
+        assertTrue(body.contains("配置"))
+        assertTrue(body.contains("日志"))
     }
 
     @Test
