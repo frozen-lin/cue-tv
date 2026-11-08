@@ -79,6 +79,16 @@ describe('validateProfileForm', () => {
     expect(errors.apiKey).toBe('更换端点主机后必须重新填写 API Key')
   })
 
+  it('端点非法时只提示端点错误，不叠加更换主机提示', () => {
+    const errors = validateProfileForm(
+      { ...base, apiKey: '', endpoint: 'https://' },
+      savedProfile,
+      { requireModel: false },
+    )
+    expect(errors.endpoint).toBeDefined()
+    expect(errors.apiKey).toBeUndefined()
+  })
+
   it('本地端点主机变化不要求 Key', () => {
     const errors = validateProfileForm(
       { ...base, apiKey: '', endpoint: 'http://10.0.0.8:11434/v1' },

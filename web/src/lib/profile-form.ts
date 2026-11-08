@@ -1,4 +1,9 @@
-import { endpointAuthority, isLocalEndpoint, isValidEndpoint } from './models'
+import {
+  endpointAuthority,
+  isLocalEndpoint,
+  isPublicHttpEndpoint,
+  isValidEndpoint,
+} from './models'
 
 export interface ProfileFormValues {
   name: string
@@ -48,8 +53,11 @@ export function validateProfileForm(
   const errors: Record<string, string> = {}
   const endpoint = values.endpoint.trim()
   const apiKey = values.apiKey.trim()
+  const endpointValid = isValidEndpoint(endpoint)
   const local = isLocalEndpoint(endpoint)
+  // 端点本身不合法时不推断 authority，避免叠加“更换主机”的误报。
   const authorityChanged =
+    endpointValid &&
     context.isEdit &&
     context.savedEndpoint !== null &&
     endpointAuthority(endpoint) !== endpointAuthority(context.savedEndpoint)
@@ -58,13 +66,13 @@ export function validateProfileForm(
   if (!values.name.trim()) {
     errors.name = '档案名不能为空'
   }
-  if (!isValidEndpoint(endpoint)) {
+  if (!endpointValid) {
     errors.endpoint = '请输入合法的 http:// 或 https:// 地址'
-  } else if (!local && isPublicHttpEndpoint(endpoint)) {
+  } else if (isPublicHttpEndpoint(endpoint)) {
     // 与服务端校验保持一致：HTTP 只允许局域网或本机地址。
     errors.endpoint = '公网端点必须使用 https://，HTTP 仅允许局域网或本机地址'
   }
-  if (!local && !apiKey) {
+  if (endpointValid && !local && !apiKey) {
     if (authorityChanged) {
       errors.apiKey = '更换端点主机后必须重新填写 API Key'
     } else if (!canReuseSavedKey) {
@@ -75,12 +83,4 @@ export function validateProfileForm(
     errors.model = '请选择一个模型'
   }
   return errors
-}
-
-function isPublicHttpEndpoint(endpoint: string): boolean {
-  try {
-    return new URL(endpoint).protocol === 'http:'
-  } catch {
-    return false
-  }
 }

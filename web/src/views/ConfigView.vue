@@ -17,6 +17,7 @@ const view = ref<'list' | 'providers' | 'edit'>('list')
 const editingId = ref<string | null>(null)
 const selectedPreset = ref<ProviderPreset | null>(null)
 const deleting = ref<LlmProfile | null>(null)
+const deletingBusy = ref(false)
 const activatingId = ref<string | null>(null)
 
 const otherProfiles = computed(() => profiles.value.filter((profile) => !profile.active))
@@ -80,17 +81,22 @@ function requestDelete(profile: LlmProfile) {
 }
 
 async function confirmDelete() {
-  if (!deleting.value) {
+  if (!deleting.value || deletingBusy.value) {
     return
   }
   const name = deleting.value.name
+  deletingBusy.value = true
   try {
     await remove(deleting.value.id)
     deleting.value = null
     closeEdit()
     toast.show(`已删除「${name}」`)
   } catch (cause) {
+    // 关闭遮罩后再提示，确保 toast 可见。
+    deleting.value = null
     toast.show(messageOf(cause, '删除档案失败，请重试'))
+  } finally {
+    deletingBusy.value = false
   }
 }
 </script>
@@ -154,7 +160,7 @@ async function confirmDelete() {
     </section>
 
     <section
-      v-else
+      v-else-if="!error"
       class="mt-4 rounded-card border border-dashed border-control p-5 text-center"
     >
       <p class="text-[14px] text-muted">还没有配置档案</p>
@@ -205,6 +211,7 @@ async function confirmDelete() {
       title="删除配置档案"
       :message="`删除「${deleting?.name ?? ''}」后无法恢复。如果它正在生效，会自动切换到下一份档案。`"
       confirm-label="删除"
+      :busy="deletingBusy"
       danger
       @confirm="confirmDelete"
       @cancel="deleting = null"

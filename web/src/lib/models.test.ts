@@ -4,6 +4,7 @@ import {
   filterModels,
   isChatModel,
   isLocalEndpoint,
+  isPublicHttpEndpoint,
   isValidEndpoint,
 } from './models'
 
@@ -63,8 +64,23 @@ describe('isValidEndpoint', () => {
     expect(isValidEndpoint('https://api.deepseek.com#x')).toBe(false)
   })
 
+  it('拒绝带用户信息的地址', () => {
+    expect(isValidEndpoint('https://user:pass@api.deepseek.com')).toBe(false)
+  })
+
   it('拒绝非 http 协议', () => {
     expect(isValidEndpoint('ftp://api.deepseek.com')).toBe(false)
+  })
+})
+
+describe('isPublicHttpEndpoint', () => {
+  it('公网 HTTP 端点需要改为 https', () => {
+    expect(isPublicHttpEndpoint('http://api.deepseek.com')).toBe(true)
+    expect(isPublicHttpEndpoint('https://api.deepseek.com')).toBe(false)
+  })
+
+  it('局域网 HTTP 端点允许', () => {
+    expect(isPublicHttpEndpoint('http://192.168.1.10:11434/v1')).toBe(false)
   })
 })
 

@@ -121,8 +121,15 @@ export async function installFakeServer(
       if (options.saveStatus) {
         return json(route, { error: options.saveError ?? '保存失败' }, options.saveStatus)
       }
+      const input = body ?? {}
+      if (
+        !String(input.apiKey ?? '').trim() &&
+        !isLocalEndpoint(String(input.endpoint ?? ''))
+      ) {
+        return json(route, { error: '云端端点必须填写 API Key' }, 400)
+      }
       const id = `p-${++sequence}`
-      profiles = activate(profiles, id, writeProfile(id, body ?? {}, null))
+      profiles = activate(profiles, id, writeProfile(id, input, null))
       return json(route, listResponse(profiles))
     }
 
@@ -138,7 +145,25 @@ export async function installFakeServer(
         if (!existing) {
           return json(route, { error: '档案不存在' }, 404)
         }
-        profiles = activate(profiles, id, writeProfile(id, body ?? {}, existing))
+        const input = body ?? {}
+        const nextEndpoint = String(input.endpoint ?? '').trim()
+        const nextKey = String(input.apiKey ?? '').trim()
+        const canReuseKey =
+          existing.hasApiKey && sameAuthority(existing.endpoint, nextEndpoint)
+        if (!nextKey && !isLocalEndpoint(nextEndpoint) && !canReuseKey) {
+          const authorityChanged = !sameAuthority(existing.endpoint, nextEndpoint)
+          return json(
+            route,
+            {
+              error:
+                authorityChanged && existing.hasApiKey
+                  ? '更换端点主机或端口时必须重新填写 API Key'
+                  : '云端端点必须填写 API Key',
+            },
+            400,
+          )
+        }
+        profiles = activate(profiles, id, writeProfile(id, input, existing))
         return json(route, listResponse(profiles))
       }
 
@@ -223,6 +248,33 @@ function maskKey(raw: string): string {
     return `${raw.slice(0, 2)}****`
   }
   return `${raw.slice(0, 3)}****${raw.slice(-4)}`
+}
+
+function sameAuthority(first: string, second: string): boolean {
+  try {
+    const a = new URL(first)
+    const b = new URL(second)
+    return a.protocol === b.protocol && a.host === b.host
+  } catch {
+    return false
+  }
+}
+
+function isLocalEndpoint(endpoint: string): boolean {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    if (host === 'localhost' || host.endsWith('.local')) {
+      return true
+    }
+    if (host === '::1' || host.startsWith('fe80:')) {
+      return true
+    }
+    return /^(10|127)\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  } catch {
+    return false
+  }
 }
 
 function parseBody(raw: string | null): Record<string, unknown> | null {

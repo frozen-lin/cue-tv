@@ -9,7 +9,7 @@ import { presetById } from '../lib/providers'
 import {
   planModelCatalogRequest,
 } from '../lib/model-catalog'
-import { endpointAuthority, isLocalEndpoint } from '../lib/models'
+import { endpointAuthority, isLocalEndpoint, isValidEndpoint } from '../lib/models'
 import {
   isProfileFormDirty,
   profileFormSnapshot,
@@ -51,10 +51,29 @@ const testResult = ref<ConnectionTestResult | null>(null)
 const errors = ref<Record<string, string>>({})
 const showDiscard = ref(false)
 
-const providerName = computed(() => presetById(providerId.value)?.name ?? '自定义端点')
+/**
+ * 端点 authority 仍与所选预设一致时才保留 providerId。
+ * 用户把端点改到其他主机后，让服务端按 host 重新推断厂商策略。
+ */
+const effectiveProviderId = computed(() => {
+  if (!providerId.value) {
+    return null
+  }
+  const preset = presetById(providerId.value)
+  if (!preset?.endpoint) {
+    return null
+  }
+  return endpointAuthority(endpoint.value) === endpointAuthority(preset.endpoint)
+    ? providerId.value
+    : null
+})
+
+const effectivePreset = computed(() => presetById(effectiveProviderId.value))
+const providerName = computed(() => effectivePreset.value?.name ?? '自定义端点')
 const local = computed(() => isLocalEndpoint(endpoint.value))
 const endpointChanged = computed(
   () =>
+    isValidEndpoint(endpoint.value) &&
     isEdit.value &&
     savedEndpoint.value !== null &&
     endpointAuthority(endpoint.value) !== endpointAuthority(savedEndpoint.value),
@@ -70,7 +89,7 @@ const keyHint = computed(() =>
     ? '只写不读，界面只显示掩码；留空表示保留已保存的 Key'
     : '只写不读，界面只显示掩码',
 )
-const recommendedModel = computed(() => props.preset?.recommendedModel ?? '')
+const recommendedModel = computed(() => effectivePreset.value?.recommendedModel ?? '')
 
 const formValues = computed<ProfileFormValues>(() => ({
   name: name.value,
@@ -150,7 +169,7 @@ async function runTest() {
     const plan = planModelCatalogRequest({
       profileId: existing.value?.id ?? null,
       savedEndpoint: existing.value?.endpoint ?? null,
-      providerId: providerId.value,
+      providerId: effectiveProviderId.value,
       endpoint: endpoint.value,
       apiKey: apiKey.value,
       refresh: true,
@@ -179,7 +198,7 @@ async function submit() {
     const saved = await save({
       id: existing.value?.id,
       name: name.value,
-      providerId: providerId.value,
+      providerId: effectiveProviderId.value,
       endpoint: endpoint.value,
       apiKey: apiKey.value,
       model: model.value,
@@ -221,13 +240,6 @@ function requestDelete() {
 
     <main class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[480px] px-4 pt-4 pb-6">
-        <p
-          v-if="errors.form"
-          class="rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
-        >
-          {{ errors.form }}
-        </p>
-
         <section class="mt-4">
           <label for="profile-name" class="text-[13px] text-faint">档案名</label>
           <input
@@ -245,8 +257,8 @@ function requestDelete() {
               {{ providerName }}
             </span>
             <a
-              v-if="preset?.keyUrl && !isEdit"
-              :href="preset.keyUrl"
+              v-if="effectivePreset?.keyUrl && !isEdit"
+              :href="effectivePreset.keyUrl"
               target="_blank"
               rel="noreferrer"
               class="text-accent hover:underline"
@@ -302,7 +314,7 @@ function requestDelete() {
         <div class="mt-6">
           <ModelPicker
             v-model="model"
-            :provider-id="providerId"
+            :provider-id="effectiveProviderId"
             :endpoint="endpoint"
             :api-key="apiKey"
             :profile-id="existing?.id ?? null"
@@ -355,6 +367,13 @@ function requestDelete() {
 
     <footer class="safe-bottom shrink-0 border-t border-line bg-ground">
       <div class="mx-auto w-full max-w-[480px] px-4 py-3">
+        <p
+          v-if="errors.form"
+          role="alert"
+          class="mb-2 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+        >
+          {{ errors.form }}
+        </p>
         <button
           type="button"
           class="h-11 w-full rounded-control bg-ink text-[14px] font-medium text-ground disabled:opacity-40"

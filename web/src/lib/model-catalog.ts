@@ -3,7 +3,12 @@ import type {
   ModelCatalogInput,
   ModelCatalogResult,
 } from '../api/types'
-import { endpointAuthority, isLocalEndpoint, isValidEndpoint } from './models'
+import {
+  endpointAuthority,
+  isLocalEndpoint,
+  isPublicHttpEndpoint,
+  isValidEndpoint,
+} from './models'
 
 export interface ModelCatalogPlanInput {
   profileId: string | null
@@ -31,6 +36,12 @@ export function planModelCatalogRequest(input: ModelCatalogPlanInput): ModelCata
   const apiKey = input.apiKey.trim()
   if (!isValidEndpoint(endpoint)) {
     return { request: null, blockedReason: '请输入合法的端点地址' }
+  }
+  if (isPublicHttpEndpoint(endpoint)) {
+    return {
+      request: null,
+      blockedReason: '公网端点必须使用 https://，HTTP 仅允许局域网或本机地址',
+    }
   }
 
   const savedEndpoint = input.savedEndpoint?.trim() ?? ''

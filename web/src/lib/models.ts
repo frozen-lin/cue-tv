@@ -62,9 +62,20 @@ export function isValidEndpoint(endpoint: string): boolean {
     return (
       (url.protocol === 'http:' || url.protocol === 'https:') &&
       Boolean(url.hostname) &&
+      !url.username &&
+      !url.password &&
       !url.search &&
       !url.hash
     )
+  } catch {
+    return false
+  }
+}
+
+/** 公网 HTTP 端点会被服务端拒绝；本地或局域网 HTTP 允许。 */
+export function isPublicHttpEndpoint(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).protocol === 'http:' && !isLocalEndpoint(endpoint)
   } catch {
     return false
   }

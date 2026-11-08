@@ -18,6 +18,21 @@ function messageOf(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback
 }
 
+/** 服务端返回 200 但列表异常时，用草稿兜底，避免把已保存误报为失败。 */
+function fallbackProfile(draft: ProfileDraft): LlmProfile {
+  return {
+    id: draft.id ?? 'pending',
+    name: draft.name.trim() || '未命名档案',
+    providerId: draft.providerId,
+    endpoint: draft.endpoint.trim(),
+    model: draft.model.trim(),
+    maskedApiKey: '',
+    hasApiKey: Boolean(draft.apiKey.trim()),
+    active: true,
+    configured: true,
+  }
+}
+
 /**
  * 配置档案仓库。
  *
@@ -52,14 +67,15 @@ export function useProfiles() {
     error.value = ''
     applyList(await api.saveProfile(draft))
     loaded.value = true
-    const saved =
+    // 更新时优先按 ID 定位，避免服务端未自动激活时返回错误档案。
+    return (
+      (draft.id
+        ? profiles.value.find((profile) => profile.id === draft.id)
+        : undefined) ??
       activeProfile.value ??
-      profiles.value.find((profile) => profile.id === draft.id) ??
-      null
-    if (!saved) {
-      throw new Error('保存成功，但未读取到档案')
-    }
-    return saved
+      profiles.value.find((profile) => profile.name.trim() === draft.name.trim()) ??
+      fallbackProfile(draft)
+    )
   }
 
   async function activate(id: string) {

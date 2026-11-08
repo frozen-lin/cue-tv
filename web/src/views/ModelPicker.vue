@@ -73,6 +73,16 @@ const sourceHint = computed(() => {
     const time = fetchedAt.value ? ` · ${formatRelative(fetchedAt.value)}` : ''
     return `${label} ${models.value.length} 个模型${time}`
   }
+  const plan = planFor(false)
+  if (plan.blockedReason) {
+    if (plan.blockedReason === '请先填写 API Key' && !props.profileId) {
+      return '填写 Key 后自动拉取'
+    }
+    if (plan.blockedReason.includes('端点路径')) {
+      return '端点路径已修改，保存后可继续使用已保存的 Key'
+    }
+    return plan.blockedReason
+  }
   if (local.value) {
     return '本地端点无需 Key，可直接拉取'
   }
@@ -83,6 +93,11 @@ const sourceHint = computed(() => {
 })
 
 async function loadModels(refresh = false) {
+  // 手动刷新优先于待执行的自动拉取，避免缓存请求覆盖刷新结果。
+  if (timer) {
+    window.clearTimeout(timer)
+    timer = undefined
+  }
   const plan = planFor(refresh)
   if (!plan.request) {
     if (refresh) {

@@ -224,6 +224,98 @@ test('手动刷新模型时绕过缓存', async ({ page }) => {
   expect(modelRequests.at(-1)?.body).toMatchObject({ refresh: true })
 })
 
+test('编辑已有档案留空 Key 时沿用旧 Key', async ({ page }) => {
+  const server = await installFakeServer(page, {
+    profiles: [sampleProfile()],
+  })
+  await openConfig(page)
+
+  await page.getByRole('button', { name: '编辑' }).click()
+  await page.getByLabel('档案名').fill('DeepSeek 家用')
+  await page.getByRole('button', { name: '保存并启用' }).click()
+
+  await expect(page.getByText('已保存并启用')).toBeVisible()
+  const updateRequest = server.requests.find(
+    (request) => request.method === 'PUT' && request.path === '/api/profiles/p-deepseek',
+  )
+  expect(updateRequest?.body).toMatchObject({ apiKey: '', name: 'DeepSeek 家用' })
+  expect(server.profiles()[0]).toMatchObject({
+    name: 'DeepSeek 家用',
+    maskedApiKey: 'sk-***abcd',
+    hasApiKey: true,
+  })
+})
+
+test('编辑已有档案时用已保存 Key 拉取模型', async ({ page }) => {
+  const server = await installFakeServer(page, {
+    profiles: [sampleProfile()],
+  })
+  await openConfig(page)
+
+  await page.getByRole('button', { name: '编辑' }).click()
+  await expect(page.getByRole('button', { name: /deepseek-v4-pro/ })).toBeVisible({
+    timeout: 8000,
+  })
+
+  const modelRequest = server.requests.find(
+    (request) => request.path === '/api/models',
+  )
+  expect(modelRequest?.body).toMatchObject({
+    profileId: 'p-deepseek',
+    apiKey: '',
+    refresh: false,
+  })
+})
+
+test('点击其他档案切换生效', async ({ page }) => {
+  const server = await installFakeServer(page, {
+    profiles: [
+      sampleProfile(),
+      sampleProfile({
+        id: 'p-local',
+        name: '本地 Ollama',
+        providerId: 'ollama',
+        endpoint: 'http://192.168.1.10:11434/v1',
+        model: 'qwen2.5:7b',
+        maskedApiKey: '',
+        hasApiKey: false,
+        active: false,
+        configured: false,
+      }),
+    ],
+  })
+  await openConfig(page)
+
+  await page.getByRole('button', { name: /本地 Ollama/ }).click()
+  await expect(page.getByText('已切换到「本地 Ollama」')).toBeVisible()
+  expect(
+    server.requests.some(
+      (request) =>
+        request.method === 'POST' && request.path === '/api/profiles/p-local/activate',
+    ),
+  ).toBe(true)
+  expect(server.profiles().find((profile) => profile.active)?.id).toBe('p-local')
+})
+
+test('保存遇到 429 时提示并保留输入', async ({ page }) => {
+  await installFakeServer(page, {
+    saveStatus: 429,
+    saveError: '请求过于频繁，请稍后再试',
+  })
+  await openConfig(page)
+
+  await page.getByRole('button', { name: '新增档案' }).first().click()
+  await page.getByRole('button', { name: /^DeepSeek/ }).click()
+  await page.getByLabel('API Key').fill('sk-e2e-test')
+  await expect(page.getByRole('button', { name: /deepseek-v4-pro/ })).toBeVisible({
+    timeout: 8000,
+  })
+
+  await page.getByRole('button', { name: '保存并启用' }).click()
+  await expect(page.getByText('请求过于频繁，请稍后再试')).toBeVisible()
+  await expect(page.getByLabel('API Key')).toHaveValue('sk-e2e-test')
+})
+
 test('四个 Tab 可以切换', async ({ page }) => {
   await installFakeServer(page)
   await page.goto('/')

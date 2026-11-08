@@ -113,6 +113,19 @@ describe('planModelCatalogRequest', () => {
     expect(plan.request).toBeNull()
     expect(plan.blockedReason).toBe('请输入合法的端点地址')
   })
+
+  it('公网 HTTP 端点阻止请求', () => {
+    const plan = planModelCatalogRequest({
+      profileId: null,
+      savedEndpoint: null,
+      providerId: null,
+      endpoint: 'http://api.deepseek.com',
+      apiKey: 'sk-test',
+      refresh: false,
+    })
+    expect(plan.request).toBeNull()
+    expect(plan.blockedReason).toContain('https://')
+  })
 })
 
 describe('friendlyModelCatalogMessage', () => {
