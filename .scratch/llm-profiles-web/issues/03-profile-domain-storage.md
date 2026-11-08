@@ -18,4 +18,5 @@
 ## Comments
 
 - 2026-11-08：实现完成。core 新增 `LlmProfile`、`ProfileRepository`、`ProfileStore`、`DefaultProfileRepository` 和 `ProfileBackedSettingsRepository`；app 新增 `SharedPreferencesProfileStore` 与 `EncryptedProfileRepository`，每份 Key 独立 AES-256-GCM 加密。已覆盖生效唯一、删除回退、本地空 Key、端点 authority 变化不复用 Key、旧键清理、运行时读取生效档案。
-- 验证：`./gradlew test` 通过；core 新增测试 51 条，app 新增测试 11 条；core 行覆盖率 89.5%，新增 settings 类行覆盖率均不低于 87.5%；app 新增存储类行覆盖率 94.7% / 100%。Android Keystore 实现仍由既有 Android 胶水层提供，JVM 单测用假 cipher 覆盖仓库逻辑。
+- 验证：`./gradlew test` 通过；core 行覆盖率 89.5%，新增 settings 类行覆盖率均不低于 87.5%；app 新增存储类行覆盖率 95.8% / 100%。Android Keystore 实现仍由既有 Android 胶水层提供，JVM 单测用假 cipher 覆盖仓库逻辑。
+- 审查修复：本地端点空 Key 现在可以真正构造 LLM 客户端（空 Key 不发送 Authorization 头）；单条密文损坏只清理该条，全部失败才重置 Keystore 密钥；损坏快照先备份原始数据；Key 复用规则统一到 `LlmApiKeyResolver`；配置接口将档案校验错误映射为 400。
