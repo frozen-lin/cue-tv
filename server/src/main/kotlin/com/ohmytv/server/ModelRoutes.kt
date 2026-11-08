@@ -1,5 +1,6 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.llm.ModelCatalogProviders
 import com.ohmytv.core.llm.ModelCatalogQuery
 import com.ohmytv.core.llm.ModelCatalogResult
 import com.ohmytv.core.settings.LlmEndpoint
@@ -18,7 +19,6 @@ import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
 
 private const val MAX_MODELS_BODY_BYTES: Int = 8 * 1024
-private val WORKSPACE_ID_PATTERN = Regex("^[A-Za-z0-9-]{1,64}$")
 
 /**
  * 模型目录请求。
@@ -78,7 +78,7 @@ private suspend fun ApplicationCall.resolveModelCatalogQuery(
     request: ModelCatalogRequestDto,
 ): ModelCatalogQuery? {
     val workspaceId = request.workspaceId?.trim()?.takeIf { it.isNotEmpty() }
-    if (workspaceId != null && !WORKSPACE_ID_PATTERN.matches(workspaceId)) {
+    if (workspaceId != null && !ModelCatalogProviders.isValidWorkspaceId(workspaceId)) {
         respondApiError(HttpStatusCode.BadRequest, "Workspace ID 格式不正确")
         return null
     }

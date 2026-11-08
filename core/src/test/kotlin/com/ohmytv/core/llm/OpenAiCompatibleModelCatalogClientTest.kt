@@ -27,6 +27,7 @@ class OpenAiCompatibleModelCatalogClientTest {
                     {"object":"list","data":[
                       {"id":"model-a","object":"model","owned_by":"vendor"},
                       {"id":"model-b"},
+                      {"id":" model-c "},
                       {"id":"  "},
                       {"object":"model"},
                       42,
@@ -41,7 +42,7 @@ class OpenAiCompatibleModelCatalogClientTest {
                 ModelCatalogRequest(endpoint = "${server.baseUrl}/v1", apiKey = "test-key"),
             )
 
-            assertEquals(listOf("model-a", "model-b"), models)
+            assertEquals(listOf("model-a", "model-b", "model-c"), models)
             val request = server.requests.single()
             assertEquals("GET", request.method)
             assertEquals("/v1/models", request.path)
@@ -399,6 +400,67 @@ class OpenAiCompatibleModelCatalogClientTest {
 
                 assertEquals(listOf("compatible-model"), models)
                 assertTrue(native.requests.isEmpty())
+            }
+        } finally {
+            native.close()
+        }
+    }
+
+    @Test
+    fun `DashScope 兼容接口认证失败时不回退`() = runTest {
+        val native = StubServer {
+            StubResponse(200, """{"output":{"models":[{"model":"native-model"}]}}""")
+        }
+        try {
+            StubServer { StubResponse(401, "unauthorized") }.use { compatible ->
+                val client = OpenAiCompatibleModelCatalogClient(
+                    dashScopeNativeEndpoint = DashScopeNativeEndpointResolver { _, _ ->
+                        "${native.baseUrl}/api/v1/models"
+                    },
+                )
+
+                val error = assertFailsWith<ModelCatalogException> {
+                    client.listModels(
+                        ModelCatalogRequest(
+                            endpoint = "${compatible.baseUrl}/compatible-mode/v1",
+                            apiKey = "key",
+                            providerId = ModelCatalogProviders.DASHSCOPE,
+                            workspaceId = "workspace-1",
+                        ),
+                    )
+                }
+
+                assertEquals(ModelCatalogErrorCode.UNAUTHORIZED, error.errorCode)
+                assertTrue(native.requests.isEmpty())
+            }
+        } finally {
+            native.close()
+        }
+    }
+
+    @Test
+    fun `DashScope 原生认证失败时保留错误分类`() = runTest {
+        val native = StubServer { StubResponse(401, "unauthorized") }
+        try {
+            StubServer { StubResponse(404, "not found") }.use { compatible ->
+                val client = OpenAiCompatibleModelCatalogClient(
+                    dashScopeNativeEndpoint = DashScopeNativeEndpointResolver { _, _ ->
+                        "${native.baseUrl}/api/v1/models"
+                    },
+                )
+
+                val error = assertFailsWith<ModelCatalogException> {
+                    client.listModels(
+                        ModelCatalogRequest(
+                            endpoint = "${compatible.baseUrl}/compatible-mode/v1",
+                            apiKey = "key",
+                            providerId = ModelCatalogProviders.DASHSCOPE,
+                            workspaceId = "workspace-1",
+                        ),
+                    )
+                }
+
+                assertEquals(ModelCatalogErrorCode.UNAUTHORIZED, error.errorCode)
             }
         } finally {
             native.close()

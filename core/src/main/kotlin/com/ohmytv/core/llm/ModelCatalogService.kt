@@ -31,11 +31,12 @@ data class ModelCatalogResult(
     val message: String? = null,
 )
 
-/** 缓存键包含档案、端点和 Key 指纹；Key 变化后自然失效。 */
+/** 缓存键包含档案、端点、工作区和 Key 指纹；任一变化后自然失效。 */
 data class ModelCatalogCacheKey(
     val profileId: String,
     val endpoint: String,
     val providerId: String?,
+    val workspaceId: String?,
     val apiKeyFingerprint: String,
 )
 
@@ -125,6 +126,8 @@ class ModelCatalogService(
                     profileId = profileId,
                     endpoint = query.endpoint.trim(),
                     providerId = query.providerId,
+                    // workspaceId 由请求临时传入，切换工作区后必须重新拉取。
+                    workspaceId = query.workspaceId?.trim()?.takeIf { it.isNotEmpty() },
                     apiKeyFingerprint = ModelCatalogCache.fingerprint(query.apiKey.trim()),
                 )
             }

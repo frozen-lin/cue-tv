@@ -110,6 +110,13 @@ class OpenAiCompatibleModelCatalogClient(
         val compatibleError = try {
             return parseOpenAiModels(get(compatibleUrl, request.apiKey))
         } catch (error: ModelCatalogException) {
+            // 只有“接口不存在/响应异常/空目录”才回退；认证失败、超时和网络错误直接返回，
+            // 避免把同一个 Key 发往第二个主机，或重复等待一次超时。
+            if (error.errorCode != ModelCatalogErrorCode.BAD_RESPONSE &&
+                error.errorCode != ModelCatalogErrorCode.EMPTY_CATALOG
+            ) {
+                throw error
+            }
             error
         }
         val region = ModelCatalogProviders.dashScopeRegion(request.endpoint)
@@ -123,6 +130,19 @@ class OpenAiCompatibleModelCatalogClient(
         return try {
             fetchDashScopeNative(nativeUrl, request.apiKey)
         } catch (error: CancellationException) {
+            throw error
+        } catch (error: ModelCatalogException) {
+            // 原生接口仍不可用且属于“接口不存在/响应异常/空目录”时，才引导手输；
+            // 认证、超时、网络和响应过大保留原错误分类，方便前端展示真实原因。
+            if (error.errorCode == ModelCatalogErrorCode.BAD_RESPONSE ||
+                error.errorCode == ModelCatalogErrorCode.EMPTY_CATALOG
+            ) {
+                throw ModelCatalogException(
+                    ModelCatalogErrorCode.MANUAL_INPUT_REQUIRED,
+                    "DashScope 模型目录拉取失败，请手动输入模型名",
+                    error,
+                )
+            }
             throw error
         } catch (error: Exception) {
             throw ModelCatalogException(
@@ -180,7 +200,7 @@ class OpenAiCompatibleModelCatalogClient(
             )
         val models = data.mapNotNull { element ->
             val id = ((element as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull
-            id?.takeIf { it.isNotBlank() }
+            id?.trim()?.takeIf { it.isNotEmpty() }
         }.distinct()
         if (models.isEmpty()) {
             throw ModelCatalogException(
@@ -215,7 +235,7 @@ class OpenAiCompatibleModelCatalogClient(
             )
         val ids = models.mapNotNull { element ->
             val id = ((element as? JsonObject)?.get("model") as? JsonPrimitive)?.contentOrNull
-            id?.takeIf { it.isNotBlank() }
+            id?.trim()?.takeIf { it.isNotEmpty() }
         }
         val total = (output["total"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
         return DashScopePage(models = ids, total = total)

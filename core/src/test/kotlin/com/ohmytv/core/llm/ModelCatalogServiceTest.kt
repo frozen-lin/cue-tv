@@ -128,6 +128,36 @@ class ModelCatalogServiceTest {
     }
 
     @Test
+    fun `工作区变化后缓存失效`() = runTest {
+        val client = FakeCatalogClient(models = listOf("m1"))
+        val service = newService(client)
+
+        service.listModels(query(workspaceId = "workspace-1"))
+        service.listModels(query(workspaceId = "workspace-2"))
+
+        assertEquals(2, client.calls)
+    }
+
+    @Test
+    fun `手动刷新失败时仍返回缓存`() = runTest {
+        val client = FakeCatalogClient(models = listOf("cached-model"))
+        val service = newService(client)
+        service.listModels(query())
+        client.error = ModelCatalogException(
+            ModelCatalogErrorCode.UNAUTHORIZED,
+            "模型目录认证失败（HTTP 401）",
+        )
+
+        val result = service.listModels(query(forceRefresh = true))
+
+        assertEquals(listOf("cached-model"), result.models)
+        assertTrue(result.cached)
+        assertTrue(result.stale)
+        assertTrue(result.manualInput)
+        assertEquals(ModelCatalogErrorCode.UNAUTHORIZED, result.errorCode)
+    }
+
+    @Test
     fun `清空缓存后重新拉取`() = runTest {
         val client = FakeCatalogClient(models = listOf("m1"))
         val cache = ModelCatalogCache(clock)
@@ -181,12 +211,14 @@ class ModelCatalogServiceTest {
     private fun query(
         endpoint: String = "https://api.example.test/v1",
         apiKey: String = "key",
+        workspaceId: String? = null,
         cacheKey: String? = "profile-1",
         forceRefresh: Boolean = false,
     ): ModelCatalogQuery = ModelCatalogQuery(
         endpoint = endpoint,
         apiKey = apiKey,
         providerId = ModelCatalogProviders.DEEPSEEK,
+        workspaceId = workspaceId,
         cacheKey = cacheKey,
         forceRefresh = forceRefresh,
     )

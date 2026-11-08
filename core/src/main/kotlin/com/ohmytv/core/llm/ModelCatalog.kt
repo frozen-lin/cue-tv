@@ -116,12 +116,18 @@ object ModelCatalogProviders {
         }
         val host = runCatching { URI(endpoint.trim()).host?.lowercase() }.getOrNull().orEmpty()
         return when {
-            "dashscope" in host || "aliyuncs" in host -> ModelCatalogProvider.DASHSCOPE
-            "siliconflow" in host -> ModelCatalogProvider.SILICONFLOW
-            "bigmodel" in host -> ModelCatalogProvider.ZHIPU
-            "deepseek" in host -> ModelCatalogProvider.DEEPSEEK
-            "minimax" in host -> ModelCatalogProvider.MINIMAX
-            "moonshot" in host -> ModelCatalogProvider.MOONSHOT
+            // 只用精确域名匹配，避免把 dashscope.example.test 之类的主机误判为厂商端点。
+            hostMatches(host, "dashscope.aliyuncs.com") ||
+                hostMatches(host, "dashscope-us.aliyuncs.com") ||
+                hostMatches(host, "maas.aliyuncs.com") -> ModelCatalogProvider.DASHSCOPE
+
+            hostMatches(host, "siliconflow.cn") -> ModelCatalogProvider.SILICONFLOW
+            hostMatches(host, "bigmodel.cn") -> ModelCatalogProvider.ZHIPU
+            hostMatches(host, "deepseek.com") -> ModelCatalogProvider.DEEPSEEK
+            hostMatches(host, "minimax.cn") || hostMatches(host, "minimax.io") ->
+                ModelCatalogProvider.MINIMAX
+
+            hostMatches(host, "moonshot.cn") -> ModelCatalogProvider.MOONSHOT
             LlmEndpoint.isLocal(endpoint) -> ModelCatalogProvider.LOCAL
             else -> ModelCatalogProvider.CUSTOM
         }
@@ -129,12 +135,24 @@ object ModelCatalogProviders {
 
     fun dashScopeRegion(endpoint: String): DashScopeRegion {
         val host = runCatching { URI(endpoint.trim()).host?.lowercase() }.getOrNull().orEmpty()
-        return if ("dashscope-us" in host) DashScopeRegion.US else DashScopeRegion.CHINA
+        return if (hostMatches(host, "dashscope-us.aliyuncs.com")) {
+            DashScopeRegion.US
+        } else {
+            DashScopeRegion.CHINA
+        }
     }
+
+    /** Workspace ID 会拼接进主机名，只接受 DNS 标签形式的字母、数字和连字符。 */
+    fun isValidWorkspaceId(value: String): Boolean =
+        WORKSPACE_ID_PATTERN.matches(value.trim())
+
+    private fun hostMatches(host: String, domain: String): Boolean =
+        host == domain || host.endsWith(".$domain")
 }
 
-/** Workspace ID 只允许字母、数字和连字符，避免拼接进主机时被注入。 */
-private val WORKSPACE_ID_PATTERN = Regex("^[A-Za-z0-9-]{1,64}$")
+/** Workspace ID 只允许 1-63 位字母、数字和连字符，且首尾必须是字母或数字。 */
+private val WORKSPACE_ID_PATTERN =
+    Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 /** DashScope 原生模型列表默认地址；缺少合法 Workspace ID 时返回 null。 */
 internal fun defaultDashScopeNativeEndpoint(
@@ -144,6 +162,6 @@ internal fun defaultDashScopeNativeEndpoint(
     DashScopeRegion.US -> ModelCatalogProviders.DASHSCOPE_US_NATIVE_ENDPOINT
     DashScopeRegion.CHINA -> workspaceId
         ?.trim()
-        ?.takeIf { WORKSPACE_ID_PATTERN.matches(it) }
+        ?.takeIf { ModelCatalogProviders.isValidWorkspaceId(it) }
         ?.let { "https://$it.cn-beijing.maas.aliyuncs.com/api/v1/models" }
 }

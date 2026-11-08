@@ -2,6 +2,8 @@ package com.ohmytv.core.llm
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ModelCatalogProvidersTest {
 
@@ -109,6 +111,34 @@ class ModelCatalogProvidersTest {
             ModelCatalogProvider.CUSTOM,
             ModelCatalogProviders.classify(null, "https://api.example.test/v1"),
         )
+    }
+
+    @Test
+    fun `相似域名不会被识别为厂商端点`() {
+        assertEquals(
+            ModelCatalogProvider.CUSTOM,
+            ModelCatalogProviders.classify(null, "https://dashscope.example.test/v1"),
+        )
+        assertEquals(
+            ModelCatalogProvider.CUSTOM,
+            ModelCatalogProviders.classify(null, "https://my-aliyuncs.test/v1"),
+        )
+        assertEquals(
+            ModelCatalogProvider.CUSTOM,
+            ModelCatalogProviders.classify(null, "https://api.siliconflow.cn.evil.test/v1"),
+        )
+    }
+
+    @Test
+    fun `Workspace ID 只接受 DNS 标签形式`() {
+        assertTrue(ModelCatalogProviders.isValidWorkspaceId("ws-1"))
+        assertTrue(ModelCatalogProviders.isValidWorkspaceId("1"))
+        assertTrue(ModelCatalogProviders.isValidWorkspaceId("a".repeat(63)))
+        assertFalse(ModelCatalogProviders.isValidWorkspaceId(""))
+        assertFalse(ModelCatalogProviders.isValidWorkspaceId("bad/host"))
+        assertFalse(ModelCatalogProviders.isValidWorkspaceId("-bad"))
+        assertFalse(ModelCatalogProviders.isValidWorkspaceId("bad-"))
+        assertFalse(ModelCatalogProviders.isValidWorkspaceId("a".repeat(64)))
     }
 
     @Test
