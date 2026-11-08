@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronLeft, Loader2 } from 'lucide-vue-next'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import StatusDot from '../components/StatusDot.vue'
 import ModelPicker from './ModelPicker.vue'
-import { presetById, testConnection } from '../api/mock'
+import { testConnection } from '../api/profiles'
+import { presetById } from '../lib/providers'
+import {
+  planModelCatalogRequest,
+} from '../lib/model-catalog'
 import { endpointAuthority, isLocalEndpoint, isValidEndpoint } from '../lib/models'
+import {
+  isProfileFormDirty,
+  profileFormSnapshot,
+  validateProfileForm,
+  type ProfileFormContext,
+  type ProfileFormValues,
+} from '../lib/profile-form'
 import { useProfiles } from '../stores/profiles'
 import type { ConnectionTestResult, LlmProfile, ProviderPreset } from '../api/types'
 
@@ -32,19 +43,40 @@ const name = ref('')
 const endpoint = ref('')
 const apiKey = ref('')
 const model = ref('')
-const savedAuthority = ref<string | null>(null)
+const savedEndpoint = ref<string | null>(null)
 const initialSnapshot = ref('')
 const saving = ref(false)
 const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const errors = ref<Record<string, string>>({})
 const showDiscard = ref(false)
-const showDelete = ref(false)
 
-const providerName = computed(() => presetById(providerId.value)?.name ?? '自定义端点')
+/**
+ * 端点 authority 仍与所选预设一致时才保留 providerId。
+ * 用户把端点改到其他主机后，让服务端按 host 重新推断厂商策略。
+ */
+const effectiveProviderId = computed(() => {
+  if (!providerId.value) {
+    return null
+  }
+  const preset = presetById(providerId.value)
+  if (!preset?.endpoint) {
+    return null
+  }
+  return endpointAuthority(endpoint.value) === endpointAuthority(preset.endpoint)
+    ? providerId.value
+    : null
+})
+
+const effectivePreset = computed(() => presetById(effectiveProviderId.value))
+const providerName = computed(() => effectivePreset.value?.name ?? '自定义端点')
 const local = computed(() => isLocalEndpoint(endpoint.value))
 const endpointChanged = computed(
-  () => isEdit.value && endpointAuthority(endpoint.value) !== savedAuthority.value,
+  () =>
+    isValidEndpoint(endpoint.value) &&
+    isEdit.value &&
+    savedEndpoint.value !== null &&
+    endpointAuthority(endpoint.value) !== endpointAuthority(savedEndpoint.value),
 )
 const keyPlaceholder = computed(() => {
   if (existing.value?.hasApiKey) {
@@ -57,18 +89,22 @@ const keyHint = computed(() =>
     ? '只写不读，界面只显示掩码；留空表示保留已保存的 Key'
     : '只写不读，界面只显示掩码',
 )
-const recommendedModel = computed(() => props.preset?.recommendedModel ?? '')
+const recommendedModel = computed(() => effectivePreset.value?.recommendedModel ?? '')
 
-function snapshot() {
-  return JSON.stringify({
-    name: name.value,
-    endpoint: endpoint.value,
-    apiKey: apiKey.value,
-    model: model.value,
-  })
-}
+const formValues = computed<ProfileFormValues>(() => ({
+  name: name.value,
+  endpoint: endpoint.value,
+  apiKey: apiKey.value,
+  model: model.value,
+}))
 
-const dirty = computed(() => snapshot() !== initialSnapshot.value)
+const formContext = computed<ProfileFormContext>(() => ({
+  isEdit: isEdit.value,
+  hasSavedKey: Boolean(existing.value?.hasApiKey),
+  savedEndpoint: existing.value?.endpoint ?? null,
+}))
+
+const dirty = computed(() => isProfileFormDirty(formValues.value, initialSnapshot.value))
 
 onMounted(() => {
   const profile = existing.value
@@ -77,15 +113,33 @@ onMounted(() => {
     name.value = profile.name
     endpoint.value = profile.endpoint
     model.value = profile.model
-    savedAuthority.value = endpointAuthority(profile.endpoint)
+    savedEndpoint.value = profile.endpoint
   } else if (props.preset) {
     providerId.value = props.preset.id === 'custom' ? null : props.preset.id
     name.value = props.preset.name
     endpoint.value = props.preset.endpoint
-    savedAuthority.value = null
+    savedEndpoint.value = null
   }
-  initialSnapshot.value = snapshot()
+  initialSnapshot.value = profileFormSnapshot(formValues.value)
+  window.addEventListener('beforeunload', handleBeforeUnload)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+})
+
+/** 浏览器刷新或关闭页面时，未保存改动会触发原生确认。 */
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) {
+    return
+  }
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+function messageOf(cause: unknown, fallback: string) {
+  return cause instanceof Error ? cause.message : fallback
+}
 
 function goBack() {
   if (dirty.value) {
@@ -101,25 +155,8 @@ function discard() {
 }
 
 function validate(requireModel: boolean): boolean {
-  const next: Record<string, string> = {}
-  if (!name.value.trim()) {
-    next.name = '档案名不能为空'
-  }
-  if (!isValidEndpoint(endpoint.value)) {
-    next.endpoint = '请输入合法的 http:// 或 https:// 地址'
-  }
-  const hasSavedKey = Boolean(existing.value?.hasApiKey) && !endpointChanged.value
-  if (!local.value && !apiKey.value.trim() && !hasSavedKey) {
-    next.apiKey = '请填写 API Key'
-  }
-  if (endpointChanged.value && !local.value && !apiKey.value.trim()) {
-    next.apiKey = '更换端点主机后必须重新填写 API Key'
-  }
-  if (requireModel && !model.value.trim()) {
-    next.model = '请选择一个模型'
-  }
-  errors.value = next
-  return Object.keys(next).length === 0
+  errors.value = validateProfileForm(formValues.value, formContext.value, { requireModel })
+  return Object.keys(errors.value).length === 0
 }
 
 async function runTest() {
@@ -129,11 +166,24 @@ async function runTest() {
   testing.value = true
   testResult.value = null
   try {
-    testResult.value = await testConnection({
-      providerId: providerId.value,
+    const plan = planModelCatalogRequest({
+      profileId: existing.value?.id ?? null,
+      savedEndpoint: existing.value?.endpoint ?? null,
+      providerId: effectiveProviderId.value,
       endpoint: endpoint.value,
-      apiKey: apiKey.value.trim() || (existing.value?.hasApiKey ? 'saved' : ''),
+      apiKey: apiKey.value,
+      refresh: true,
     })
+    if (!plan.request) {
+      testResult.value = { success: false, message: plan.blockedReason }
+      return
+    }
+    testResult.value = await testConnection(plan.request)
+  } catch (cause) {
+    testResult.value = {
+      success: false,
+      message: messageOf(cause, '连接测试失败，请重试'),
+    }
   } finally {
     testing.value = false
   }
@@ -148,23 +198,24 @@ async function submit() {
     const saved = await save({
       id: existing.value?.id,
       name: name.value,
-      providerId: providerId.value,
+      providerId: effectiveProviderId.value,
       endpoint: endpoint.value,
       apiKey: apiKey.value,
       model: model.value,
     })
     emit('saved', saved)
   } catch (cause) {
+    // 保存失败时保留全部输入，只展示错误文案。
     errors.value = {
-      form: cause instanceof Error ? cause.message : '保存失败，请重试',
+      form: messageOf(cause, '保存失败，请重试'),
     }
   } finally {
     saving.value = false
   }
 }
 
-function confirmDelete() {
-  showDelete.value = false
+/** 删除确认由配置页统一处理，避免连续弹出两次确认框。 */
+function requestDelete() {
   if (existing.value) {
     emit('delete', existing.value)
   }
@@ -189,13 +240,6 @@ function confirmDelete() {
 
     <main class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[480px] px-4 pt-4 pb-6">
-        <p
-          v-if="errors.form"
-          class="rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
-        >
-          {{ errors.form }}
-        </p>
-
         <section class="mt-4">
           <label for="profile-name" class="text-[13px] text-faint">档案名</label>
           <input
@@ -213,8 +257,8 @@ function confirmDelete() {
               {{ providerName }}
             </span>
             <a
-              v-if="preset?.keyUrl && !isEdit"
-              :href="preset.keyUrl"
+              v-if="effectivePreset?.keyUrl && !isEdit"
+              :href="effectivePreset.keyUrl"
               target="_blank"
               rel="noreferrer"
               class="text-accent hover:underline"
@@ -270,10 +314,11 @@ function confirmDelete() {
         <div class="mt-6">
           <ModelPicker
             v-model="model"
-            :provider-id="providerId"
+            :provider-id="effectiveProviderId"
             :endpoint="endpoint"
             :api-key="apiKey"
-            :saved-key-available="Boolean(existing?.hasApiKey)"
+            :profile-id="existing?.id ?? null"
+            :saved-endpoint="existing?.endpoint ?? null"
             :recommended-model="recommendedModel"
           />
           <p v-if="errors.model" class="mt-2 text-[12px] text-negative">{{ errors.model }}</p>
@@ -312,7 +357,7 @@ function confirmDelete() {
           <button
             type="button"
             class="text-[13px] text-negative hover:underline"
-            @click="showDelete = true"
+            @click="requestDelete"
           >
             删除这份档案
           </button>
@@ -322,6 +367,13 @@ function confirmDelete() {
 
     <footer class="safe-bottom shrink-0 border-t border-line bg-ground">
       <div class="mx-auto w-full max-w-[480px] px-4 py-3">
+        <p
+          v-if="errors.form"
+          role="alert"
+          class="mb-2 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+        >
+          {{ errors.form }}
+        </p>
         <button
           type="button"
           class="h-11 w-full rounded-control bg-ink text-[14px] font-medium text-ground disabled:opacity-40"
@@ -342,15 +394,6 @@ function confirmDelete() {
       danger
       @confirm="discard"
       @cancel="showDiscard = false"
-    />
-    <ConfirmDialog
-      :open="showDelete"
-      title="删除配置档案"
-      :message="`删除「${existing?.name ?? ''}」后无法恢复。如果它正在生效，会自动切换到下一份档案。`"
-      confirm-label="删除"
-      danger
-      @confirm="confirmDelete"
-      @cancel="showDelete = false"
     />
   </div>
 </template>

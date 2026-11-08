@@ -1,8 +1,11 @@
 import { test } from '@playwright/test'
+import { installFakeServer, sampleProfile } from './fake-server'
 
 const output = '../.taste-skill/prototype'
 
 test('capture prototype screens', async ({ page }) => {
+  await installFakeServer(page, { profiles: [sampleProfile()] })
+
   await page.goto('/')
   await page.screenshot({ path: `${output}/control.png`, fullPage: true })
 
@@ -20,8 +23,8 @@ test('capture prototype screens', async ({ page }) => {
   await page.getByRole('button', { name: '新增档案' }).first().click()
   await page.screenshot({ path: `${output}/providers.png`, fullPage: true })
 
-  await page.getByRole('button', { name: /^DeepSeek api\.deepseek\.com/ }).click()
-  await page.getByLabel('API Key').fill('sk-test-key-123456')
+  await page.getByRole('button', { name: /^DeepSeek/ }).click()
+  await page.getByLabel('API Key').fill('sk-e2e-test')
   await page.getByRole('button', { name: /deepseek-v4-pro/ }).waitFor({ timeout: 8000 })
   await page.screenshot({ path: `${output}/edit.png`, fullPage: true })
 })

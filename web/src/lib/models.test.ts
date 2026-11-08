@@ -4,6 +4,7 @@ import {
   filterModels,
   isChatModel,
   isLocalEndpoint,
+  isPublicHttpEndpoint,
   isValidEndpoint,
 } from './models'
 
@@ -41,6 +42,12 @@ describe('isLocalEndpoint', () => {
     expect(isLocalEndpoint('http://10.0.0.5:8000/v1')).toBe(true)
   })
 
+  it('识别 .local 主机名和本机 IPv6', () => {
+    expect(isLocalEndpoint('http://my-tv.local:11434/v1')).toBe(true)
+    expect(isLocalEndpoint('http://[::1]:11434/v1')).toBe(true)
+    expect(isLocalEndpoint('http://[fe80::1]:8000/v1')).toBe(true)
+  })
+
   it('公网地址不是本地端点', () => {
     expect(isLocalEndpoint('https://api.deepseek.com')).toBe(false)
   })
@@ -57,8 +64,23 @@ describe('isValidEndpoint', () => {
     expect(isValidEndpoint('https://api.deepseek.com#x')).toBe(false)
   })
 
+  it('拒绝带用户信息的地址', () => {
+    expect(isValidEndpoint('https://user:pass@api.deepseek.com')).toBe(false)
+  })
+
   it('拒绝非 http 协议', () => {
     expect(isValidEndpoint('ftp://api.deepseek.com')).toBe(false)
+  })
+})
+
+describe('isPublicHttpEndpoint', () => {
+  it('公网 HTTP 端点需要改为 https', () => {
+    expect(isPublicHttpEndpoint('http://api.deepseek.com')).toBe(true)
+    expect(isPublicHttpEndpoint('https://api.deepseek.com')).toBe(false)
+  })
+
+  it('局域网 HTTP 端点允许', () => {
+    expect(isPublicHttpEndpoint('http://192.168.1.10:11434/v1')).toBe(false)
   })
 })
 

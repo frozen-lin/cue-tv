@@ -7,11 +7,13 @@ withDefaults(
     confirmLabel?: string
     cancelLabel?: string
     danger?: boolean
+    busy?: boolean
   }>(),
   {
     confirmLabel: '确认',
     cancelLabel: '取消',
     danger: false,
+    busy: false,
   },
 )
 
@@ -40,18 +42,20 @@ defineEmits<{
           <div class="mt-5 flex justify-end gap-2">
             <button
               type="button"
-              class="h-10 rounded-control border border-control px-4 text-[14px] text-muted hover:text-ink"
+              class="h-10 rounded-control border border-control px-4 text-[14px] text-muted hover:text-ink disabled:opacity-40"
+              :disabled="busy"
               @click="$emit('cancel')"
             >
               {{ cancelLabel }}
             </button>
             <button
               type="button"
-              class="h-10 rounded-control px-4 text-[14px] font-medium"
+              class="h-10 rounded-control px-4 text-[14px] font-medium disabled:opacity-40"
               :class="danger ? 'bg-negative text-ink' : 'bg-ink text-ground'"
+              :disabled="busy"
               @click="$emit('confirm')"
             >
-              {{ confirmLabel }}
+              {{ busy ? '处理中…' : confirmLabel }}
             </button>
           </div>
         </div>

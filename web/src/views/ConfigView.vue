@@ -5,7 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import ProviderGrid from './ProviderGrid.vue'
 import ProfileEditView from './ProfileEditView.vue'
-import { presetById } from '../api/mock'
+import { presetById } from '../lib/providers'
 import { useProfiles } from '../stores/profiles'
 import { useToast } from '../stores/toast'
 import type { LlmProfile, ProviderPreset } from '../api/types'
@@ -17,6 +17,7 @@ const view = ref<'list' | 'providers' | 'edit'>('list')
 const editingId = ref<string | null>(null)
 const selectedPreset = ref<ProviderPreset | null>(null)
 const deleting = ref<LlmProfile | null>(null)
+const deletingBusy = ref(false)
 const activatingId = ref<string | null>(null)
 
 const otherProfiles = computed(() => profiles.value.filter((profile) => !profile.active))
@@ -25,6 +26,10 @@ onMounted(load)
 
 function providerName(profile: LlmProfile) {
   return presetById(profile.providerId)?.name ?? '自定义端点'
+}
+
+function messageOf(cause: unknown, fallback: string) {
+  return cause instanceof Error ? cause.message : fallback
 }
 
 function openNew() {
@@ -56,9 +61,14 @@ async function handleActivate(profile: LlmProfile) {
     return
   }
   activatingId.value = profile.id
-  await activate(profile.id)
-  activatingId.value = null
-  toast.show(`已切换到「${profile.name}」`)
+  try {
+    await activate(profile.id)
+    toast.show(`已切换到「${profile.name}」`)
+  } catch (cause) {
+    error.value = messageOf(cause, '切换档案失败，请重试')
+  } finally {
+    activatingId.value = null
+  }
 }
 
 function handleSaved(profile: LlmProfile) {
@@ -71,14 +81,23 @@ function requestDelete(profile: LlmProfile) {
 }
 
 async function confirmDelete() {
-  if (!deleting.value) {
+  if (!deleting.value || deletingBusy.value) {
     return
   }
   const name = deleting.value.name
-  await remove(deleting.value.id)
-  deleting.value = null
-  closeEdit()
-  toast.show(`已删除「${name}」`)
+  deletingBusy.value = true
+  try {
+    await remove(deleting.value.id)
+    deleting.value = null
+    closeEdit()
+    toast.show(`已删除「${name}」`)
+  } catch (cause) {
+    // 关闭遮罩后再提示，确保 toast 可见。
+    deleting.value = null
+    toast.show(messageOf(cause, '删除档案失败，请重试'))
+  } finally {
+    deletingBusy.value = false
+  }
 }
 </script>
 
@@ -100,9 +119,19 @@ async function confirmDelete() {
       </button>
     </div>
 
-    <p v-if="error" class="mt-4 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative">
-      {{ error }}
-    </p>
+    <div
+      v-if="error"
+      class="mt-4 flex items-start justify-between gap-3 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+    >
+      <span>{{ error }}</span>
+      <button
+        type="button"
+        class="shrink-0 underline decoration-negative/50 underline-offset-2"
+        @click="load(true)"
+      >
+        重试
+      </button>
+    </div>
 
     <p v-if="loading" class="mt-4 text-[13px] text-faint">正在读取配置…</p>
 
@@ -131,7 +160,7 @@ async function confirmDelete() {
     </section>
 
     <section
-      v-else
+      v-else-if="!error"
       class="mt-4 rounded-card border border-dashed border-control p-5 text-center"
     >
       <p class="text-[14px] text-muted">还没有配置档案</p>
@@ -182,6 +211,7 @@ async function confirmDelete() {
       title="删除配置档案"
       :message="`删除「${deleting?.name ?? ''}」后无法恢复。如果它正在生效，会自动切换到下一份档案。`"
       confirm-label="删除"
+      :busy="deletingBusy"
       danger
       @confirm="confirmDelete"
       @cancel="deleting = null"
