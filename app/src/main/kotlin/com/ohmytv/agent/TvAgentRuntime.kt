@@ -228,6 +228,7 @@ object TvAgentRuntime {
                 taskCache = taskCache,
                 targetAppVersion = detection?.versionName ?: targetAppVersion(appContext),
                 settingsRepository = repository,
+                profileRepository = profiles,
                 statusProvider = statusProvider,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
