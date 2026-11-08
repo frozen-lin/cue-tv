@@ -95,3 +95,4 @@ caller=com.ohmytv.agent, isCallerSystem=false
 - 画中画下如果代理自身是唯一可见窗口，`observe` 会读到自己的窗口并返回“不允许读取电视端设置页”。本次 Agent 能自行恢复，但建议区分“自身画中画”和“设置页”两种情况。
 - 黑屏换源：根因已定位并修复（见第 4 节第 7 条），单元与编排器测试已覆盖。真机在修复后连续运行 3 次正常起播，均未遇到坏源，因此“坏源黑屏后实际换到可用源”仍未在真机观察到；需要在遇到黑屏源时复测，网页的 `attemptedSources` 应出现 `reason=BLACK_SCREEN`。
 - VIP 跳过、广告弹窗、缓存失效、Wi-Fi 切换等场景未在真机触发。
+- 以上未验项已按已知限制归档，后续补验清单见 `.scratch/tv-real-device-followup/spec.md`。

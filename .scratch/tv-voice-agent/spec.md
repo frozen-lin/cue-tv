@@ -1,6 +1,8 @@
 # 电视语音代理 MVP：规格说明
 
-Status: ready-for-human
+Status: archived
+
+归档日期：2026-11-08。实现与离线验收已完成；真机未验项转为已知限制，后续补验见 `.scratch/tv-real-device-followup/`。
 
 ## 问题陈述
 
@@ -265,11 +267,11 @@ Agent 优先使用该接口完成中文搜索；接口不可用或结果为空�
 - 快进方式和视觉模型支持情况仍需真机验证。
 - 成功标准：MVP 场景在 60 秒内完成，10 次中至少 8 次成功；连续 20 次任务成功率不低于 80%；任何危险操作都必须经过确认；核心模块覆盖率达到 85%。
 
-## 交付状态（2026-11-08）
+## 交付状态（2026-11-08 归档）
 
-- 13 个工单已全部实现并合入集成分支 `spec/tv-voice-agent`；01-11、13 状态为 `resolved`，12 为 `ready-for-human`（等待真机 E2E）。
-- 离线验证：794 个唯一测试通过（core 543、server 157、app 87、testkit 7），0 失败；core 行覆盖率 89.0%、server 88.3%、core+server 合计 88.8%；app 排除 Activity/Service/Receiver/UI 胶水层后行 51.0%（原始 44.6%）；`:app:assembleDebug` 成功。
+- 13 个工单已全部实现并合入集成分支 `spec/tv-voice-agent`；01-13 状态均为 `resolved`。12 号工单的未验项按已知限制归档，后续补验见 `.scratch/tv-real-device-followup/`。
+- 离线验证：806 个唯一测试通过（core 555、server 157、app 87、testkit 7），0 失败；core 行覆盖率 89.0%、server 88.3%、core+server 合计 88.8%；app 排除 Activity/Service/Receiver/UI 胶水层后行 51.0%（原始 44.6%）；`:app:assembleDebug` 成功。
 - 离线 E2E：连续 20 次任务 18/20 成功（90.0%），覆盖正常源、黑屏换源、VIP 跳过与预期无源失败。
-- 代码审查：Standards 与 Spec 两轴审查已完成，HIGH/MEDIUM 问题修复合并于 `a3135cd`。
-- 未完成：所有真机验收项。电视在 2026-11-08 关闭后未再执行 adb、安装、connectedAndroidTest、Espresso 或真机脚本；恢复后按 `docs/DELIVERY.md` 第 9 节和 `tools/real-device-e2e.ps1` 执行。
-- 相关文档：`docs/DELIVERY.md`、`docs/COVERAGE.md`、`docs/E2E-OFFLINE-REPORT.md`、`tools/real-device-e2e.ps1`。
+- 真机验证：连续 20 次任务 20/20 成功（100%，平均约 44.9 秒）；正常源起播、多轮追加指令、暂停/继续/音量、快路径、Shizuku 被杀降级与恢复、电视重启恢复、画中画保活、审计日志脱敏均通过。详见 `docs/REAL-DEVICE-VERIFICATION.md`。
+- 已知限制：黑屏换源已修复但真机未复现坏源；VIP/登录源跳过、广告/更新/评分弹窗、确认层“允许”路径、快进、Wi-Fi/IP 变化、9978 回退、缓存失效、模型不支持工具调用等场景未在真机验证。详见 `docs/DELIVERY.md` 第 8 节。
+- 相关文档：`docs/DELIVERY.md`、`docs/COVERAGE.md`、`docs/E2E-OFFLINE-REPORT.md`、`docs/REAL-DEVICE-VERIFICATION.md`、`tools/real-device-e2e.ps1`。

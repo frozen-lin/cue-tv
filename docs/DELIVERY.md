@@ -148,6 +148,7 @@ API Key 使用 Android Keystore 加密存储；配置接口要求会话 Cookie�
 - 应用处于后台或画中画时，危险操作确认层的遥控器焦点可能落到影视仓；当前行为是安全侧默认拒绝，允许路径需要后续修复。
 - 不提供公网访问、多用户、多电视、手机原生 App、TTS 或自动支付/登录。
 - 第一版只保证 Android Chrome 的局域网网页体验。
+- MVP 已按已知限制归档；真机未验项的后续补验清单见 `.scratch/tv-real-device-followup/spec.md`。
 
 ## 9. 电视恢复后的真机验证清单
 
