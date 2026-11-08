@@ -53,7 +53,7 @@ export interface RuntimeItem {
   level: RuntimeLevel
 }
 
-export type TaskState = 'idle' | 'running' | 'success' | 'failed'
+export type TaskState = 'idle' | 'running' | 'playback' | 'cancelled' | 'done' | 'error'
 
 export interface AgentStep {
   id: string
@@ -73,15 +73,23 @@ export interface SearchResult {
   id: string
   title: string
   source: string
-  resolution: string
-  episode: string
+  /** 协议返回的备注；旧 mock 数据可能没有。 */
+  note?: string
+  /** 以下字段仅用于兼容旧 mock 原型，真实协议不再提供。 */
+  resolution?: string
+  episode?: string
+  nodeId?: string | null
 }
 
 export interface PlaybackState {
   title: string
   episode: string
   source: string
-  state: 'playing' | 'paused'
+  state: 'loading' | 'playing' | 'paused' | 'error'
+  detail: string
+  error: string
+  /** 快进能力：null 表示尚未确认，false 表示暂不可用。 */
+  fastForwardSupported: boolean | null
 }
 
 export type LogDirection = 'send' | 'recv' | 'system'

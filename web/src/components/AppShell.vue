@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RuntimeLevel, TabId } from '../api/types'
+import type { ConnectionPhase } from '../api/ws'
 import BottomTabs from './BottomTabs.vue'
 import BrandMark from './BrandMark.vue'
 import StatusDot from './StatusDot.vue'
@@ -8,6 +9,8 @@ defineProps<{
   activeTab: TabId
   statusLevel: RuntimeLevel
   statusText: string
+  connectionPhase: ConnectionPhase
+  connectionMessage: string
 }>()
 
 defineEmits<{
@@ -32,6 +35,20 @@ defineEmits<{
         </div>
       </div>
     </header>
+
+    <div
+      v-if="connectionPhase !== 'connected'"
+      class="border-b border-line bg-[#1a1510]"
+      role="status"
+      aria-live="polite"
+    >
+      <p
+        class="mx-auto max-w-[480px] px-4 py-2 text-[13px]"
+        :class="connectionPhase === 'auth-error' ? 'text-negative' : 'text-warning'"
+      >
+        {{ connectionMessage }}
+      </p>
+    </div>
 
     <main
       class="mx-auto w-full max-w-[480px] px-4 pt-4 pb-[calc(80px+env(safe-area-inset-bottom))]"
