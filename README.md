@@ -85,7 +85,7 @@ npm ci
 | `npm run test:watch` | 以监听模式运行 Vitest |
 | `npm run e2e` | 运行 Playwright E2E；会启动 `npm run preview`，使用本机 Chrome |
 
-运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程和四个底部 Tab 的切换；截图用例写入 `.taste-skill/prototype/`，该目录不提交。
+运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程（厂商预设、自定义端点、模型拉取与失败回退）、四个底部 Tab 跳转、删除确认与自动切换、未保存提示；截图用例写入 `.taste-skill/prototype/`，该目录不提交。
 
 配置页直接调用同源 `/api/profiles` 与 `/api/models`，设备状态来自 `/api/status`，控制与日志复用 WebSocket。Playwright E2E 通过 `page.route` 拦截这些接口，不依赖真实电视或真实 LLM 服务；接口字段变化时需同步 `web/src/api/profiles.ts` 与 `web/e2e/fake-server.ts`。
 
