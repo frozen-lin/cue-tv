@@ -42,7 +42,7 @@ enum class PlaybackErrorCode {
  * 一次起播请求。
  *
  * [keyword] 与 [cardNodeId] 至少提供一个：
- * - 只给关键词时，搜索后播放第一个结果；
+ * - 只给关键词时，优先播放标题完全匹配的结果，否则播放第一个结果；
  * - 给 cardNodeId 时播放网页上已选择的卡片。
  */
 data class PlaybackRequest(

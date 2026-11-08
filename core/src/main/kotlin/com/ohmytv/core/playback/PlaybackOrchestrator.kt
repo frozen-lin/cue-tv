@@ -125,7 +125,8 @@ class PlaybackOrchestrator(
                         step,
                     )
                 }
-                val targetPath = normalized.cardNodeId ?: searchState.cards.first().nodeId
+                val targetPath = normalized.cardNodeId
+                    ?: SearchCardSelector.select(searchState.cards, normalized.keyword)?.nodeId
                 if (targetPath == null) {
                     return failure(PlaybackErrorCode.CARD_NOT_FOUND, "搜索结果缺少节点信息", null, step)
                 }
