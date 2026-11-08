@@ -320,15 +320,123 @@ test('四个 Tab 可以切换', async ({ page }) => {
   await installFakeServer(page)
   await page.goto('/')
 
-  await page.getByRole('button', { name: '设备' }).click()
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  const controlTab = nav.getByRole('button', { name: '控制', exact: true })
+  const deviceTab = nav.getByRole('button', { name: '设备', exact: true })
+  const configTab = nav.getByRole('button', { name: '配置', exact: true })
+  const logTab = nav.getByRole('button', { name: '日志', exact: true })
+
+  await expect(controlTab).toHaveAttribute('aria-current', 'page')
+
+  await deviceTab.click()
+  await expect(page.getByRole('heading', { name: '设备' })).toBeVisible()
+  await expect(deviceTab).toHaveAttribute('aria-current', 'page')
+
+  await configTab.click()
+  await expect(page.getByRole('heading', { name: '模型配置' })).toBeVisible()
+  await expect(configTab).toHaveAttribute('aria-current', 'page')
+
+  await logTab.click()
+  await expect(page.getByRole('heading', { name: '消息记录' })).toBeVisible()
+  await expect(logTab).toHaveAttribute('aria-current', 'page')
+
+  await controlTab.click()
+  await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
+  await expect(controlTab).toHaveAttribute('aria-current', 'page')
+})
+
+test('Tab 切换后保留控制页未提交的输入', async ({ page }) => {
+  await installFakeServer(page)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
+
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await page.getByLabel('对电视说').fill('打开影视仓搜索庆余年')
+  await nav.getByRole('button', { name: '设备', exact: true }).click()
   await expect(page.getByRole('heading', { name: '设备' })).toBeVisible()
 
-  await page.getByRole('button', { name: '配置' }).click()
-  await expect(page.getByRole('heading', { name: '模型配置' })).toBeVisible()
+  await nav.getByRole('button', { name: '控制', exact: true }).click()
+  await expect(page.getByLabel('对电视说')).toHaveValue('打开影视仓搜索庆余年')
+})
 
-  await page.getByRole('button', { name: '日志' }).click()
-  await expect(page.getByRole('heading', { name: '消息记录' })).toBeVisible()
+test('自定义端点创建档案', async ({ page }) => {
+  const server = await installFakeServer(page)
+  await openConfig(page)
 
-  await page.getByRole('button', { name: '控制' }).click()
+  await page.getByRole('button', { name: '新增档案' }).first().click()
+  await page.getByRole('button', { name: /^自定义端点/ }).click()
+  await expect(page.getByLabel('端点 base_url')).toHaveValue('')
+
+  await page.getByLabel('端点 base_url').fill('https://api.example.com/v1')
+  await page.getByLabel('API Key').fill('sk-e2e-test')
+
+  const modelChip = page.getByRole('button', { name: /deepseek-v4-pro/ })
+  await expect(modelChip).toBeVisible({ timeout: 8000 })
+  await modelChip.click()
+  await page.getByRole('button', { name: '保存并启用' }).click()
+
+  await expect(page.getByText('已保存并启用')).toBeVisible()
+  expect(server.profiles()).toHaveLength(1)
+  expect(server.profiles()[0]).toMatchObject({
+    providerId: null,
+    endpoint: 'https://api.example.com/v1',
+    model: 'deepseek-v4-pro',
+  })
+  const createRequest = server.requests.find(
+    (request) => request.method === 'POST' && request.path === '/api/profiles',
+  )
+  expect(createRequest?.body).toMatchObject({ providerId: null })
+})
+
+test('删除生效档案后自动切换到下一份', async ({ page }) => {
+  const server = await installFakeServer(page, {
+    profiles: [
+      sampleProfile(),
+      sampleProfile({
+        id: 'p-local',
+        name: '本地 Ollama',
+        providerId: 'ollama',
+        endpoint: 'http://192.168.1.10:11434/v1',
+        model: 'qwen2.5:7b',
+        maskedApiKey: '',
+        hasApiKey: false,
+        active: false,
+        configured: false,
+      }),
+    ],
+  })
+  await openConfig(page)
+  await expect(page.getByRole('heading', { name: 'DeepSeek 主力' })).toBeVisible()
+
+  await page.getByRole('button', { name: '编辑' }).first().click()
+  await page.getByRole('button', { name: '删除这份档案' }).click()
+  await page
+    .getByRole('alertdialog', { name: '删除配置档案' })
+    .getByRole('button', { name: '删除' })
+    .click()
+
+  await expect(page.getByText('已删除「DeepSeek 主力」')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '本地 Ollama' })).toBeVisible()
+  expect(server.profiles()).toHaveLength(1)
+  expect(server.profiles()[0]).toMatchObject({ id: 'p-local', active: true })
+})
+
+test('未保存改动时刷新页面会触发浏览器确认', async ({ page }) => {
+  await installFakeServer(page)
+  await openConfig(page)
+
+  await page.getByRole('button', { name: '新增档案' }).first().click()
+  await page.getByRole('button', { name: /^DeepSeek/ }).click()
+  await page.getByLabel('档案名').fill('临时档案')
+
+  const dialogTypes: string[] = []
+  page.on('dialog', async (dialog) => {
+    dialogTypes.push(dialog.type())
+    await dialog.accept()
+  })
+
+  // 接受浏览器确认后才会真正刷新，说明未保存改动被拦截过。
+  await page.reload()
+  await expect.poll(() => dialogTypes).toContain('beforeunload')
   await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
 })
