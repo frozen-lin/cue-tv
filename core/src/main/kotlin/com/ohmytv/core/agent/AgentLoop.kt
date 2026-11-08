@@ -10,8 +10,6 @@ import com.ohmytv.core.cache.NoOpTaskCache
 import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.cache.TaskCacheEnvironment
 import com.ohmytv.core.cache.TaskCacheRecorder
-import com.ohmytv.core.cache.TaskCacheReplayResult
-import com.ohmytv.core.cache.TaskCacheReplayer
 import com.ohmytv.core.cache.TaskIntent
 import com.ohmytv.core.cache.TaskIntentExtractor
 import com.ohmytv.core.cache.UiFingerprint
@@ -20,7 +18,6 @@ import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
-import com.ohmytv.core.llm.LlmErrorCode
 import com.ohmytv.core.llm.LlmException
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
@@ -200,69 +197,55 @@ class AgentLoop(
             if (cancellationRequested()) {
                 return cancelled(steps)
             }
-            val match = taskCache.lookup(task.instruction, environment)
-            if (match != null) {
-                val replayer = TaskCacheReplayer(
+            when (
+                val attempt = tryReplayCachedTask(
+                    taskCache = taskCache,
+                    task = task,
+                    environment = environment,
+                    observation = observation,
                     device = device,
-                    execute = { call, current -> tools.execute(call, current) },
+                    deadline = deadline,
+                    clock = clock,
                     auditLogger = auditLogger,
-                    clock = { clock.nowMillis() },
+                    executeTool = { call, current -> tools.execute(call, current) },
+                    isActive = { !isCancelled() },
                 )
-                when (
-                    val replay = replayer.replay(
-                        entry = match.entry,
-                        variables = match.variables,
-                        initialObservation = observation,
-                        isActive = { !isCancelled() },
-                        remainingMs = { deadline - clock.nowMillis() },
-                    )
-                ) {
-                    is TaskCacheReplayResult.Success -> {
-                        executionPath = AgentExecutionPath.FAST_PATH_HIT
-                        logTaskStart(task)
-                        replay.steps.forEach { emit(steps, it) }
-                        return AgentResult(
-                            success = true,
-                            summary = redact(replay.result.summary) ?: "任务完成",
-                            steps = steps.toList(),
-                            title = redact(replay.result.title),
-                            source = redact(replay.result.source),
-                            episode = replay.result.episode,
-                            playbackState = replay.result.playbackState,
-                            path = AgentExecutionPath.FAST_PATH_HIT,
-                        )
-                    }
+            ) {
+                CacheAttempt.Miss -> Unit
 
-                    is TaskCacheReplayResult.Fallback -> {
-                        if (!isCancelled()) {
-                            taskCache.markFailure(match.entry)
-                        }
-                        executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
-                        logTaskStart(task)
-                        emit(
+                is CacheAttempt.Hit -> {
+                    executionPath = AgentExecutionPath.FAST_PATH_HIT
+                    logTaskStart(task)
+                    attempt.steps.forEach { emit(steps, it) }
+                    return attempt.result
+                }
+
+                is CacheAttempt.Fallback -> {
+                    executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
+                    logTaskStart(task)
+                    emit(
+                        steps,
+                        AgentProgress(
+                            step = 0,
+                            toolName = "cache",
+                            summary = redact("快路径回放失败，已回退慢路径：${attempt.reason}"),
+                            outcome = AgentOutcome.C,
+                            path = AgentExecutionPath.FAST_PATH_FALLBACK,
+                        ),
+                    )
+                    // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
+                    // 不能继续使用回放前的旧观测。
+                    val recovered = safeObserve()
+                    if (recovered == null || recovered.error != null) {
+                        return failure(
+                            AgentErrorCode.DEVICE_UNAVAILABLE,
+                            "快路径回退后无法读取电视界面",
                             steps,
-                            AgentProgress(
-                                step = 0,
-                                toolName = "cache",
-                                summary = redact("快路径回放失败，已回退慢路径：${replay.reason}"),
-                                outcome = AgentOutcome.C,
-                                path = AgentExecutionPath.FAST_PATH_FALLBACK,
-                            ),
                         )
-                        // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
-                        // 不能继续使用回放前的旧观测。
-                        val recovered = safeObserve()
-                        if (recovered == null || recovered.error != null) {
-                            return failure(
-                                AgentErrorCode.DEVICE_UNAVAILABLE,
-                                "快路径回退后无法读取电视界面",
-                                steps,
-                            )
-                        }
-                        observation = recovered
-                        mediaState = safeMediaState()
-                        state = memory.recordObservation(state, observation, mediaState)
                     }
+                    observation = recovered
+                    mediaState = safeMediaState()
+                    state = memory.recordObservation(state, observation, mediaState)
                 }
             }
         }
@@ -530,6 +513,7 @@ class AgentLoop(
                         )
                         if (terminal.success) {
                             saveSuccessfulTrajectory(
+                                taskCache = taskCache,
                                 taskIntent = taskIntent,
                                 environment = environment,
                                 trajectory = trajectory,
@@ -538,6 +522,7 @@ class AgentLoop(
                                 terminal = terminal,
                                 observation = observation,
                                 mediaState = terminal.mediaState ?: mediaState,
+                                now = clock.nowMillis(),
                             )
                         }
                         AgentResult(
@@ -713,98 +698,19 @@ class AgentLoop(
         onProgress(withPath)
     }
 
-    /**
-     * 慢路径成功后保存轨迹；危险动作、失败步骤、含敏感参数的步骤
-     * 以及超过 [TaskCacheRecorder.MAX_STEPS] 的轨迹都不会写入缓存。
-     */
-    private fun saveSuccessfulTrajectory(
-        taskIntent: TaskIntent?,
-        environment: TaskCacheEnvironment?,
-        trajectory: List<CachedStep>,
-        cacheable: Boolean,
-        dangerousEncountered: Boolean,
-        terminal: AgentTerminal.Finish,
-        observation: Observation,
-        mediaState: MediaState?,
-    ) {
-        if (!cacheable || dangerousEncountered || taskIntent == null || environment == null) {
-            return
-        }
-        if (trajectory.isEmpty() || trajectory.size > TaskCacheRecorder.MAX_STEPS) {
-            return
-        }
-        // 起播步骤使用 {{episode}} 占位符；原意图未指定剧集时补上默认剧集，
-        // 这样后续“播放第三集”可以复用同一脚本。
-        val needsDefaultEpisode = taskIntent.variables["episode"] == null &&
-            trajectory.any { it.toolName == "play" || it.toolName == "switch_source" }
-        val effectiveIntent = if (needsDefaultEpisode) {
-            taskIntent.copy(
-                variables = taskIntent.variables + ("episode" to (terminal.episode ?: 1).toString()),
-            )
-        } else {
-            taskIntent
-        }
-        val finalAnchor = TaskCacheRecorder.buildAnchor(
-            observation = observation,
-            mediaState = mediaState,
-            variables = effectiveIntent.variables,
-        )
-        val result = TaskCacheRecorder.buildResult(
-            summary = terminal.summary,
-            title = terminal.title,
-            source = terminal.source,
-            episode = terminal.episode,
-            playbackState = mediaState?.playbackState?.name?.lowercase(),
-            variables = effectiveIntent.variables,
-        )
-        val entry = TaskCacheRecorder.buildEntry(
-            taskIntent = effectiveIntent,
-            environment = environment,
-            steps = trajectory,
-            finalAnchor = finalAnchor,
-            result = result,
-            now = clock.nowMillis(),
-        ) ?: return
-        // 缓存是优化项，写入失败不能影响已经成功的任务结果。
-        runCatching { taskCache.record(entry) }
-    }
-
-    private fun llmFailure(error: LlmException, steps: List<AgentProgress>): AgentResult {
-        val (code, message) = when (error.errorCode) {
-            LlmErrorCode.UNAUTHORIZED -> AgentErrorCode.LLM_UNAUTHORIZED to
-                "LLM 认证失败，请检查 API Key"
-            LlmErrorCode.TIMEOUT -> AgentErrorCode.LLM_TIMEOUT to "LLM 请求超时"
-            LlmErrorCode.TOOL_CALL_UNSUPPORTED -> AgentErrorCode.LLM_TOOL_CALL_UNSUPPORTED to
-                "模型不支持工具调用，且 JSON 回退失败"
-            LlmErrorCode.BAD_RESPONSE -> AgentErrorCode.LLM_BAD_RESPONSE to
-                "LLM 返回了无法解析的响应"
-        }
-        return failure(code, message, steps)
-    }
+    private fun llmFailure(error: LlmException, steps: List<AgentProgress>): AgentResult =
+        agentLlmFailure(error, steps, executionPath)
 
     private fun failure(
         code: AgentErrorCode,
         message: String,
         steps: List<AgentProgress>,
-    ): AgentResult = AgentResult(
-        success = false,
-        summary = redact(message) ?: message,
-        errorCode = code,
-        error = redact(message) ?: message,
-        steps = steps.toList(),
-        path = executionPath,
-    )
+    ): AgentResult = agentFailure(code, message, steps, executionPath)
 
-    private fun cancelled(steps: List<AgentProgress>): AgentResult = AgentResult(
-        success = false,
-        summary = "任务已取消",
-        errorCode = AgentErrorCode.CANCELLED,
-        error = "任务已取消",
-        steps = steps.toList(),
-        path = executionPath,
-    )
+    private fun cancelled(steps: List<AgentProgress>): AgentResult =
+        agentCancelled(steps, executionPath)
 
-    private fun redact(text: String?): String? = SensitiveTextRedactor.redact(text)
+    private fun redact(text: String?): String? = redactAgentText(text)
 
     private companion object {
         const val MAX_INSTRUCTION_LENGTH: Int = 1_000
