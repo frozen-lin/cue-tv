@@ -1,10 +1,15 @@
 package com.ohmytv.agent
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.util.Log
+import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -53,6 +58,7 @@ class MainActivity : Activity() {
     private var qrJob: Job? = null
     private var renderedPairingUrl: String? = null
     private var currentShizukuState: ShizukuState? = null
+    private var contentRoot: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +74,48 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         networkMonitor?.refreshNow()
+    }
+
+    /**
+     * 离开前台时进入画中画，让进程保持可见，降低被 lowmemorykiller 回收的概率。
+     * 画中画窗口不可聚焦，不会抢走影视仓的按键焦点。
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        enterKeepAlivePip()
+    }
+
+    private fun enterKeepAlivePip() {
+        if (isInPictureInPictureMode) {
+            return
+        }
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(1, 1))
+            .build()
+        runCatching { enterPictureInPictureMode(params) }
+            .onFailure { Log.w(TAG, "进入画中画失败", it) }
+    }
+
+    /** 画中画里不显示二维码和状态，避免小窗口暴露配对信息、也减少遮挡。 */
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        contentRoot?.visibility = if (isInPictureInPictureMode) View.INVISIBLE else View.VISIBLE
+        // 透明窗口仍然会吃掉它覆盖区域的点击，尝试让点击穿透到后面的影视仓。
+        if (isInPictureInPictureMode) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        }
+        window.setBackgroundDrawable(
+            if (isInPictureInPictureMode) {
+                ColorDrawable(Color.TRANSPARENT)
+            } else {
+                ColorDrawable(COLOR_BACKGROUND)
+            },
+        )
     }
 
     override fun onDestroy() {
@@ -167,6 +215,7 @@ class MainActivity : Activity() {
         }
         root.addView(buildQrFrame())
         root.addView(buildInfoPanel())
+        contentRoot = root
         return root
     }
 
@@ -381,6 +430,7 @@ class MainActivity : Activity() {
     ).toInt()
 
     private companion object {
+        const val TAG = "MainActivity"
         const val QR_BITMAP_SIZE = 720
 
         val COLOR_BACKGROUND: Int = Color.parseColor("#0D1117")
