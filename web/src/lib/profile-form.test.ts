@@ -92,6 +92,24 @@ describe('validateProfileForm', () => {
     expect(errors.apiKey).toBeUndefined()
   })
 
+  it('公网 HTTP 端点被拒绝', () => {
+    const errors = validateProfileForm(
+      { ...base, endpoint: 'http://api.example.com', apiKey: 'sk-test' },
+      newProfile,
+      { requireModel: true },
+    )
+    expect(errors.endpoint).toContain('https://')
+  })
+
+  it('局域网 HTTP 端点允许', () => {
+    const errors = validateProfileForm(
+      { ...base, endpoint: 'http://192.168.1.10:11434/v1', apiKey: '' },
+      newProfile,
+      { requireModel: true },
+    )
+    expect(errors.endpoint).toBeUndefined()
+  })
+
   it('名称、端点和模型分别校验', () => {
     const errors = validateProfileForm(
       { name: ' ', endpoint: 'ftp://example.com', apiKey: 'sk-test', model: '' },

@@ -138,6 +138,9 @@ function scheduleLoad() {
   if (timer) {
     window.clearTimeout(timer)
   }
+  // 立即让旧请求失效，避免旧端点或旧 Key 的响应覆盖新输入。
+  sequence += 1
+  fetching.value = false
   if (!canFetch.value) {
     fetchError.value = ''
     return

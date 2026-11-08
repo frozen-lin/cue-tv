@@ -41,6 +41,12 @@ describe('isLocalEndpoint', () => {
     expect(isLocalEndpoint('http://10.0.0.5:8000/v1')).toBe(true)
   })
 
+  it('识别 .local 主机名和本机 IPv6', () => {
+    expect(isLocalEndpoint('http://my-tv.local:11434/v1')).toBe(true)
+    expect(isLocalEndpoint('http://[::1]:11434/v1')).toBe(true)
+    expect(isLocalEndpoint('http://[fe80::1]:8000/v1')).toBe(true)
+  })
+
   it('公网地址不是本地端点', () => {
     expect(isLocalEndpoint('https://api.deepseek.com')).toBe(false)
   })

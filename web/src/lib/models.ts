@@ -12,8 +12,11 @@ export function filterModels(models: string[], showAll: boolean): string[] {
 
 export function isLocalEndpoint(endpoint: string): boolean {
   try {
-    const host = new URL(endpoint).hostname.toLowerCase()
-    if (host === 'localhost' || host === '::1') {
+    const host = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    if (host === 'localhost' || host.endsWith('.local')) {
+      return true
+    }
+    if (host === '::1' || host === '0:0:0:0:0:0:0:1' || host.startsWith('fe80:')) {
       return true
     }
     return isPrivateIpv4(host)
