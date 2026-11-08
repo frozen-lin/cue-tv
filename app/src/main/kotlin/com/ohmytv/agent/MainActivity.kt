@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.util.TypedValue
@@ -59,6 +60,12 @@ class MainActivity : Activity() {
     private var renderedPairingUrl: String? = null
     private var currentShizukuState: ShizukuState? = null
     private var contentRoot: View? = null
+    /** 进入画中画的时刻；0 表示当前不在画中画。 */
+    private var pipEnteredAt = 0L
+    /** 下一次离开前台是应用主动发起的，不应进入画中画。 */
+    private var skipPipOnNextLeave = false
+    /** 正在通过重启 Activity 退出画中画，避免重复触发。 */
+    private var restartingForFullscreen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +80,32 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        skipPipOnNextLeave = false
+        val now = SystemClock.elapsedRealtime()
+        // 用户在画中画状态下重新打开应用时，系统可能只把画中画窗口带到前台。
+        // 此时必须退出画中画并重启页面，否则二维码一直是隐藏且不可点击的。
+        if (
+            PipFullscreenPolicy.shouldRestartForFullscreen(
+                isInPip = isInPictureInPictureMode,
+                enteredPipAt = pipEnteredAt,
+                lastRestartAt = lastFullscreenRestartAt,
+                now = now,
+                restarting = restartingForFullscreen,
+            )
+        ) {
+            restartForFullscreen(now)
+            return
+        }
         networkMonitor?.refreshNow()
+        applyPipAppearance(isInPictureInPictureMode)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (isInPictureInPictureMode) {
+            // 用户主动重新打开应用时不受进入宽限期限制。
+            restartForFullscreen(SystemClock.elapsedRealtime(), ignoreGrace = true)
+        }
     }
 
     /**
@@ -82,6 +114,17 @@ class MainActivity : Activity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        val skip = skipPipOnNextLeave
+        skipPipOnNextLeave = false
+        if (
+            !PipFullscreenPolicy.shouldEnterPip(
+                isInPip = isInPictureInPictureMode,
+                isFinishing = isFinishing,
+                skipNextLeave = skip,
+            )
+        ) {
+            return
+        }
         enterKeepAlivePip()
     }
 
@@ -89,11 +132,53 @@ class MainActivity : Activity() {
         if (isInPictureInPictureMode) {
             return
         }
+        // 先隐藏二维码页并让窗口透明，避免进入动画把小窗内容（白色二维码边框）
+        // 截进画中画，看起来像画中画自带的边框。
+        applyPipAppearance(true)
+        pipEnteredAt = SystemClock.elapsedRealtime()
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(1, 1))
             .build()
-        runCatching { enterPictureInPictureMode(params) }
-            .onFailure { Log.w(TAG, "进入画中画失败", it) }
+        val entered = runCatching { enterPictureInPictureMode(params) }
+            .getOrElse {
+                Log.w(TAG, "进入画中画失败", it)
+                false
+            }
+        if (!entered) {
+            pipEnteredAt = 0L
+            applyPipAppearance(false)
+        }
+    }
+
+    /**
+     * 退出画中画并重新打开全屏页面。
+     *
+     * 系统没有提供主动退出画中画的接口，只能结束当前任务后重新启动一个实例。
+     * 服务和配对状态都在进程级运行时里，重启 Activity 不会中断手机连接。
+     */
+    private fun restartForFullscreen(now: Long, ignoreGrace: Boolean = false) {
+        if (
+            !PipFullscreenPolicy.shouldRestartForFullscreen(
+                isInPip = isInPictureInPictureMode,
+                enteredPipAt = if (ignoreGrace) 0L else pipEnteredAt,
+                lastRestartAt = lastFullscreenRestartAt,
+                now = now,
+                restarting = restartingForFullscreen,
+            )
+        ) {
+            return
+        }
+        restartingForFullscreen = true
+        lastFullscreenRestartAt = now
+        val restart = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        finishAndRemoveTask()
+        runCatching { startActivity(restart) }
+            .onFailure {
+                restartingForFullscreen = false
+                Log.w(TAG, "退出画中画后重启页面失败", it)
+            }
     }
 
     /** 画中画里不显示二维码和状态，避免小窗口暴露配对信息、也减少遮挡。 */
@@ -102,15 +187,33 @@ class MainActivity : Activity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        contentRoot?.visibility = if (isInPictureInPictureMode) View.INVISIBLE else View.VISIBLE
-        // 透明窗口仍然会吃掉它覆盖区域的点击，尝试让点击穿透到后面的影视仓。
-        if (isInPictureInPictureMode) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        pipEnteredAt = if (isInPictureInPictureMode) {
+            SystemClock.elapsedRealtime()
         } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            0L
+        }
+        applyPipAppearance(isInPictureInPictureMode)
+    }
+
+    private fun applyPipAppearance(inPip: Boolean) {
+        contentRoot?.visibility = if (inPip) View.INVISIBLE else View.VISIBLE
+        contentRoot?.setBackgroundColor(if (inPip) Color.TRANSPARENT else COLOR_BACKGROUND)
+        window.decorView.setBackgroundColor(if (inPip) Color.TRANSPARENT else COLOR_BACKGROUND)
+        // 透明窗口仍然会吃掉它覆盖区域的点击，尝试让点击穿透到后面的影视仓；
+        // 同时不接收焦点，避免系统给画中画窗口绘制焦点边框。
+        if (inPip) {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            )
+        } else {
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            )
         }
         window.setBackgroundDrawable(
-            if (isInPictureInPictureMode) {
+            if (inPip) {
                 ColorDrawable(Color.TRANSPARENT)
             } else {
                 ColorDrawable(COLOR_BACKGROUND)
@@ -288,9 +391,14 @@ class MainActivity : Activity() {
             }
             setPadding(dp(20), dp(10), dp(20), dp(10))
             setOnClickListener {
-                val requested = currentShizukuState == ShizukuState.UNAUTHORIZED &&
-                    TvAgentRuntime.requestShizukuPermission()
+                val wantsPermission = currentShizukuState == ShizukuState.UNAUTHORIZED
+                if (wantsPermission) {
+                    // Shizuku 授权页会让应用短暂离开前台，不应因此进入画中画。
+                    skipPipOnNextLeave = true
+                }
+                val requested = wantsPermission && TvAgentRuntime.requestShizukuPermission()
                 if (!requested) {
+                    skipPipOnNextLeave = false
                     TvAgentRuntime.refreshShizuku()
                     if (currentShizukuState == ShizukuState.UNAUTHORIZED) {
                         Toast.makeText(
@@ -323,7 +431,11 @@ class MainActivity : Activity() {
             }
             setPadding(dp(20), dp(10), dp(20), dp(10))
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+                // 应用内页面跳转不应被视为用户离开，否则会误进画中画。
+                startActivity(
+                    Intent(this@MainActivity, SettingsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+                )
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -432,6 +544,10 @@ class MainActivity : Activity() {
     private companion object {
         const val TAG = "MainActivity"
         const val QR_BITMAP_SIZE = 720
+
+        /** 进程级重启时间，跨 Activity 实例去抖，避免重启循环。 */
+        @Volatile
+        private var lastFullscreenRestartAt = 0L
 
         val COLOR_BACKGROUND: Int = Color.parseColor("#0D1117")
         val COLOR_MUTED: Int = Color.parseColor("#8B949E")

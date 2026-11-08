@@ -27,6 +27,7 @@
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:supportsPictureInPicture="true">
             <intent-filter>
