@@ -6,15 +6,16 @@
 
 **Status:** ready-for-agent
 
-- [ ] `LlmProfile`、`ProfileRepository`、`ProfileStore` 接口与实现。
-- [ ] 每份 API Key 独立 AES-256-GCM 加密；对外摘要不含明文。
-- [ ] 同一时间只有一份生效档案；删除生效档案自动切换到列表第一份。
-- [ ] 本地端点允许空 Key；云端端点强制非空。
-- [ ] 端点 scheme/host/port 变化时，不允许复用旧 Key。
-- [ ] 不做旧配置迁移；首次启动清理旧的单份配置键。
-- [ ] `TvAgentRuntime` 读取生效档案；没有档案时 Agent 不可用。
-- [ ] core 单测覆盖仓库、加密、切换、删除、校验；覆盖率达标。
+- [x] `LlmProfile`、`ProfileRepository`、`ProfileStore` 接口与实现。
+- [x] 每份 API Key 独立 AES-256-GCM 加密；对外摘要不含明文。
+- [x] 同一时间只有一份生效档案；删除生效档案自动切换到列表第一份。
+- [x] 本地端点允许空 Key；云端端点强制非空。
+- [x] 端点 scheme/host/port 变化时，不允许复用旧 Key。
+- [x] 不做旧配置迁移；首次启动清理旧的单份配置键。
+- [x] `TvAgentRuntime` 读取生效档案；没有档案时 Agent 不可用。
+- [x] core 单测覆盖仓库、加密、切换、删除、校验；覆盖率达标。
 
 ## Comments
 
-- 暂无。
+- 2026-11-08：实现完成。core 新增 `LlmProfile`、`ProfileRepository`、`ProfileStore`、`DefaultProfileRepository` 和 `ProfileBackedSettingsRepository`；app 新增 `SharedPreferencesProfileStore` 与 `EncryptedProfileRepository`，每份 Key 独立 AES-256-GCM 加密。已覆盖生效唯一、删除回退、本地空 Key、端点 authority 变化不复用 Key、旧键清理、运行时读取生效档案。
+- 验证：`./gradlew test` 通过；core 新增测试 51 条，app 新增测试 11 条；core 行覆盖率 89.5%，新增 settings 类行覆盖率均不低于 87.5%；app 新增存储类行覆盖率 94.7% / 100%。Android Keystore 实现仍由既有 Android 胶水层提供，JVM 单测用假 cipher 覆盖仓库逻辑。

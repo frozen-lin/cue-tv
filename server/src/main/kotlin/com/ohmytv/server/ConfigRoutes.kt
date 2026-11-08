@@ -129,7 +129,8 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
             call.respondApiError(HttpStatusCode.InternalServerError, "配置保存失败，请重试")
             return@put
         }
-        controller.applyLlmSettings(settings)
+        // 以仓库中的生效档案为准，确保留空 Key 时沿用已保存的 Key。
+        controller.applyLlmSettings(repository.loadLlmSettings())
         call.respondConfig(controller, repository)
     }
 
