@@ -28,8 +28,8 @@ internal const val ACCESSIBILITY_ACTIVATION_HINT =
 /**
  * 纯无障碍控制通道。
  *
- * 能力范围：读取 UI 树、点击节点、设置文本、返回和主页、启动白名单应用。
- * 不能注入任意按键、截图或读取媒体状态；这些能力由工单 04 的 Shizuku 通道补齐。
+ * 能力范围：读取 UI 树、点击节点或坐标、滑动、设置文本、返回和主页、启动白名单应用。
+ * 不能注入方向键、截图或读取媒体状态；这些能力由工单 04 的 Shizuku 通道补齐。
  */
 internal class AccessibilityDeviceGateway(
     private val sessionProvider: () -> AccessibilitySession?,
@@ -37,7 +37,8 @@ internal class AccessibilityDeviceGateway(
 ) : DeviceGateway {
 
     override fun status(): DeviceStatus {
-        if (sessionProvider() == null) {
+        val session = sessionProvider()
+        if (session == null) {
             return DeviceStatus(
                 channel = DeviceChannel.NONE,
                 available = false,
@@ -54,8 +55,10 @@ internal class AccessibilityDeviceGateway(
                 setText = true,
                 pressKey = true,
                 launchApp = true,
+                swipe = true,
             ),
             message = "无障碍通道已就绪，按键仅支持返回和主页",
+            screenSize = session.screenSize(),
         )
     }
 
@@ -106,10 +109,29 @@ internal class AccessibilityDeviceGateway(
         expectedResourceId: String?,
         expectedBounds: Bounds?,
     ): ActionResult {
-        if (nodeId.isNullOrBlank()) {
-            return failure("当前通道只支持按节点 ID 点击")
-        }
         val session = sessionProvider() ?: return disabled()
+        if (nodeId.isNullOrBlank()) {
+            if (x == null || y == null) {
+                return failure("需要节点 ID 或坐标")
+            }
+            val screen = session.screenSize() ?: return failure("无法获取屏幕尺寸")
+            if (x !in 0 until screen.width || y !in 0 until screen.height) {
+                return failure("坐标超出屏幕范围")
+            }
+            val window = session.activeWindow()
+            if (window != null) {
+                val protected = isProtected(window.packageName)
+                window.root.recycle()
+                if (protected) {
+                    return protectedFailure()
+                }
+            }
+            return if (session.dispatchGesture(SessionGesture.Tap(x, y))) {
+                success()
+            } else {
+                failure("点击失败，请重试")
+            }
+        }
         val path = NodePath.parse(nodeId) ?: return failure("节点 ID 格式不正确")
         val window = session.activeWindow() ?: return failure("无法读取当前界面，请刷新后重试")
         if (isProtected(window.packageName)) {
@@ -197,8 +219,36 @@ internal class AccessibilityDeviceGateway(
         return success()
     }
 
-    override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult =
-        failure("无障碍通道暂不支持滑动")
+    override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult {
+        val session = sessionProvider() ?: return disabled()
+        val window = session.activeWindow()
+        if (window != null) {
+            val protected = isProtected(window.packageName)
+            window.root.recycle()
+            if (protected) {
+                return protectedFailure()
+            }
+        }
+        val screen = session.screenSize() ?: return failure("无法获取屏幕尺寸")
+        val centerX = screen.width / 2
+        val centerY = screen.height / 2
+        val deltaX = screen.width / 4
+        val deltaY = screen.height / 4
+        val gesture = when (direction) {
+            SwipeDirection.UP ->
+                SessionGesture.Swipe(centerX, centerY + deltaY, centerX, centerY - deltaY, durationMs)
+
+            SwipeDirection.DOWN ->
+                SessionGesture.Swipe(centerX, centerY - deltaY, centerX, centerY + deltaY, durationMs)
+
+            SwipeDirection.LEFT ->
+                SessionGesture.Swipe(centerX + deltaX, centerY, centerX - deltaX, centerY, durationMs)
+
+            SwipeDirection.RIGHT ->
+                SessionGesture.Swipe(centerX - deltaX, centerY, centerX + deltaX, centerY, durationMs)
+        }
+        return if (session.dispatchGesture(gesture)) success() else failure("滑动失败，请重试")
+    }
 
     override suspend fun screenshot(reason: String): Screenshot =
         Screenshot(bytes = null, isBlack = true, error = "无障碍通道不支持截图")

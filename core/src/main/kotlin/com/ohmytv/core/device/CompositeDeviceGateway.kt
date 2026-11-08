@@ -5,10 +5,10 @@ package com.ohmytv.core.device
  *
  * 路由规则：
  * - 观测优先使用无障碍通道，失败时回退 Shizuku 的 UI dump；
- * - Shizuku 可用时承担按键、启动应用、截图、媒体状态和滑动；
- * - 文本输入始终优先无障碍 `ACTION_SET_TEXT`；
  * - 点击必须路由到最近一次观测的来源通道，跨通道旧 nodeId 直接拒绝；
- * - Shizuku 不可用时降级为纯无障碍能力，并给出明确的激活引导。
+ * - 文本输入、返回/主页、启动应用、滑动和坐标点击优先无障碍通道；
+ * - 方向键、截图和媒体状态由 Shizuku 承担；
+ * - 通道不可用时降级，并给出明确的激活引导。
  */
 class CompositeDeviceGateway(
     private val shizuku: DeviceGateway,
@@ -73,7 +73,7 @@ class CompositeDeviceGateway(
                     screenshot = false,
                     mediaState = false,
                     dumpUi = capabilities.observe,
-                    swipe = false,
+                    swipe = capabilities.swipe,
                 ),
                 message = "Shizuku 未就绪（${ShizukuGuidance.label(state)}），已降级为无障碍通道",
                 activationHint = ShizukuGuidance.activationHint(state)
@@ -102,10 +102,10 @@ class CompositeDeviceGateway(
     }
 
     override suspend fun launchApp(packageName: String): ActionResult =
-        if (shizukuReady()) {
-            shizuku.launchApp(packageName)
-        } else {
+        if (accessibilityReady()) {
             accessibility.launchApp(packageName)
+        } else {
+            shizuku.launchApp(packageName)
         }
 
     override suspend fun observe(): Observation = observeWithFallback(dump = false)
@@ -163,17 +163,27 @@ class CompositeDeviceGateway(
             if (x == null || y == null) {
                 return failure("需要节点 ID 或坐标")
             }
-            if (!shizukuReady()) {
-                return failure("坐标点击需要 Shizuku 通道，请先激活 Shizuku")
+            return when {
+                accessibilityReady() -> accessibility.tap(
+                    nodeId = null,
+                    x = x,
+                    y = y,
+                    expectedText = expectedText,
+                    expectedResourceId = expectedResourceId,
+                    expectedBounds = expectedBounds,
+                )
+
+                shizukuReady() -> shizuku.tap(
+                    nodeId = null,
+                    x = x,
+                    y = y,
+                    expectedText = expectedText,
+                    expectedResourceId = expectedResourceId,
+                    expectedBounds = expectedBounds,
+                )
+
+                else -> failure("坐标点击需要无障碍或 Shizuku 通道")
             }
-            return shizuku.tap(
-                nodeId = null,
-                x = x,
-                y = y,
-                expectedText = expectedText,
-                expectedResourceId = expectedResourceId,
-                expectedBounds = expectedBounds,
-            )
         }
 
         // nodeId 只对最近一次成功观测有效；跨通道或过期的路径不能交给任一通道盲点。
@@ -249,6 +259,10 @@ class CompositeDeviceGateway(
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult {
         protectedFailure()?.let { return it }
+        // BACK/HOME 是无障碍原生全局动作，进程内执行，比 Shizuku 注入按键快。
+        if ((key == Key.BACK || key == Key.HOME) && accessibility.status().available) {
+            return accessibility.pressKey(key, count)
+        }
         return if (shizukuReady()) {
             shizuku.pressKey(key, count)
         } else {
@@ -258,10 +272,10 @@ class CompositeDeviceGateway(
 
     override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult {
         protectedFailure()?.let { return it }
-        return if (shizukuReady()) {
-            shizuku.swipe(direction, durationMs)
-        } else {
-            failure("滑动需要 Shizuku 通道，请先激活 Shizuku")
+        return when {
+            accessibilityReady() -> accessibility.swipe(direction, durationMs)
+            shizukuReady() -> shizuku.swipe(direction, durationMs)
+            else -> failure("滑动需要无障碍或 Shizuku 通道")
         }
     }
 

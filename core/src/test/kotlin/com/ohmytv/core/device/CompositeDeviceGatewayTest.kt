@@ -452,34 +452,87 @@ class CompositeDeviceGatewayTest {
     }
 
     @Test
-    fun `按键启动和滑动在降级时按能力路由`() = runBlocking {
+    fun `Shizuku 可用时返回和主页仍优先无障碍而方向键走 Shizuku`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        assertTrue(composite.pressKey(Key.BACK).success)
+        assertTrue(composite.pressKey(Key.HOME).success)
+        assertTrue(composite.pressKey(Key.DPAD_DOWN).success)
+
+        assertEquals(listOf("key:BACK", "key:HOME"), accessibility.calls)
+        assertEquals(listOf("key:DPAD_DOWN"), shizuku.calls)
+    }
+
+    @Test
+    fun `Shizuku 可用时启动应用仍优先无障碍`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.launchApp("com.huawei.himovceie")
+
+        assertTrue(result.success)
+        assertEquals(listOf("launch:com.huawei.himovceie"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `Shizuku 可用时滑动仍优先无障碍`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.swipe(SwipeDirection.UP, 500L)
+
+        assertTrue(result.success)
+        assertEquals(listOf("swipe:UP"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `降级时按键启动和滑动都路由到无障碍`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
         val accessibility = FakeGateway(accessibilityStatus)
         val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
 
         assertTrue(composite.pressKey(Key.BACK).success)
         assertTrue(composite.launchApp("com.huawei.himovceie").success)
-        val swipe = composite.swipe(SwipeDirection.UP, 500L)
+        assertTrue(composite.swipe(SwipeDirection.UP, 500L).success)
 
-        assertEquals(listOf("key:BACK", "launch:com.huawei.himovceie"), accessibility.calls)
-        assertFalse(swipe.success)
-        assertTrue(swipe.error!!.contains("Shizuku"))
+        assertEquals(
+            listOf("key:BACK", "launch:com.huawei.himovceie", "swipe:UP"),
+            accessibility.calls,
+        )
+        assertTrue(shizuku.calls.isEmpty())
     }
 
     @Test
-    fun `坐标点击只有在 Shizuku 可用时支持`() = runBlocking {
-        var state = ShizukuState.READY
+    fun `坐标点击优先无障碍并在无障碍不可用时回退 Shizuku`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
         val accessibility = FakeGateway(accessibilityStatus)
-        val composite = composite(shizuku, accessibility) { state }
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
 
         assertTrue(composite.tap(x = 10, y = 20).success)
-        state = ShizukuState.NOT_RUNNING
-        shizuku.statusValue = shizukuReadyStatus.copy(available = false)
-        val degraded = composite.tap(x = 10, y = 20)
+        assertEquals(listOf("tap:10,20"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
 
-        assertFalse(degraded.success)
-        assertTrue(degraded.error!!.contains("Shizuku"))
+        accessibility.statusValue = accessibilityStatus.copy(available = false)
+        assertTrue(composite.tap(x = 10, y = 20).success)
+        assertEquals(listOf("tap:10,20"), shizuku.calls)
+    }
+
+    @Test
+    fun `坐标点击在两个通道都不可用时返回明确错误`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(accessibilityStatus.copy(available = false))
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val result = composite.tap(x = 10, y = 20)
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("无障碍或 Shizuku"))
     }
 
     @Test

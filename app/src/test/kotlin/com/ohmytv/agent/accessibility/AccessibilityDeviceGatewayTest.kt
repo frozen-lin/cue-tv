@@ -5,6 +5,7 @@ import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceChannel
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.PlaybackState
+import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.SwipeDirection
 import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.server.TvAgentConfig
@@ -29,7 +30,7 @@ class AccessibilityDeviceGatewayTest {
     }
 
     @Test
-    fun `无障碍服务连接后声明支持观测点击输入和启动`() {
+    fun `无障碍服务连接后声明支持观测点击输入启动和滑动`() {
         val status = gateway(FakeSession()).status()
 
         assertEquals(DeviceChannel.ACCESSIBILITY, status.channel)
@@ -39,7 +40,9 @@ class AccessibilityDeviceGatewayTest {
         assertTrue(status.capabilities.setText)
         assertTrue(status.capabilities.pressKey)
         assertTrue(status.capabilities.launchApp)
+        assertTrue(status.capabilities.swipe)
         assertFalse(status.capabilities.screenshot)
+        assertEquals(ScreenSize(1920, 1080), status.screenSize)
     }
 
     @Test
@@ -368,19 +371,71 @@ class AccessibilityDeviceGatewayTest {
     }
 
     @Test
-    fun `无障碍通道对滑动截图和媒体状态返回明确结果`() = runBlocking {
-        val gateway = gateway(FakeSession())
+    fun `无障碍通道通过手势滑动并明确拒绝截图和媒体状态`() = runBlocking {
+        val session = FakeSession()
+        val gateway = gateway(session)
 
         val swipe = gateway.swipe(SwipeDirection.UP, 500L)
         val screenshot = gateway.screenshot("测试")
         val media = gateway.mediaState()
         gateway.waitFor(10L)
 
-        assertFalse(swipe.success)
-        assertTrue(swipe.error?.contains("滑动") == true)
+        assertTrue(swipe.success)
+        assertEquals(SessionGesture.Swipe(960, 810, 960, 270, 500L), session.gestures.single())
         assertTrue(screenshot.isBlack)
         assertTrue(screenshot.error?.contains("截图") == true)
         assertEquals(PlaybackState.UNKNOWN, media.playbackState)
+    }
+
+    @Test
+    fun `按坐标点击派发手势`() = runBlocking {
+        val session = FakeSession()
+        val result = gateway(session).tap(nodeId = null, x = 100, y = 200)
+
+        assertTrue(result.success)
+        assertEquals(SessionGesture.Tap(100, 200), session.gestures.single())
+    }
+
+    @Test
+    fun `坐标超出屏幕范围时拒绝点击`() = runBlocking {
+        val session = FakeSession()
+        val result = gateway(session).tap(nodeId = null, x = 5000, y = 200)
+
+        assertFalse(result.success)
+        assertTrue(result.error?.contains("超出") == true)
+        assertTrue(session.gestures.isEmpty())
+    }
+
+    @Test
+    fun `手势派发失败时返回明确错误`() = runBlocking {
+        val session = FakeSession(gestureResult = false)
+        val tap = gateway(session).tap(nodeId = null, x = 100, y = 200)
+        val swipe = gateway(session).swipe(SwipeDirection.LEFT, 300L)
+
+        assertFalse(tap.success)
+        assertFalse(swipe.success)
+        assertTrue(tap.error?.contains("点击失败") == true)
+        assertTrue(swipe.error?.contains("滑动失败") == true)
+    }
+
+    @Test
+    fun `受保护设置页拒绝坐标点击和滑动`() = runBlocking {
+        val session = FakeSession(
+            window = ActiveWindow(TestAccessibilityNode(text = "设置"), "com.ohmytv.agent"),
+        )
+        val gateway = AccessibilityDeviceGateway(
+            sessionProvider = { session },
+            config = TvAgentConfig(protectedPackageName = "com.ohmytv.agent"),
+        )
+
+        val tap = gateway.tap(nodeId = null, x = 100, y = 200)
+        val swipe = gateway.swipe(SwipeDirection.UP, 500L)
+
+        assertFalse(tap.success)
+        assertFalse(swipe.success)
+        assertTrue(tap.error?.contains("设置页") == true)
+        assertTrue(swipe.error?.contains("设置页") == true)
+        assertTrue(session.gestures.isEmpty())
     }
 
     private fun gateway(session: AccessibilitySession?): AccessibilityDeviceGateway =
@@ -390,9 +445,12 @@ class AccessibilityDeviceGatewayTest {
         var window: ActiveWindow? = null,
         var launchOutcome: LaunchOutcome = LaunchOutcome.LAUNCHED,
         var globalActionResult: Boolean = true,
+        var screen: ScreenSize = ScreenSize(1920, 1080),
+        var gestureResult: Boolean = true,
     ) : AccessibilitySession {
         val launched: MutableList<String> = mutableListOf()
         val globalActions: MutableList<Int> = mutableListOf()
+        val gestures: MutableList<SessionGesture> = mutableListOf()
 
         override fun activeWindow(): ActiveWindow? = window
 
@@ -405,5 +463,12 @@ class AccessibilityDeviceGatewayTest {
             globalActions += action
             return globalActionResult
         }
+
+        override fun dispatchGesture(gesture: SessionGesture): Boolean {
+            gestures += gesture
+            return gestureResult
+        }
+
+        override fun screenSize(): ScreenSize = screen
     }
 }

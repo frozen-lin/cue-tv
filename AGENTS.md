@@ -148,12 +148,12 @@ web       Vite 构建产物进入 server/src/main/resources/web
 
 ### 设备控制通道
 
-`CompositeDeviceGateway` 的路由规则（ADR-0001、ADR-0007）：
+`CompositeDeviceGateway` 的路由规则（ADR-0001、ADR-0007、ADR-0008）：
 
 - 观测优先无障碍快照；无障碍不可用、读取失败或显式 dump 被截断时才回退 Shizuku `uiautomator dump`。
-- 按键、启动应用、截图、媒体状态和滑动由 Shizuku 承担；Shizuku 不可用时降级为无障碍。
-- 文本输入始终优先无障碍 `ACTION_SET_TEXT`。
 - 点击必须路由到最近一次观测的来源通道；`nodeId` 过期或跨通道直接拒绝。
+- 文本输入、返回/主页、启动应用、滑动和坐标点击优先无障碍通道；滑动和坐标点击通过 `dispatchGesture` 注入。
+- 方向键、截图和媒体状态由 Shizuku 承担；Shizuku 不可用时返回结构化错误。
 - 本应用自己的设置页是受保护界面，禁止观测和操作，避免远程修改 LLM 配置。
 
 ### 播放编排
