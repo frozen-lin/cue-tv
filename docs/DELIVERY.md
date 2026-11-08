@@ -31,7 +31,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 3. 启用无障碍
 
-路径：电视“设置” -> “无障碍” -> “ohMyTV 无障碍控制” -> 启用。
+小米电视（MiTV-MTEQ0，Android 10）的系统设置里**没有**无障碍入口，只能通过 adb 写入安全设置：
+
+```bash
+adb connect <TV_IP>:5555
+adb shell settings put secure enabled_accessibility_services com.ohmytv.agent/com.ohmytv.agent.accessibility.TvAccessibilityService
+adb shell settings put secure accessibility_enabled 1
+```
+
+验证：`adb shell dumpsys accessibility` 的 `Bound services` 中出现 `label=ohMyTV 无障碍控制`。
+关闭：`adb shell settings put secure accessibility_enabled 0`。
+
+其他固件若有 UI 入口，路径为电视“设置” -> “无障碍” -> “ohMyTV 无障碍控制” -> 启用；App 内不要依赖 `ACTION_ACCESSIBILITY_SETTINGS` 跳转（该固件无法解析，会 `ActivityNotFoundException`）。
 
 启用后 App 可以：
 
