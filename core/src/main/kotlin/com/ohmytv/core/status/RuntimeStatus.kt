@@ -46,7 +46,9 @@ data class StatusItem(
  */
 object SettingsStatusPresenter {
     private const val ACTIVATION_COMMAND =
-        "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
+        "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh\n" +
+            "若没有 start.sh，改用：\n" +
+            "adb shell /data/app/moe.shizuku.privileged.api-*/lib/arm/libshizuku.so"
 
     fun present(status: RuntimeStatus): List<StatusItem> = listOf(
         StatusItem("Shizuku", shizukuValue(status), shizukuLevel(status)),

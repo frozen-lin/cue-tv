@@ -54,7 +54,9 @@ object ShizukuStateResolver {
 object ShizukuGuidance {
     const val ACTIVATION_COMMAND: String =
         "adb connect <电视IP>:5555\n" +
-            "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
+            "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh\n" +
+            "若没有 start.sh，改用：\n" +
+            "adb shell /data/app/moe.shizuku.privileged.api-*/lib/arm/libshizuku.so"
 
     fun label(state: ShizukuState): String = when (state) {
         ShizukuState.DETECTING -> "检测中"

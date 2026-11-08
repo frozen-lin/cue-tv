@@ -190,7 +190,7 @@ function Connect-AgentSocket {
     $container = [System.Net.CookieContainer]::new()
     $container.Add([System.Net.Cookie]::new('tv_session', $Cookie, '/', $CookieHost))
     $socket.Options.Cookies = $container
-    $socket.ConnectAsync([uri]$WsUrl, [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    $socket.ConnectAsync([uri]$WsUrl, [System.Threading.CancellationToken]::None).GetAwaiter().GetResult() | Out-Null
     return $socket
 }
 
@@ -207,7 +207,7 @@ function Send-Json {
         [System.Net.WebSockets.WebSocketMessageType]::Text,
         $true,
         [System.Threading.CancellationToken]::None
-    ).GetAwaiter().GetResult()
+    ).GetAwaiter().GetResult() | Out-Null
 }
 
 function Receive-Json {
@@ -415,7 +415,7 @@ finally {
                 [System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure,
                 'e2e finished',
                 [System.Threading.CancellationToken]::None
-            ).GetAwaiter().GetResult()
+            ).GetAwaiter().GetResult() | Out-Null
         }
         catch {
             # 连接可能已被服务端关闭；忽略清理错误。
