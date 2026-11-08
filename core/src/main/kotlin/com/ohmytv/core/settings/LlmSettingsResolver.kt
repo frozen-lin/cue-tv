@@ -1,7 +1,5 @@
 package com.ohmytv.core.settings
 
-import java.net.URI
-
 /** 补全后的 LLM 配置及校验错误。 */
 data class ResolvedLlmSettings(
     val baseUrl: String,
@@ -42,14 +40,17 @@ object LlmSettingsResolver {
         val savedKey = existing?.apiKey?.trim().orEmpty()
         val sameAuthority = existing != null &&
             sameEndpointAuthority(existing.baseUrl, trimmedBaseUrl)
+        val localEndpoint = LlmEndpoint.isLocal(trimmedBaseUrl)
         val resolvedKey = when {
             requestedKey.isNotEmpty() -> requestedKey
             sameAuthority -> savedKey
             else -> ""
         }
+        // 本地端点允许空 Key；切换到本地端点时直接丢弃旧 Key，不复用。
         val keyHostMismatch = requestedKey.isEmpty() &&
             savedKey.isNotEmpty() &&
-            !sameAuthority
+            !sameAuthority &&
+            !localEndpoint
         return ResolvedLlmSettings(
             baseUrl = trimmedBaseUrl,
             apiKey = resolvedKey,
@@ -59,22 +60,6 @@ object LlmSettingsResolver {
     }
 
     /** 比较 scheme、host 和实际端口；路径可以变化。 */
-    fun sameEndpointAuthority(first: String, second: String): Boolean {
-        val firstAuthority = endpointAuthority(first) ?: return false
-        val secondAuthority = endpointAuthority(second) ?: return false
-        return firstAuthority == secondAuthority
-    }
-
-    private fun endpointAuthority(url: String): Triple<String, String, Int>? {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        val scheme = uri.scheme?.lowercase() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        val port = when {
-            uri.port != -1 -> uri.port
-            scheme == "https" -> 443
-            scheme == "http" -> 80
-            else -> -1
-        }
-        return if (port > 0) Triple(scheme, host, port) else null
-    }
+    fun sameEndpointAuthority(first: String, second: String): Boolean =
+        LlmEndpoint.sameAuthority(first, second)
 }
