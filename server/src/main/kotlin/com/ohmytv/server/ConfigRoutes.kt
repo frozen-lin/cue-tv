@@ -207,7 +207,7 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
     }
 }
 
-private suspend fun ApplicationCall.authorizeConfigRequest(
+internal suspend fun ApplicationCall.authorizeConfigRequest(
     controller: TvAgentController,
     config: TvAgentConfig,
 ): Boolean {
@@ -282,7 +282,7 @@ private suspend fun ApplicationCall.receiveUpdateRequest(): LlmConfigUpdateReque
     }
 }
 
-private suspend fun ApplicationCall.respondApiError(
+internal suspend fun ApplicationCall.respondApiError(
     status: HttpStatusCode,
     message: String,
 ) {

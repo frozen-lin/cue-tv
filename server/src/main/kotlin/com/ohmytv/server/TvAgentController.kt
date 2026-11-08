@@ -22,6 +22,7 @@ import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
+import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
@@ -109,6 +110,8 @@ class TvAgentController(
     val targetAppVersion: String? = null,
     /** LLM 配置仓库；为 null 时配置接口不可用。 */
     val settingsRepository: SettingsRepository? = null,
+    /** 多档案仓库；为 null 时档案接口不可用。 */
+    val profileRepository: ProfileRepository? = null,
     /** Android 层提供的 Shizuku、无障碍、包名和网络状态。 */
     val statusProvider: RuntimeStatusProvider? = null,
     /** 配置测试器；测试可注入假实现。 */
