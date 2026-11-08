@@ -61,6 +61,15 @@ export const providerPresets: ProviderPreset[] = [
     local: false,
   },
   {
+    id: 'ark',
+    name: '火山方舟',
+    group: 'domestic',
+    endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+    recommendedModel: 'doubao-seed-2-1-pro-260915',
+    keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
+    local: false,
+  },
+  {
     id: 'ollama',
     name: 'Ollama',
     group: 'local',

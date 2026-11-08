@@ -78,7 +78,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 
 创建或编辑档案时需要填写：
 
-- 厂商预设：内置 DeepSeek、阿里百炼、硅基流动、智谱、Moonshot、MiniMax、Ollama、LM Studio、vLLM 和自定义端点，自动填入端点、推荐模型和申请 Key 的入口。
+- 厂商预设：内置 DeepSeek、阿里百炼、硅基流动、智谱、Moonshot、MiniMax、火山方舟、Ollama、LM Studio、vLLM 和自定义端点，自动填入端点、推荐模型和申请 Key 的入口。
 - 端点：OpenAI 兼容接口根地址，例如 `https://<你的服务商>/v1`。必须以 `http://` 或 `https://` 开头；公网地址建议使用 HTTPS。
 - API Key：服务商密钥。只写不读，界面只显示掩码；本地端点可以留空，云端端点必须填写。修改端点主机或端口后必须重新填写 Key。
 - 模型：从模型目录拉取后以 chip 选择；拉取失败时保留缓存并允许手动输入。系统不设默认模型。
