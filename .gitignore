@@ -13,6 +13,7 @@ docs/phase0-artifacts/
 # 本机配对与截图产物可能包含会话凭证，不纳入版本控制
 .scratch/cookies.txt
 .scratch/*.png
+.scratch/tv-verify/
 
 # 系统文件
 .DS_Store
