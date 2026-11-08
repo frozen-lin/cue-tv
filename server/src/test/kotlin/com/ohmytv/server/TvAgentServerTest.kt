@@ -5,9 +5,11 @@ import com.ohmytv.protocol.ProtocolJson
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.llm.ModelCatalogGateway
 import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.settings.LlmConfigTester
+import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.testkit.FakeClock
@@ -366,6 +368,8 @@ internal fun ApplicationTestBuilder.startAgent(
     taskCache: com.ohmytv.core.cache.TaskCache? = null,
     targetAppVersion: String? = null,
     settingsRepository: SettingsRepository? = null,
+    profileRepository: ProfileRepository? = null,
+    modelCatalog: ModelCatalogGateway? = null,
     statusProvider: RuntimeStatusProvider? = null,
     llmConfigTester: LlmConfigTester? = null,
     localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
@@ -383,6 +387,8 @@ internal fun ApplicationTestBuilder.startAgent(
         taskCache = taskCache,
         targetAppVersion = targetAppVersion,
         settingsRepository = settingsRepository,
+        profileRepository = profileRepository,
+        modelCatalog = modelCatalog,
         statusProvider = statusProvider,
         llmConfigTester = llmConfigTester,
         localConfirmationGate = localConfirmationGate,
