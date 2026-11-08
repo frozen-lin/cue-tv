@@ -386,7 +386,7 @@ function submitAnswer() {
           :disabled="!canControlDevice"
           @click="stopPlayback"
         >
-          返回
+          退出全屏
         </button>
       </div>
     </section>
