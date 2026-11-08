@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Loader2, Play, Search, Send } from 'lucide-vue-next'
-import { useApp } from '../stores/app'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import StatusDot from '../components/StatusDot.vue'
+import { useApp } from '../stores/app'
+import type { RuntimeLevel } from '../api/types'
 
 const {
+  connected,
   task,
   searchResults,
+  searchKeyword,
+  searchSummary,
   searching,
   searchError,
   playback,
@@ -14,13 +19,27 @@ const {
   cancelTask,
   runSearch,
   playResult,
+  playKeyword,
+  playbackAction,
   stopPlayback,
+  canControlDevice,
+  confirmRequest,
+  confirmAction,
+  questionRequest,
+  answerQuestion,
+  dismissQuestion,
 } = useApp()
 
 const draft = ref('')
 const keyword = ref('')
+const episode = ref(1)
+const answerDraft = ref('')
 const showAllResults = ref(false)
 const taskInput = ref<HTMLTextAreaElement | null>(null)
+
+watch(questionRequest, (request) => {
+  answerDraft.value = request?.defaultValue ?? ''
+})
 
 const quickActions = [
   { id: 'search', label: '搜索庆余年', hint: '填入搜索指令', text: '打开影视仓搜索庆余年' },
@@ -38,23 +57,81 @@ const visibleResults = computed(() =>
   showAllResults.value ? searchResults.value : searchResults.value.slice(0, 3),
 )
 
-const stateLabel = computed(
+const taskLabels = {
+  idle: '空闲',
+  running: '执行中',
+  playback: '播放中',
+  cancelled: '已取消',
+  done: '已完成',
+  error: '失败',
+} as const
+
+const stateLabel = computed(() => taskLabels[task.value?.state ?? 'idle'])
+
+const taskLevel = computed<RuntimeLevel>(() => {
+  switch (task.value?.state) {
+    case 'error':
+      return 'error'
+    case 'done':
+      return 'ok'
+    case 'cancelled':
+      return 'warn'
+    case 'running':
+    case 'playback':
+      return 'info'
+    default:
+      return 'info'
+  }
+})
+
+const playbackLabel = computed(() => {
+  switch (playback.value?.state) {
+    case 'playing':
+      return '正在播放'
+    case 'paused':
+      return '已暂停'
+    case 'error':
+      return '播放失败'
+    default:
+      return '正在准备播放'
+  }
+})
+
+const playbackLevel = computed<RuntimeLevel>(() => {
+  if (playback.value?.state === 'error') {
+    return 'error'
+  }
+  if (playback.value?.state === 'paused') {
+    return 'warn'
+  }
+  return playback.value?.state === 'playing' ? 'ok' : 'info'
+})
+
+const noResults = computed(
   () =>
-    ({
-      idle: '空闲',
-      running: '执行中',
-      success: '已完成',
-      failed: '失败',
-    })[task.value?.state ?? 'idle'],
+    Boolean(searchKeyword.value) &&
+    !searching.value &&
+    !searchError.value &&
+    searchResults.value.length === 0,
 )
 
 function submitTask() {
-  sendTask(draft.value)
-  draft.value = ''
+  const value = draft.value.trim()
+  if (!value) {
+    return
+  }
+  sendTask(value)
+  if (connected.value) {
+    draft.value = ''
+  }
 }
 
 function submitSearch() {
   runSearch(keyword.value)
+}
+
+function submitAnswer() {
+  answerQuestion(answerDraft.value.trim())
 }
 </script>
 
@@ -83,7 +160,7 @@ function submitSearch() {
         <button
           type="button"
           class="flex h-10 shrink-0 items-center gap-1.5 rounded-control bg-ink px-4 text-[14px] font-medium text-ground disabled:opacity-40"
-          :disabled="!draft.trim()"
+          :disabled="!draft.trim() || !connected"
           @click="submitTask"
         >
           <Send :size="15" :stroke-width="1.8" aria-hidden="true" />
@@ -107,7 +184,7 @@ function submitSearch() {
         <button
           type="button"
           class="flex h-10 shrink-0 items-center rounded-control border border-control px-4 text-[14px] text-muted hover:text-ink disabled:opacity-40"
-          :disabled="searching || !keyword.trim()"
+          :disabled="searching || !keyword.trim() || !connected"
           @click="submitSearch"
         >
           <Loader2
@@ -124,20 +201,90 @@ function submitSearch() {
 
     <p
       v-if="searchError"
-      class="mt-3 rounded-card bg-[#2c1a20] px-4 py-3 text-[13px] text-negative"
+      class="mt-3 whitespace-pre-line rounded-card bg-[#2c1a20] px-4 py-3 text-[13px] text-negative"
     >
       {{ searchError }}
     </p>
+
+    <section v-if="searching || searchKeyword" class="mt-4 rounded-card bg-surface p-4">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-[16px] font-semibold">搜索结果</h2>
+        <span v-if="searching" class="flex items-center gap-1.5 text-[12px] text-faint">
+          <Loader2 :size="13" :stroke-width="1.8" class="animate-spin" aria-hidden="true" />
+          搜索中
+        </span>
+        <span v-else class="text-[12px] text-faint">{{ searchSummary }}</span>
+      </div>
+
+      <p v-if="searching" class="mt-3 text-[13px] text-muted">
+        正在搜索：{{ searchKeyword }}
+      </p>
+
+      <ul v-else-if="searchResults.length" class="mt-3 divide-y divide-rule">
+        <li
+          v-for="result in visibleResults"
+          :key="result.id"
+          class="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-[14px] text-ink">{{ result.title }}</p>
+            <p v-if="result.source || result.note" class="mt-0.5 truncate text-[13px] text-faint">
+              {{ [result.source, result.note].filter(Boolean).join(' · ') }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="flex h-9 shrink-0 items-center gap-1 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
+            :disabled="!canControlDevice || !result.nodeId"
+            @click="playResult(result, episode)"
+          >
+            <Play :size="13" :stroke-width="1.8" aria-hidden="true" />
+            播放
+          </button>
+        </li>
+      </ul>
+
+      <p v-else-if="noResults" class="mt-3 text-[13px] text-faint">没有找到相关结果。</p>
+
+      <div v-if="searchResults.length" class="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            class="text-[13px] text-muted hover:text-ink disabled:opacity-40"
+            :disabled="!canControlDevice"
+            @click="playKeyword(searchKeyword, episode)"
+          >
+            播放第一个结果
+          </button>
+          <label class="flex items-center gap-1.5 text-[13px] text-faint">
+            集数
+            <input
+              v-model.number="episode"
+              type="number"
+              min="1"
+              max="500"
+              inputmode="numeric"
+              aria-label="播放集数"
+              class="h-8 w-14 rounded-control border border-control bg-transparent px-2 text-center text-[13px] text-ink focus:outline-none"
+            />
+          </label>
+        </div>
+        <button
+          v-if="searchResults.length > 3"
+          type="button"
+          class="text-[13px] text-muted hover:text-ink"
+          @click="showAllResults = !showAllResults"
+        >
+          {{ showAllResults ? '收起' : `显示其余 ${searchResults.length - 3} 个` }}
+        </button>
+      </div>
+    </section>
 
     <section v-if="task" class="mt-4 rounded-card bg-surface p-4">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <StatusDot
-              :level="
-                task.state === 'failed' ? 'error' : task.state === 'success' ? 'ok' : 'info'
-              "
-            />
+            <StatusDot :level="taskLevel" />
             <span class="text-[13px] text-muted">{{ stateLabel }}</span>
           </div>
           <p class="mt-1 text-[15px] font-medium">{{ task.text }}</p>
@@ -162,64 +309,81 @@ function submitSearch() {
           </span>
           <div class="min-w-0">
             <p class="text-[14px] text-ink">{{ step.label }}</p>
-            <p class="mt-0.5 text-[13px] text-faint">{{ step.detail }}</p>
+            <p v-if="step.detail" class="mt-0.5 whitespace-pre-line text-[13px] text-faint">
+              {{ step.detail }}
+            </p>
           </div>
         </li>
       </ol>
-    </section>
-
-    <section v-if="searchResults.length" class="mt-4 rounded-card bg-surface p-4">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="text-[16px] font-semibold">搜索结果</h2>
-        <span class="text-[12px] text-faint">{{ searchResults.length }} 个来源</span>
-      </div>
-      <ul class="mt-3 divide-y divide-rule">
-        <li
-          v-for="result in visibleResults"
-          :key="result.id"
-          class="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
-        >
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-[14px] text-ink">{{ result.title }}</p>
-            <p class="mt-0.5 truncate text-[13px] text-faint">
-              {{ result.source }} · {{ result.resolution }} · {{ result.episode }}
-            </p>
-          </div>
-          <button
-            type="button"
-            class="flex h-9 shrink-0 items-center gap-1 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink"
-            @click="playResult(result)"
-          >
-            <Play :size="13" :stroke-width="1.8" aria-hidden="true" />
-            播放
-          </button>
-        </li>
-      </ul>
-      <button
-        v-if="searchResults.length > 3"
-        type="button"
-        class="mt-3 text-[13px] text-muted hover:text-ink"
-        @click="showAllResults = !showAllResults"
-      >
-        {{ showAllResults ? '收起' : `显示其余 ${searchResults.length - 3} 个` }}
-      </button>
     </section>
 
     <section v-if="playback" class="mt-4 rounded-card bg-[#1a1a1a] p-4">
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <StatusDot level="ok" />
-            <span class="text-[12px] text-accent">正在播放</span>
+            <StatusDot :level="playbackLevel" />
+            <span class="text-[12px]" :class="playback.state === 'error' ? 'text-negative' : 'text-accent'">
+              {{ playbackLabel }}
+            </span>
           </div>
-          <p class="mt-1 truncate text-[15px] font-medium">{{ playback.title }}</p>
-          <p class="mt-0.5 text-[13px] text-faint">
-            {{ playback.episode }} · {{ playback.source }}
+          <p v-if="playback.title" class="mt-1 truncate text-[15px] font-medium">
+            {{ playback.title }}
+          </p>
+          <p v-if="playback.episode || playback.source" class="mt-0.5 text-[13px] text-faint">
+            {{ [playback.episode, playback.source].filter(Boolean).join(' · ') }}
+          </p>
+          <p v-if="playback.error" class="mt-1 whitespace-pre-line text-[13px] text-negative">
+            {{ playback.error }}
+          </p>
+          <p v-else-if="playback.detail" class="mt-1 text-[13px] text-faint">
+            {{ playback.detail }}
           </p>
         </div>
+      </div>
+
+      <div class="mt-3 grid grid-cols-3 gap-2">
         <button
           type="button"
-          class="shrink-0 rounded-control border border-control px-3 py-2 text-[13px] text-muted hover:text-ink"
+          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice"
+          @click="playbackAction('play_pause')"
+        >
+          暂停 / 继续
+        </button>
+        <button
+          type="button"
+          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice"
+          @click="playbackAction('volume_up')"
+        >
+          音量加
+        </button>
+        <button
+          type="button"
+          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice"
+          @click="playbackAction('volume_down')"
+        >
+          音量减
+        </button>
+        <button
+          type="button"
+          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice || playback.fastForwardSupported === false"
+          @click="playbackAction('fast_forward')"
+        >
+          {{
+            playback.fastForwardSupported === false
+              ? '快进（暂不可用）'
+              : playback.fastForwardSupported === null
+                ? '快进（待验证）'
+                : '快进'
+          }}
+        </button>
+        <button
+          type="button"
+          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice"
           @click="stopPlayback"
         >
           退出全屏
@@ -227,7 +391,7 @@ function submitSearch() {
       </div>
     </section>
 
-    <section v-if="!task && !searchResults.length && !playback" class="mt-4">
+    <section v-if="!task && !searchKeyword && !playback" class="mt-4">
       <div class="flex items-center justify-between gap-3">
         <h2 class="text-[14px] font-medium text-muted">常用指令</h2>
         <span class="text-[13px] text-faint">点一下填入输入框</span>
@@ -245,5 +409,67 @@ function submitSearch() {
         </button>
       </div>
     </section>
+
+    <p v-if="!connected" class="mt-4 text-[13px] text-warning">
+      连接建立后才能发送指令、搜索和播放。
+    </p>
+
+    <ConfirmDialog
+      :open="Boolean(confirmRequest)"
+      title="需要确认"
+      :message="
+        confirmRequest
+          ? `${confirmRequest.action}：${confirmRequest.reason}`
+          : ''
+      "
+      confirm-label="允许"
+      cancel-label="拒绝"
+      danger
+      @confirm="confirmAction(true)"
+      @cancel="confirmAction(false)"
+    />
+
+    <Teleport to="body">
+      <div
+        v-if="questionRequest"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6"
+        @click.self="dismissQuestion"
+      >
+        <div
+          class="w-full max-w-[340px] rounded-card bg-surface p-5"
+          role="dialog"
+          aria-modal="true"
+          aria-label="需要补充信息"
+        >
+          <h2 class="text-[16px] font-semibold">需要补充信息</h2>
+          <p class="mt-2 text-[14px] leading-relaxed text-muted">
+            {{ questionRequest.question }}
+          </p>
+          <input
+            v-model="answerDraft"
+            type="text"
+            class="mt-3 h-10 w-full rounded-control border border-control bg-transparent px-3 text-[14px] focus:outline-none"
+            aria-label="回答"
+            @keydown.enter.prevent="submitAnswer"
+          />
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              class="h-10 rounded-control border border-control px-4 text-[14px] text-muted hover:text-ink"
+              @click="dismissQuestion"
+            >
+              稍后回答
+            </button>
+            <button
+              type="button"
+              class="h-10 rounded-control bg-ink px-4 text-[14px] font-medium text-ground"
+              @click="submitAnswer"
+            >
+              发送
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
