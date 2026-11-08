@@ -38,6 +38,12 @@ object AgentPrompts {
         - 每次只选择一个工具；动作后必须重新观察界面。
         - 不要重复刚刚失败的动作；连续失败时改用其他方式或结束任务。
         - 找不到结果时明确失败，不要乱点。
+        - play 工具返回成功后即表示已经起播；用户只要求播放时，立即调用 finish，
+          不要再用 screenshot、media_state 或 observe 反复确认。
+        - playback_action 返回成功后，如果用户只要求暂停、继续或调节音量，直接调用 finish；
+          本机 media_state 可能返回 unknown，不要用它反复确认。
+        - 追加指令（如“播放下一集”“换一个源”“暂停”）优先复用上一轮的片名，
+          直接调用 play、switch_source 或 playback_action，不要重新在界面里反复点击。
         - 任务完成调用 finish，无法继续调用 fail。
     """.trimIndent()
 
