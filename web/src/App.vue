@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import AppShell from './components/AppShell.vue'
 import ToastHost from './components/ToastHost.vue'
 import ControlView from './views/ControlView.vue'
@@ -9,7 +9,9 @@ import LogView from './views/LogView.vue'
 import { useApp } from './stores/app'
 import type { RuntimeLevel } from './api/types'
 
-const { activeTab, setTab, runtimeItems } = useApp()
+const { activeTab, setTab, runtimeItems, phase, connectionMessage, start } = useApp()
+
+onMounted(start)
 
 const views = {
   control: ControlView,
@@ -21,6 +23,12 @@ const views = {
 const currentView = computed(() => views[activeTab.value])
 
 const statusLevel = computed<RuntimeLevel>(() => {
+  if (phase.value === 'auth-error') {
+    return 'error'
+  }
+  if (phase.value !== 'connected') {
+    return 'warn'
+  }
   if (runtimeItems.value.some((item) => item.level === 'error')) {
     return 'error'
   }
@@ -31,6 +39,18 @@ const statusLevel = computed<RuntimeLevel>(() => {
 })
 
 const statusText = computed(() => {
+  if (phase.value === 'connecting') {
+    return '连接中'
+  }
+  if (phase.value === 'reconnecting') {
+    return '重连中'
+  }
+  if (phase.value === 'auth-error') {
+    return '需重新扫码'
+  }
+  if (phase.value !== 'connected') {
+    return '未连接'
+  }
   if (statusLevel.value === 'error') {
     return '异常'
   }
@@ -46,6 +66,8 @@ const statusText = computed(() => {
     :active-tab="activeTab"
     :status-level="statusLevel"
     :status-text="statusText"
+    :connection-phase="phase"
+    :connection-message="connectionMessage"
     @update:active-tab="setTab"
   >
     <KeepAlive>
