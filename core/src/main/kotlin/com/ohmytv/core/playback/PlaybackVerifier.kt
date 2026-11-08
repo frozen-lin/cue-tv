@@ -31,9 +31,11 @@ internal data class FullscreenOutcome(
 /**
  * 起播确认与全屏尝试。
  *
- * 黑屏判定同时使用截图、UI 树和媒体状态三类信号；只有至少两个信号
- * 支持“黑屏/无播放”时才返回可换源的失败。Surface 渲染导致的截图黑屏
- * 会在媒体状态为播放中/已暂停时被排除。
+ * 确认循环内同时使用截图、UI 树和媒体状态三类信号；只有至少两个信号
+ * 支持“黑屏/无播放”时才提前判定失败。确认窗口结束时，如果播放器仍然
+ * 可见且最后一次截图全黑，按黑屏处理以便上层换源——真实影视仓不注册
+ * 媒体会话，正常起播只能靠非黑截图确认，超时仍全黑说明来源没有画面。
+ * 媒体状态为播放中/已暂停时会在循环内提前确认成功，不会换源。
  */
 internal class PlaybackVerifier(
     private val device: DeviceGateway,
@@ -78,6 +80,9 @@ internal class PlaybackVerifier(
             lastSnapshot = PlaybackUiParser.parse(observation)
             if (lastSnapshot.playerVisible) {
                 playerSeen = true
+            } else {
+                // 播放器消失后，之前的黑屏截图不再代表当前界面。
+                lastScreenshotBlack = null
             }
 
             // 起播后可能才弹出 VIP/登录/购买弹窗；只观测，绝不点击。
@@ -186,6 +191,19 @@ internal class PlaybackVerifier(
                 )
             }
             clock.sleep(config.pollIntervalMs)
+        }
+        // 真实影视仓不注册媒体会话，正常起播只能靠非黑截图确认。整段确认
+        // 窗口内播放器一直可见但截图始终全黑，说明来源本身没有画面，按黑屏
+        // 处理以便上层换源；媒体状态为播放中的情况已在循环内提前确认。
+        // 播放器已消失时不能按黑屏换源，否则会让上层误按返回键。
+        if (playerSeen && lastSnapshot.playerVisible && lastScreenshotBlack == true) {
+            return PlaybackVerification(
+                confirmed = false,
+                mediaState = lastMedia,
+                snapshot = lastSnapshot,
+                skipReason = SourceSkipReason.BLACK_SCREEN,
+                playerSeen = true,
+            )
         }
         return PlaybackVerification(false, lastMedia, lastSnapshot, null, playerSeen)
     }

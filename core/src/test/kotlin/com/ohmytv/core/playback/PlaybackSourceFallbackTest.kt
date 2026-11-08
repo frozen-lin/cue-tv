@@ -94,7 +94,7 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
     }
 
     @Test
-    fun `Surface 黑屏且无媒体会话时不换源`() = runTest {
+    fun `无媒体会话且截图全黑时判定黑屏并尝试换源`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(
                 realSearchObservation(),
@@ -106,7 +106,8 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
                     fullscreen = true,
                 ),
             ),
-            // 无 MediaSession 的 Surface 渲染源解析为 UNKNOWN，不能作为黑屏证据。
+            // 真实影视仓不注册 MediaSession，媒体状态只能是 UNKNOWN；
+            // 正常起播依赖非黑截图确认，整段确认窗口全黑即视为来源不可用。
             mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
             screenshotResults = listOf(Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = true)),
         )
@@ -119,7 +120,39 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
         ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
 
         assertFalse(result.success)
-        assertEquals(PlaybackErrorCode.PLAYBACK_NOT_STARTED, result.errorCode)
+        assertEquals(PlaybackErrorCode.ALL_SOURCES_FAILED, result.errorCode)
+        assertEquals(SourceSkipReason.BLACK_SCREEN, result.attemptedSources.single().reason)
+        assertTrue(device.actions.contains(PlaybackDeviceAction.PressKey(Key.BACK)))
+        val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
+        assertTrue("0.10" !in taps, "未能回到详情页时不应点击快速搜索")
+    }
+
+    @Test
+    fun `媒体状态播放中时黑屏截图不触发换源`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realDetailObservation(source = "来源：热播┃多线", quickSearch = true),
+                realDetailObservation(
+                    source = "来源：热播┃多线",
+                    quickSearch = true,
+                    playerVisible = true,
+                    fullscreen = true,
+                ),
+            ),
+            // Surface 渲染导致截图黑屏，但媒体状态确认正在播放时不能换源。
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.PLAYING)),
+            screenshotResults = listOf(Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = true)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fallbackConfig,
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertTrue(result.success, result.error)
         assertTrue(result.attemptedSources.isEmpty())
         val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
         assertTrue("0.10" !in taps, "不应打开快速搜索换源")
