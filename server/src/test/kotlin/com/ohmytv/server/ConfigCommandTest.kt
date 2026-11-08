@@ -367,22 +367,19 @@ class ConfigCommandTest {
     }
 
     @Test
-    fun `网页包含配置表单和运行时状态面板`() = testApplication {
+    fun `网页包含配置档案列表与编辑表单`() = testApplication {
         startAgent(settingsRepository = InMemorySettingsRepository())
 
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("id=\"config-panel\""))
-        assertTrue(body.contains("id=\"config-base-url\""))
-        assertTrue(body.contains("id=\"config-api-key\""))
-        assertTrue(body.contains("id=\"config-model\""))
-        assertTrue(body.contains("id=\"btn-config-save\""))
-        assertTrue(body.contains("id=\"btn-config-test\""))
-        assertTrue(body.contains("id=\"runtime-status\""))
-        assertTrue(body.contains("/api/config"))
-        assertTrue(body.contains("/api/status"))
+        assertTrue(body.contains("模型配置"))
+        assertTrue(body.contains("新增档案"))
+        assertTrue(body.contains("端点 base_url"))
+        assertTrue(body.contains("API Key"))
+        assertTrue(body.contains("测试连接"))
+        assertTrue(body.contains("保存并启用"))
     }
 
     private fun ApplicationTestBuilder.authorizedClient(cookie: String): HttpClient =
