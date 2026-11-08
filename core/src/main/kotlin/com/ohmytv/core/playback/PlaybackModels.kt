@@ -94,6 +94,8 @@ data class PlaybackConfig(
     val detailTimeoutMs: Long = 8_000L,
     val verifyTimeoutMs: Long = 12_000L,
     val pollIntervalMs: Long = 500L,
+    /** 起播确认期间两次截图的最小间隔，避免观测变快后每轮都截图。 */
+    val screenshotIntervalMs: Long = 2_500L,
     val fullscreenTimeoutMs: Long = 4_000L,
     val overallTimeoutMs: Long = 45_000L,
     val maxConsecutiveObservationErrors: Int = 3,
@@ -110,6 +112,7 @@ data class PlaybackConfig(
         require(detailTimeoutMs > 0) { "详情页超时必须大于 0" }
         require(verifyTimeoutMs > 0) { "起播确认超时必须大于 0" }
         require(pollIntervalMs > 0) { "轮询间隔必须大于 0" }
+        require(screenshotIntervalMs > 0) { "截图间隔必须大于 0" }
         require(fullscreenTimeoutMs > 0) { "全屏确认超时必须大于 0" }
         require(overallTimeoutMs > 0) { "总超时必须大于 0" }
         require(maxConsecutiveObservationErrors > 0) { "观测错误上限必须大于 0" }

@@ -318,6 +318,7 @@ class AccessibilityDeviceGatewayTest {
 
         assertTrue(observation.error?.contains("设置页") == true)
         assertTrue(observation.nodes.isEmpty())
+        assertEquals("com.ohmytv.agent", observation.packageName)
         assertTrue(observeRoot.recycled)
 
         val tapRoot = TestAccessibilityNode(

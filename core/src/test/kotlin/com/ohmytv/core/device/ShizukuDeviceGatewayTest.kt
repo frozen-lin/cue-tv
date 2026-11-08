@@ -265,6 +265,29 @@ class ShizukuDeviceGatewayTest {
     }
 
     @Test
+    fun `受保护界面观测返回包名且不返回节点`() = runBlocking {
+        val runner = RecordingShellRunner { command ->
+            when (command.name) {
+                "uiautomator", "rm" -> ok()
+                "cat" -> ok(xml)
+                else -> fail()
+            }
+        }
+        val gateway = ShizukuDeviceGateway(
+            stateProvider = { ShizukuState.READY },
+            shell = runner,
+            screenSizeProvider = { ScreenSize(1920, 1080) },
+            protectedPackageProvider = { "com.test" },
+        )
+
+        val observation = gateway.dumpUi()
+
+        assertEquals("com.test", observation.packageName)
+        assertNotNull(observation.error)
+        assertTrue(observation.nodes.isEmpty())
+    }
+
+    @Test
     fun `期望文本不匹配时拒绝过期节点`() = runBlocking {
         val runner = RecordingShellRunner { command ->
             when (command.name) {

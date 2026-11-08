@@ -168,7 +168,7 @@ object TvAgentRuntime {
                 baseUrlProvider = DefaultSearchBaseUrlProvider(currentConfig.remoteSearchPort) {
                     NetworkAddress.findLanIpv4()
                 },
-                // 搜索观测与 UI 回退都走复合通道，Shizuku 可用时优先 Shizuku。
+                // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
                 deviceGateway = composite,
                 uiSearch = SearchUiFallback(composite, currentConfig.targetPackageName),
             )

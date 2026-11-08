@@ -6,11 +6,15 @@ import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.PlaybackState
+import com.ohmytv.core.device.Screenshot
 import com.ohmytv.core.time.Clock
 import kotlinx.coroutines.CancellationException
 
 /** 黑屏判定需要连续命中的次数，避免瞬时黑屏误换源。 */
 private const val MIN_CONSECUTIVE_FAILURES = 2
+
+/** 最终黑屏判定前允许复用的截图最大年龄；超过则补拍一张。 */
+private const val SCREENSHOT_FRESHNESS_MS: Long = 1_000L
 
 /** 起播确认结果。 */
 internal data class PlaybackVerification(
@@ -55,6 +59,7 @@ internal class PlaybackVerifier(
         var consecutiveFailures = 0
         var playerSeen = false
         var lastScreenshotBlack: Boolean? = null
+        var lastScreenshotAtMs: Long? = null
         val verifyDeadline = minOf(deadline, now() + config.verifyTimeoutMs)
 
         while (now() < verifyDeadline) {
@@ -83,6 +88,7 @@ internal class PlaybackVerifier(
             } else {
                 // 播放器消失后，之前的黑屏截图不再代表当前界面。
                 lastScreenshotBlack = null
+                lastScreenshotAtMs = null
             }
 
             // 起播后可能才弹出 VIP/登录/购买弹窗；只观测，绝不点击。
@@ -127,16 +133,12 @@ internal class PlaybackVerifier(
             }
 
             // 播放器出现后才截图，避免把加载页的瞬时黑屏当作失败证据。
-            if (lastSnapshot.playerVisible && capabilities.screenshot) {
-                ensureActive(isActive)
-                val shot = try {
-                    device.screenshot("确认起播画面")
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    null
-                }
+            if (lastSnapshot.playerVisible && capabilities.screenshot &&
+                screenshotDue(lastScreenshotAtMs)
+            ) {
+                val shot = captureScreenshot("确认起播画面", isActive)
                 if (shot != null && shot.error == null && shot.bytes != null) {
+                    lastScreenshotAtMs = now()
                     lastScreenshotBlack = shot.isBlack
                     if (!shot.isBlack) {
                         val state = if (lastMedia.playbackState == PlaybackState.UNKNOWN) {
@@ -197,6 +199,28 @@ internal class PlaybackVerifier(
         // 处理以便上层换源；媒体状态为播放中的情况已在循环内提前确认。
         // 播放器已消失时不能按黑屏换源，否则会让上层误按返回键。
         if (playerSeen && lastSnapshot.playerVisible && lastScreenshotBlack == true) {
+            // 截图节流可能让最后一次截图早于判定时刻；补拍一张，避免用旧黑帧误换源。
+            if (capabilities.screenshot && !screenshotFresh(lastScreenshotAtMs)) {
+                val finalShot = captureScreenshot("确认最终画面", isActive)
+                if (finalShot == null || finalShot.error != null || finalShot.bytes == null) {
+                    // 补拍失败时不能沿用旧黑屏证据触发换源。
+                    return PlaybackVerification(false, lastMedia, lastSnapshot, null, playerSeen)
+                }
+                if (!finalShot.isBlack) {
+                    val state = if (lastMedia.playbackState == PlaybackState.UNKNOWN) {
+                        PlaybackState.PLAYING
+                    } else {
+                        lastMedia.playbackState
+                    }
+                    return PlaybackVerification(
+                        confirmed = true,
+                        mediaState = lastMedia.copy(playbackState = state),
+                        snapshot = lastSnapshot,
+                        skipReason = null,
+                        playerSeen = playerSeen,
+                    )
+                }
+            }
             return PlaybackVerification(
                 confirmed = false,
                 mediaState = lastMedia,
@@ -274,6 +298,36 @@ internal class PlaybackVerifier(
         -> true
 
         else -> false
+    }
+
+    private suspend fun captureScreenshot(
+        reason: String,
+        isActive: () -> Boolean,
+    ): Screenshot? {
+        ensureActive(isActive)
+        return try {
+            device.screenshot(reason)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun screenshotDue(lastScreenshotAtMs: Long?): Boolean {
+        if (lastScreenshotAtMs == null) {
+            return true
+        }
+        val elapsed = now() - lastScreenshotAtMs
+        return elapsed < 0 || elapsed >= config.screenshotIntervalMs
+    }
+
+    private fun screenshotFresh(lastScreenshotAtMs: Long?): Boolean {
+        if (lastScreenshotAtMs == null) {
+            return false
+        }
+        val elapsed = now() - lastScreenshotAtMs
+        return elapsed in 0 until SCREENSHOT_FRESHNESS_MS
     }
 
     private fun now(): Long = clock.nowMillis()

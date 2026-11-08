@@ -4,7 +4,8 @@ package com.ohmytv.core.device
  * 组合 Shizuku 与无障碍通道。
  *
  * 路由规则：
- * - Shizuku 可用时优先承担观测、按键、启动应用、截图、媒体状态和滑动；
+ * - 观测优先使用无障碍通道，失败时回退 Shizuku 的 UI dump；
+ * - Shizuku 可用时承担按键、启动应用、截图、媒体状态和滑动；
  * - 文本输入始终优先无障碍 `ACTION_SET_TEXT`；
  * - 点击必须路由到最近一次观测的来源通道，跨通道旧 nodeId 直接拒绝；
  * - Shizuku 不可用时降级为纯无障碍能力，并给出明确的激活引导。
@@ -22,6 +23,9 @@ class CompositeDeviceGateway(
 
     @Volatile
     private var lastObservedPackage: String? = null
+
+    @Volatile
+    private var lastObservation: Observation? = null
 
     override fun status(): DeviceStatus {
         val state = shizukuStateProvider()
@@ -46,7 +50,7 @@ class CompositeDeviceGateway(
                     swipe = true,
                 ),
                 message = if (textInputAvailable) {
-                    "Shizuku 通道已就绪，文本输入使用无障碍通道"
+                    "Shizuku 通道已就绪，观测与文本输入优先使用无障碍通道"
                 } else {
                     "Shizuku 通道已就绪；无障碍未启用，暂不支持文本输入"
                 },
@@ -104,23 +108,47 @@ class CompositeDeviceGateway(
             accessibility.launchApp(packageName)
         }
 
-    override suspend fun observe(): Observation {
-        val useShizuku = shizukuReady()
-        val observation = if (useShizuku) shizuku.observe() else accessibility.observe()
-        rememberObservationSource(useShizuku, observation.error == null)
-        return guardObservation(observation)
+    override suspend fun observe(): Observation = observeWithFallback(dump = false)
+
+    override suspend fun dumpUi(reason: String?): Observation =
+        observeWithFallback(dump = true, reason = reason)
+
+    /**
+     * 无障碍读树在进程内完成，耗时远低于 Shizuku 的 uiautomator dump；
+     * 只有它不可用、读取失败或显式 dump 被截断时才回退 Shizuku，
+     * 受保护界面直接返回错误，不触发回退。
+     */
+    private suspend fun observeWithFallback(dump: Boolean, reason: String? = null): Observation {
+        if (accessibilityReady()) {
+            val observation = if (dump) accessibility.dumpUi(reason) else accessibility.observe()
+            val usable = observation.error == null && (!dump || !observation.truncated)
+            if (usable || isProtected(observation.packageName)) {
+                return finishObservation(useShizuku = false, observation)
+            }
+            if (shizukuReady()) {
+                val fallback = if (dump) shizuku.dumpUi(reason) else shizuku.observe()
+                return finishObservation(useShizuku = true, fallback)
+            }
+            return finishObservation(useShizuku = false, observation)
+        }
+        if (shizukuReady()) {
+            val observation = if (dump) shizuku.dumpUi(reason) else shizuku.observe()
+            return finishObservation(useShizuku = true, observation)
+        }
+        val observation = if (dump) accessibility.dumpUi(reason) else accessibility.observe()
+        return finishObservation(useShizuku = false, observation)
     }
 
-    override suspend fun dumpUi(reason: String?): Observation {
-        val useShizuku = shizukuReady()
-        val observation = if (useShizuku) {
-            shizuku.dumpUi(reason)
-        } else {
-            accessibility.dumpUi(reason)
-        }
-        rememberObservationSource(useShizuku, observation.error == null)
-        return guardObservation(observation)
+    private fun finishObservation(useShizuku: Boolean, observation: Observation): Observation {
+        val guarded = guardObservation(observation)
+        rememberObservationSource(useShizuku, guarded.error == null)
+        lastObservation = guarded.takeIf { it.error == null }
+        return guarded
     }
+
+    private fun accessibilityReady(): Boolean = runCatching {
+        accessibility.status().let { it.available && it.capabilities.observe }
+    }.getOrDefault(false)
 
     override suspend fun tap(
         nodeId: String?,
@@ -146,6 +174,13 @@ class CompositeDeviceGateway(
                 expectedResourceId = expectedResourceId,
                 expectedBounds = expectedBounds,
             )
+        }
+
+        // nodeId 只对最近一次成功观测有效；跨通道或过期的路径不能交给任一通道盲点。
+        val observation = lastObservation
+            ?: return failure("请先读取界面后再点击")
+        if (observation.flattenNodes().none { it.nodeId == nodeId }) {
+            return failure("节点已过期，请重新读取界面")
         }
 
         return when (lastObservationChannel) {
@@ -251,7 +286,8 @@ class CompositeDeviceGateway(
     }
 
     private fun shizukuReady(): Boolean =
-        shizukuStateProvider().isReady() && shizuku.status().available
+        shizukuStateProvider().isReady() &&
+            runCatching { shizuku.status().available }.getOrDefault(false)
 
     /** 受保护界面不返回任何节点内容，只返回结构化错误。 */
     private fun guardObservation(observation: Observation): Observation {

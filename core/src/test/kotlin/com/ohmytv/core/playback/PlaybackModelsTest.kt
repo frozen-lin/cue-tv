@@ -15,6 +15,7 @@ class PlaybackModelsTest {
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(detailTimeoutMs = 0) }
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(verifyTimeoutMs = 0) }
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(pollIntervalMs = 0) }
+        assertFailsWith<IllegalArgumentException> { PlaybackConfig(screenshotIntervalMs = 0) }
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(fullscreenTimeoutMs = 0) }
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(overallTimeoutMs = 0) }
         assertFailsWith<IllegalArgumentException> { PlaybackConfig(maxConsecutiveObservationErrors = 0) }

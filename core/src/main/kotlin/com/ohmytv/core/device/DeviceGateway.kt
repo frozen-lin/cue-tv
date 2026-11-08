@@ -134,8 +134,8 @@ interface DeviceGateway {
     suspend fun observe(): Observation
 
     /**
-     * 显式读取 UI 树。Shizuku 通道会执行 uiautomator dump；
-     * 其他通道默认复用 [observe]。
+     * 显式读取 UI 树。复合通道优先使用无障碍快照，失败时回退
+     * Shizuku 的 uiautomator dump；其他通道默认复用 [observe]。
      */
     suspend fun dumpUi(reason: String? = null): Observation = observe()
 

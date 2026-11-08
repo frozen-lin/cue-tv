@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CompositeDeviceGatewayTest {
@@ -38,6 +39,17 @@ class CompositeDeviceGatewayTest {
         screenSize = ScreenSize(1920, 1080),
     )
 
+    private val nodeObservation = Observation(
+        packageName = "com.huawei.himovceie",
+        nodes = listOf(
+            UiNode(
+                nodeId = "0.0",
+                text = "搜索",
+                bounds = Bounds(0, 0, 100, 50),
+            ),
+        ),
+    )
+
     private val editableObservation = Observation(
         packageName = "com.huawei.himovceie",
         nodes = listOf(
@@ -51,7 +63,7 @@ class CompositeDeviceGatewayTest {
     )
 
     @Test
-    fun `Shizuku 可用时优先使用 Shizuku 并保留无障碍文本输入`() {
+    fun `Shizuku 可用时状态以 Shizuku 为主通道并保留无障碍文本输入`() {
         val shizuku = FakeGateway(shizukuReadyStatus)
         val accessibility = FakeGateway(accessibilityStatus)
         val composite = composite(shizuku, accessibility, { ShizukuState.READY })
@@ -64,6 +76,148 @@ class CompositeDeviceGatewayTest {
         assertTrue(status.capabilities.screenshot)
         assertTrue(status.capabilities.setText)
         assertEquals(ScreenSize(1920, 1080), status.screenSize)
+        assertTrue(status.message!!.contains("无障碍"))
+    }
+
+    @Test
+    fun `无障碍就绪时观测优先无障碍`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.observe()
+
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `显式 UI dump 同样优先无障碍`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.dumpUi("测试")
+
+        assertEquals(listOf("dump"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `无障碍观测失败时回退 Shizuku 并切换点击来源`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus, observation = nodeObservation)
+        val accessibility = FakeGateway(
+            accessibilityStatus,
+            observation = Observation(error = "读取界面失败"),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val observation = composite.observe()
+        val result = composite.tap(nodeId = "0.0")
+
+        assertNull(observation.error)
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertEquals(listOf("observe", "tap:0.0"), shizuku.calls)
+        assertTrue(result.success)
+    }
+
+    @Test
+    fun `无障碍读取失败且 Shizuku 不可用时返回无障碍错误`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(
+            accessibilityStatus,
+            observation = Observation(error = "读取界面失败"),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val observation = composite.observe()
+
+        assertEquals("读取界面失败", observation.error)
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `两个通道都不可用时观测返回无障碍错误`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
+        val accessibility = FakeGateway(
+            accessibilityStatus.copy(available = false),
+            observation = Observation(error = "无障碍服务未启用"),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val observation = composite.observe()
+
+        assertEquals("无障碍服务未启用", observation.error)
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `无障碍读取失败时显式 dump 回退 Shizuku`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(
+            accessibilityStatus,
+            observation = Observation(error = "读取界面失败"),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val observation = composite.dumpUi("测试")
+
+        assertNull(observation.error)
+        assertEquals(listOf("dump"), accessibility.calls)
+        assertEquals(listOf("dump"), shizuku.calls)
+    }
+
+    @Test
+    fun `显式 dump 被截断时回退 Shizuku 而普通观测仍用无障碍`() = runBlocking {
+        val truncated = Observation(
+            packageName = "com.huawei.himovceie",
+            truncated = true,
+        )
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = truncated)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.observe()
+        composite.dumpUi("测试")
+
+        assertEquals(listOf("observe", "dump"), accessibility.calls)
+        assertEquals(listOf("dump"), shizuku.calls)
+    }
+
+    @Test
+    fun `无障碍返回受保护错误时不回退 Shizuku`() = runBlocking {
+        val protectedError = Observation(
+            packageName = "com.ohmytv.agent",
+            error = "不允许读取电视端设置页",
+        )
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = protectedError)
+        val composite = CompositeDeviceGateway(
+            shizuku = shizuku,
+            accessibility = accessibility,
+            shizukuStateProvider = { ShizukuState.READY },
+            protectedPackageProvider = { "com.ohmytv.agent" },
+        )
+
+        val observation = composite.observe()
+
+        assertTrue(observation.error!!.contains("不允许"))
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `无障碍不可用时仍用 Shizuku 观测`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus.copy(available = false))
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.observe()
+
+        assertEquals(listOf("observe"), shizuku.calls)
+        assertTrue(accessibility.calls.isEmpty())
     }
 
     @Test
@@ -102,7 +256,7 @@ class CompositeDeviceGatewayTest {
     @Test
     fun `观测与点击路由到最近一次观测来源`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
-        val accessibility = FakeGateway(accessibilityStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = nodeObservation)
         val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
 
         composite.observe()
@@ -114,9 +268,23 @@ class CompositeDeviceGatewayTest {
     }
 
     @Test
-    fun `Shizuku 观测后点击路由到 Shizuku`() = runBlocking {
+    fun `点击不在最近观测中的节点被拒绝`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
-        val accessibility = FakeGateway(accessibilityStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = nodeObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        composite.observe()
+        val result = composite.tap(nodeId = "0.9")
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("过期"))
+        assertTrue(accessibility.calls.none { it.startsWith("tap") })
+    }
+
+    @Test
+    fun `无障碍不可用时 Shizuku 观测后点击路由到 Shizuku`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus, observation = nodeObservation)
+        val accessibility = FakeGateway(accessibilityStatus.copy(available = false))
         val composite = composite(shizuku, accessibility, { ShizukuState.READY })
 
         composite.dumpUi("测试")
@@ -130,7 +298,7 @@ class CompositeDeviceGatewayTest {
     fun `观测来源通道不可用时拒绝点击而不是跨通道`() = runBlocking {
         var state = ShizukuState.NOT_RUNNING
         val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
-        val accessibility = FakeGateway(accessibilityStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = nodeObservation)
         val composite = composite(shizuku, accessibility) { state }
         composite.observe()
 
@@ -255,7 +423,7 @@ class CompositeDeviceGatewayTest {
         val protectedObservation = Observation(packageName = "com.ohmytv.agent")
         val normalObservation = Observation(packageName = "com.huawei.himovceie")
         val shizuku = FakeGateway(shizukuReadyStatus, observation = protectedObservation)
-        val accessibility = FakeGateway(accessibilityStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = protectedObservation)
         val composite = CompositeDeviceGateway(
             shizuku = shizuku,
             accessibility = accessibility,
@@ -264,7 +432,7 @@ class CompositeDeviceGatewayTest {
         )
 
         composite.observe()
-        shizuku.observation = normalObservation
+        accessibility.observation = normalObservation
         composite.observe()
         val result = composite.pressKey(Key.BACK)
 

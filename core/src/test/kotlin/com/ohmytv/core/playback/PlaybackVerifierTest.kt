@@ -115,6 +115,56 @@ internal class PlaybackVerifierTest : PlaybackSourceFallbackTestSupport() {
     }
 
     @Test
+    fun `截图按最小间隔节流`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(realDetailObservation(playerVisible = true)),
+            screenshotResults = listOf(blackScreenshot),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+        )
+        val config = fallbackConfig.copy(
+            verifyTimeoutMs = 2_000L,
+            pollIntervalMs = 400L,
+            screenshotIntervalMs = 1_000L,
+        )
+        val verifier = PlaybackVerifier(device, FastClock(), config)
+
+        verifier.verify(
+            deadline = Long.MAX_VALUE,
+            initialObservation = realDetailObservation(playerVisible = true),
+            capabilities = capabilities(),
+            isActive = { true },
+        )
+
+        assertEquals(2, device.actions.count { it is PlaybackDeviceAction.ScreenshotAction })
+    }
+
+    @Test
+    fun `黑屏后转正常时补拍并确认起播`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(realDetailObservation(playerVisible = true)),
+            screenshotResults = listOf(blackScreenshot, normalScreenshot),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+        )
+        val config = fallbackConfig.copy(
+            verifyTimeoutMs = 1_200L,
+            pollIntervalMs = 400L,
+            screenshotIntervalMs = 2_500L,
+        )
+        val verifier = PlaybackVerifier(device, FastClock(), config)
+
+        val result = verifier.verify(
+            deadline = Long.MAX_VALUE,
+            initialObservation = realDetailObservation(playerVisible = true),
+            capabilities = capabilities(),
+            isActive = { true },
+        )
+
+        assertTrue(result.confirmed)
+        assertNull(result.skipReason)
+        assertEquals(2, device.actions.count { it is PlaybackDeviceAction.ScreenshotAction })
+    }
+
+    @Test
     fun `截图非黑时确认起播成功`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(realDetailObservation(playerVisible = true)),

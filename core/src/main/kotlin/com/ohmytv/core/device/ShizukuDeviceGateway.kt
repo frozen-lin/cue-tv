@@ -98,10 +98,11 @@ class ShizukuDeviceGateway(
                 val read = shell.run(ShellCommandTemplates.readUiDump(), COMMAND_TIMEOUT_MS)
                 if (read.success && read.stdout.isNotEmpty()) {
                     val observation = UiAutomatorDumpParser.parse(read.stdout, clock())
-                    lastObservedPackage = observation.packageName
+                    observation.packageName?.let { lastObservedPackage = it }
                     if (isProtected(observation.packageName)) {
                         cleanupUiDump()
                         return Observation(
+                            packageName = observation.packageName,
                             timestampMs = clock(),
                             error = "不允许读取电视端设置页",
                         )

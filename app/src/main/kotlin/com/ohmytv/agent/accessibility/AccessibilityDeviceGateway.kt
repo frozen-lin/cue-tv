@@ -80,7 +80,7 @@ internal class AccessibilityDeviceGateway(
             )
         if (isProtected(window.packageName)) {
             window.root.recycle()
-            return protectedObservation()
+            return protectedObservation(window.packageName)
         }
         return runCatching {
             UiTreeSnapshotter.snapshot(
@@ -284,7 +284,8 @@ internal class AccessibilityDeviceGateway(
     private fun isProtected(packageName: String?): Boolean =
         packageName != null && packageName == config.protectedPackageName
 
-    private fun protectedObservation(): Observation = Observation(
+    private fun protectedObservation(packageName: String?): Observation = Observation(
+        packageName = packageName,
         timestampMs = System.currentTimeMillis(),
         error = "不允许读取电视端设置页",
     )
