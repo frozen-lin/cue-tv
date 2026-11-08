@@ -70,17 +70,22 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 4. 在设置页确认 Shizuku 状态为 READY；网页设备状态会显示 `shizukuState=ready`。
 5. 电视重启后 Shizuku 会失效，需要重新执行上述启动和授权步骤；App 会显示重新激活引导。
 
-## 5. 配置 LLM
+## 5. 配置 LLM 档案
 
-入口：TV App“设置与自检”页，或手机网页的配置面板。
+入口：手机网页的“配置”Tab；TV App“设置与自检”页只编辑当前生效档案。
 
-需要填写：
+配置以“配置档案”组织：每份档案包含名称、可选厂商预设、端点、API Key 和模型。可以保存多份档案，同一时间只有一份生效。没有任何档案时，TV 设置页允许创建“默认配置”。
 
-- `base_url`：OpenAI 兼容接口根地址，例如 `https://<你的服务商>/v1`。必须以 `http://` 或 `https://` 开头；公网地址建议使用 HTTPS。
-- `api_key`：服务商密钥。只写不读，界面只显示掩码；留空表示保留已保存的 Key。
-- `model`：模型名。系统不设默认模型，必须显式填写。
+创建或编辑档案时需要填写：
 
-保存后 Agent 立即使用新配置。点击“测试连接”可以验证配置。
+- 厂商预设：内置 DeepSeek、阿里百炼、硅基流动、智谱、Moonshot、MiniMax、Ollama、LM Studio、vLLM 和自定义端点，自动填入端点、推荐模型和申请 Key 的入口。
+- 端点：OpenAI 兼容接口根地址，例如 `https://<你的服务商>/v1`。必须以 `http://` 或 `https://` 开头；公网地址建议使用 HTTPS。
+- API Key：服务商密钥。只写不读，界面只显示掩码；本地端点可以留空，云端端点必须填写。修改端点主机或端口后必须重新填写 Key。
+- 模型：从模型目录拉取后以 chip 选择；拉取失败时保留缓存并允许手动输入。系统不设默认模型。
+
+保存并启用后 Agent 立即使用新档案。点击“测试连接”可以验证配置。旧版单份配置不做迁移，升级后需要重新创建档案。
+
+配置档案的领域模型、接口和厂商差异以 `.scratch/llm-profiles-web/spec.md` 为准。
 
 ### 工具调用与 JSON 回退
 
@@ -92,13 +97,13 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 
 | 错误码 | 含义 | 处理 |
 | --- | --- | --- |
-| `LLM_UNAUTHORIZED` | 401，Key 无效或过期 | 重新填写 API Key |
-| `LLM_TIMEOUT` | 请求超时 | 检查网络、base_url、服务商状态；适当缩短任务 |
+| `LLM_UNAUTHORIZED` | 401，Key 无效或过期 | 重新填写该档案的 API Key |
+| `LLM_TIMEOUT` | 请求超时 | 检查网络、端点、服务商状态；适当缩短任务 |
 | `LLM_TOOL_CALL_UNSUPPORTED` | 模型不支持工具调用且 JSON 回退失败 | 换支持工具调用的模型，或使用能输出指定 JSON 的模型 |
 | `LLM_BAD_RESPONSE` | 返回无法解析 | 检查模型是否被代理改写、是否返回空内容 |
-| `LLM_NOT_CONFIGURED` | 未配置 | 填写 base_url、api_key、model |
+| `LLM_NOT_CONFIGURED` | 没有生效档案或档案缺少模型 | 创建并启用一份配置档案，或补全端点、API Key 和模型 |
 
-API Key 使用 Android Keystore 加密存储；配置接口要求会话 Cookie，且只允许局域网访问。
+每份档案的 API Key 使用 Android Keystore 独立加密存储；配置接口要求会话 Cookie，且只允许局域网访问。
 
 ## 6. 手机网页配对与使用
 
@@ -158,7 +163,7 @@ API Key 使用 Android Keystore 加密存储；配置接口要求会话 Cookie�
 1. 安装 `app-debug.apk`，启动 App，确认二维码和访问地址显示正常。
 2. 启用无障碍服务，确认网页设备状态显示无障碍可用。
 3. 安装并激活 Shizuku，授权后确认状态 READY；记录实际启动命令。
-4. 配置 LLM 的 base_url、api_key、model，点击“测试连接”成功。
+4. 从厂商预设创建一份配置档案，填写 API Key 并选择模型，保存并启用；点击“测试连接”成功。
 5. 手机扫码配对，确认单控制会话；断开后重连，确认任务状态恢复。
 
 ### B. 主流程与来源

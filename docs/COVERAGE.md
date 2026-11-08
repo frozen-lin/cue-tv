@@ -56,7 +56,7 @@ app 中可在 JVM 测试的逻辑类覆盖情况示例：
 | `UiTreeSnapshotter` | 60/65 = 92.3% |
 | `FileAuditLogger` | 53/57 = 93.0% |
 | `AccessibilityDeviceGateway` | 140/163 = 85.9% |
-| `EncryptedSettingsRepository` | 38/45 = 84.4% |
+| `EncryptedProfileRepository` | 1/1 = 100% |
 | `TvConfirmationGate` | 17/21 = 81.0% |
 | `QrCode` | 16/20 = 80.0% |
 | `NetworkAddress` | 18/24 = 75.0% |

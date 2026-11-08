@@ -9,7 +9,9 @@ data class LlmSettings(
     val model: String,
 ) {
     fun isComplete(): Boolean =
-        baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+        baseUrl.isNotBlank() &&
+            model.isNotBlank() &&
+            (apiKey.isNotBlank() || LlmEndpoint.isLocal(baseUrl))
 
     fun maskedApiKey(): String = maskApiKey(apiKey)
 
@@ -65,26 +67,26 @@ object LlmSettingsValidator {
 
     /** 返回中文错误信息；null 表示通过。 */
     fun validate(baseUrl: String, apiKey: String, model: String): String? {
-        val trimmedBaseUrl = baseUrl.trim()
-        val trimmedModel = model.trim()
+        validateEndpoint(baseUrl)?.let { return it }
+        validateModel(model)?.let { return it }
         val trimmedApiKey = apiKey.trim()
-        if (trimmedBaseUrl.isEmpty()) {
-            return "base_url 不能为空"
-        }
-        if (trimmedBaseUrl.length > MAX_BASE_URL_LENGTH) {
-            return "base_url 过长"
-        }
-        validateBaseUrl(trimmedBaseUrl)?.let { return it }
+        validateApiKey(trimmedApiKey)?.let { return it }
         return when {
-            trimmedModel.isEmpty() -> "模型不能为空"
-            trimmedModel.length > MAX_MODEL_LENGTH -> "模型名称过长"
-            trimmedApiKey.isEmpty() -> "API Key 不能为空"
-            trimmedApiKey.length > MAX_API_KEY_LENGTH -> "API Key 过长"
+            trimmedApiKey.isEmpty() && !LlmEndpoint.isLocal(baseUrl.trim()) ->
+                "API Key 不能为空"
             else -> null
         }
     }
 
-    private fun validateBaseUrl(value: String): String? {
+    /** 只校验端点；与档案校验共用。 */
+    fun validateEndpoint(baseUrl: String): String? {
+        val value = baseUrl.trim()
+        if (value.isEmpty()) {
+            return "base_url 不能为空"
+        }
+        if (value.length > MAX_BASE_URL_LENGTH) {
+            return "base_url 过长"
+        }
         if (value.any { it.isISOControl() }) {
             return "base_url 包含非法控制字符"
         }
@@ -98,32 +100,25 @@ object LlmSettingsValidator {
         if (uri.userInfo != null || uri.query != null || uri.fragment != null) {
             return "base_url 不能包含用户信息、查询参数或片段"
         }
-        if (scheme == "http" && !isPrivateOrLoopbackHost(host)) {
+        if (scheme == "http" && !LlmEndpoint.isLocalHost(host)) {
             return "公网 base_url 必须使用 https://，HTTP 仅允许局域网或本机地址"
         }
         return null
     }
 
-    private fun isPrivateOrLoopbackHost(host: String): Boolean {
-        val lower = host.lowercase()
-        if (lower == "localhost" || lower == "::1" || lower == "0:0:0:0:0:0:0:1") {
-            return true
+    /** 只校验模型名；与档案校验共用。 */
+    fun validateModel(model: String): String? {
+        val value = model.trim()
+        return when {
+            value.isEmpty() -> "模型不能为空"
+            value.length > MAX_MODEL_LENGTH -> "模型名称过长"
+            else -> null
         }
-        val parts = lower.split('.')
-        if (parts.size != 4) {
-            return false
-        }
-        val numbers = parts.map { it.toIntOrNull() ?: return false }
-        if (numbers.any { it !in 0..255 }) {
-            return false
-        }
-        val first = numbers[0]
-        val second = numbers[1]
-        return first == 10 ||
-            first == 127 ||
-            (first == 172 && second in 16..31) ||
-            (first == 192 && second == 168)
     }
+
+    /** 只校验 API Key 长度；空 Key 是否允许由端点决定。 */
+    fun validateApiKey(apiKey: String): String? =
+        if (apiKey.trim().length > MAX_API_KEY_LENGTH) "API Key 过长" else null
 
     private const val INVALID_BASE_URL_MESSAGE =
         "base_url 必须是合法的 http:// 或 https:// 地址"

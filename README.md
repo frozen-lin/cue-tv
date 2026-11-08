@@ -1,0 +1,139 @@
+# 电视语音代理（oh-my-tv-agent）
+
+在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。
+
+## 模块结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `protocol/` | 手机与电视之间的 WebSocket/JSON 协议模型 |
+| `core/` | Agent 循环、LLM 客户端、设备控制、搜索与播放、缓存、审计等纯 JVM 逻辑 |
+| `server/` | Ktor HTTP/WebSocket 服务，托管 `web/` 的构建产物 |
+| `app/` | Android TV 应用及 Android 胶水层：Activity、Service、无障碍、Shizuku、Keystore |
+| `testkit/` | JVM 测试替身与脚本化设备 |
+| `mockapp/` | 用于界面与 E2E 验证的目标应用模拟 |
+| `web/` | 手机网页前端：Vue 3、TypeScript、Vite、Tailwind CSS |
+| `tools/` | 真机验证与 Phase 0 检查脚本 |
+| `docs/` | ADR、交付说明、覆盖率与审查记录 |
+
+多 LLM 配置档案的领域模型、接口和厂商差异见 `.scratch/llm-profiles-web/spec.md`。当前 `web/` 是使用 mock 适配层跑通的网页原型，真实接口接入进度见该规格下的工单。
+
+## 环境要求
+
+- JDK 17。
+- Android SDK：`compileSdk 34`，`minSdk 26`，`targetSdk 29`；`local.properties` 中的 `sdk.dir` 指向本机 SDK（该文件不提交）。
+- Node.js 20 及以上与 npm。Gradle 构建前端时会调用 `npm`。
+- Playwright E2E 使用本机 Chrome（配置为 `channel: 'chrome'`）。
+
+## 构建与运行
+
+构建 debug APK：
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Windows PowerShell 使用：
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+产物位于 `app/build/outputs/apk/debug/app-debug.apk`。安装并启动：
+
+```bash
+adb connect <TV_IP>:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+App 启动后显示二维码和访问地址，例如 `http://<TV_IP>:8080/?pair=<一次性令牌>`。手机与电视需在同一局域网。
+
+### Gradle 如何构建前端
+
+`server/build.gradle.kts` 在 `processResources` 之前执行两个任务：
+
+1. `webInstall`：在 `web/` 下执行 `npm ci`。
+2. `webBuild`：在 `web/` 下执行 `npm run build`。
+
+Vite 将产物直接写入 `server/src/main/resources/web`，随 APK 资源一起进入 classpath，由 Ktor 在 `/` 和 `/assets/*` 提供。该目录已加入 `.gitignore`，不要手工提交构建产物。
+
+构建机没有 Node.js 时，Gradle 会给出明确错误。如果已有可用的前端构建产物，可以跳过前端构建：
+
+```bash
+./gradlew :app:assembleDebug -PskipWebBuild=true
+```
+
+`-PskipWebBuild=true` 只跳过 `npm ci` 和 `npm run build`，不会补建缺失的产物；没有产物时网页会在运行时因缺少资源而失败。
+
+## 前端开发（`web/`）
+
+首次安装依赖：
+
+```bash
+cd web
+npm ci
+```
+
+常用命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 启动 Vite 开发服务器，默认 `http://localhost:5173`，带热更新 |
+| `npm run build` | 先运行 `vue-tsc --noEmit` 做类型检查，再执行 Vite 生产构建，输出到 `server/src/main/resources/web` |
+| `npm run preview` | 预览生产构建，默认 `http://localhost:4173` |
+| `npm test` | 运行 Vitest 单元测试 |
+| `npm run test:watch` | 以监听模式运行 Vitest |
+| `npm run e2e` | 运行 Playwright E2E；会启动 `npm run preview`，使用本机 Chrome |
+
+运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程和四个底部 Tab 的切换；截图用例写入 `.taste-skill/prototype/`，该目录不提交。
+
+当前网页数据来自 `web/src/api/mock.ts`，不依赖真实电视或真实 LLM 接口。替换为真实接口时保持 `web/src/api/types.ts` 的类型约定。
+
+## 测试
+
+JVM 测试：
+
+```bash
+# core 与 server 单元测试
+./gradlew :core:test :server:test
+
+# app 的 JVM 单元测试
+./gradlew :app:testDebugUnitTest
+
+# 全部 JVM 测试
+./gradlew test
+```
+
+覆盖率报告：
+
+```bash
+./gradlew :core:jacocoTestReport :server:jacocoTestReport
+./gradlew :app:jacocoTestReport
+```
+
+报告位置：
+
+- core：`core/build/reports/jacoco/test/html/index.html`
+- server：`server/build/reports/jacoco/test/html/index.html`
+- app：`app/build/reports/jacoco/jacocoTestReport/html/index.html`
+
+前端测试：
+
+```bash
+cd web
+npm test
+npm run e2e
+```
+
+测试数量与覆盖率基线见 `docs/COVERAGE.md`。真机验证记录见 `docs/REAL-DEVICE-VERIFICATION.md`。
+
+## 文档
+
+- 术语：`GLOSSARY.md`
+- 架构决策：`docs/adr/`
+- 交付与故障排查：`docs/DELIVERY.md`
+- 覆盖率：`docs/COVERAGE.md`
+- 代码审查记录：`docs/CODE-REVIEW.md`
+- 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`
+
+规格与工单以本地 Markdown 文件存放在 `.scratch/` 下，流程见 `docs/agents/issue-tracker.md`。
