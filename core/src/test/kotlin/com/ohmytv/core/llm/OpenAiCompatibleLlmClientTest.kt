@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenAiCompatibleLlmClientTest {
@@ -321,16 +322,34 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
-    fun `缺少模型或非法 base url 时构造失败`() {
+    fun `非法 base url、空模型或非法超时时构造失败`() {
         assertFailsWith<IllegalArgumentException> {
             OpenAiCompatibleLlmClient("ftp://example.test", "key", "model")
         }
         assertFailsWith<IllegalArgumentException> {
-            OpenAiCompatibleLlmClient("http://example.test", "", "model")
-        }
-        assertFailsWith<IllegalArgumentException> {
             OpenAiCompatibleLlmClient("http://example.test", "key", " ")
         }
+        assertFailsWith<IllegalArgumentException> {
+            OpenAiCompatibleLlmClient("http://example.test", "key", "model", connectTimeoutMs = 0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OpenAiCompatibleLlmClient("http://example.test", "key", "model", readTimeoutMs = 0)
+        }
+    }
+
+    @Test
+    fun `本地端点空 Key 时不发送 Authorization 头`() = runTest {
+        val captured = CopyOnWriteArrayList<CapturedRequest>()
+        withServer(
+            captured = captured,
+            responseBody = """{"choices":[{"message":{"content":"ok"}}]}""",
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "", "test-model")
+
+            client.complete(LlmRequest(messages = listOf(LlmMessage("user", "hi"))))
+        }
+
+        assertNull(captured.single().authorization)
     }
 
     private suspend fun withServer(

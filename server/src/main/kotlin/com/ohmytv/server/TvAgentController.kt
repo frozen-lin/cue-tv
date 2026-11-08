@@ -7,7 +7,11 @@ import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
+import com.ohmytv.core.llm.ModelCatalogCache
+import com.ohmytv.core.llm.ModelCatalogGateway
+import com.ohmytv.core.llm.ModelCatalogService
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
+import com.ohmytv.core.llm.OpenAiCompatibleModelCatalogClient
 import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
@@ -22,6 +26,7 @@ import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
+import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
@@ -109,6 +114,10 @@ class TvAgentController(
     val targetAppVersion: String? = null,
     /** LLM 配置仓库；为 null 时配置接口不可用。 */
     val settingsRepository: SettingsRepository? = null,
+    /** 多份配置档案仓库；模型目录按档案解析已保存的 Key。 */
+    val profileRepository: ProfileRepository? = null,
+    /** 模型目录服务；测试可注入假实现。 */
+    modelCatalog: ModelCatalogGateway? = null,
     /** Android 层提供的 Shizuku、无障碍、包名和网络状态。 */
     val statusProvider: RuntimeStatusProvider? = null,
     /** 配置测试器；测试可注入假实现。 */
@@ -174,6 +183,14 @@ class TvAgentController(
     /** 配置测试器；未注入时使用真实的 OpenAI 兼容实现。 */
     val llmConfigTester: LlmConfigTester =
         llmConfigTester ?: OpenAiCompatibleConfigTester()
+
+    /** 模型目录；未注入时使用真实客户端和按档案的 10 分钟缓存。 */
+    val modelCatalog: ModelCatalogGateway =
+        modelCatalog ?: ModelCatalogService(
+            client = OpenAiCompatibleModelCatalogClient(),
+            cache = ModelCatalogCache(clock),
+            clock = clock,
+        )
 
     @Volatile
     private var latestSearchKeyword: String? = null

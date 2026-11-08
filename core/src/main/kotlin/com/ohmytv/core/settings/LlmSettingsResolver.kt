@@ -1,7 +1,5 @@
 package com.ohmytv.core.settings
 
-import java.net.URI
-
 /** 补全后的 LLM 配置及校验错误。 */
 data class ResolvedLlmSettings(
     val baseUrl: String,
@@ -38,43 +36,21 @@ object LlmSettingsResolver {
     ): ResolvedLlmSettings {
         val trimmedBaseUrl = baseUrl.trim()
         val trimmedModel = model.trim()
-        val requestedKey = apiKey.trim()
-        val savedKey = existing?.apiKey?.trim().orEmpty()
-        val sameAuthority = existing != null &&
-            sameEndpointAuthority(existing.baseUrl, trimmedBaseUrl)
-        val resolvedKey = when {
-            requestedKey.isNotEmpty() -> requestedKey
-            sameAuthority -> savedKey
-            else -> ""
-        }
-        val keyHostMismatch = requestedKey.isEmpty() &&
-            savedKey.isNotEmpty() &&
-            !sameAuthority
+        val resolvedKey = LlmApiKeyResolver.resolve(
+            requestedKey = apiKey,
+            savedKey = existing?.apiKey.orEmpty(),
+            existingEndpoint = existing?.baseUrl,
+            newEndpoint = trimmedBaseUrl,
+        )
         return ResolvedLlmSettings(
             baseUrl = trimmedBaseUrl,
-            apiKey = resolvedKey,
+            apiKey = resolvedKey.apiKey,
             model = trimmedModel,
-            keyHostMismatch = keyHostMismatch,
+            keyHostMismatch = resolvedKey.hostMismatch,
         )
     }
 
     /** 比较 scheme、host 和实际端口；路径可以变化。 */
-    fun sameEndpointAuthority(first: String, second: String): Boolean {
-        val firstAuthority = endpointAuthority(first) ?: return false
-        val secondAuthority = endpointAuthority(second) ?: return false
-        return firstAuthority == secondAuthority
-    }
-
-    private fun endpointAuthority(url: String): Triple<String, String, Int>? {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        val scheme = uri.scheme?.lowercase() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        val port = when {
-            uri.port != -1 -> uri.port
-            scheme == "https" -> 443
-            scheme == "http" -> 80
-            else -> -1
-        }
-        return if (port > 0) Triple(scheme, host, port) else null
-    }
+    fun sameEndpointAuthority(first: String, second: String): Boolean =
+        LlmEndpoint.sameAuthority(first, second)
 }

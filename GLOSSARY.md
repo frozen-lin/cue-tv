@@ -48,6 +48,32 @@ _Avoid_: AI 模式
 把成功完成的任务动作序列保存为可复用脚本的机制。
 _Avoid_: 脚本, 宏
 
+## 模型配置
+
+**配置档案（Profile）**：
+一组名称、可选厂商预设、端点、API Key 和模型的命名配置。可以保存多份，但同一时间只有一份生效。
+_Avoid_: 配置, 账号
+
+**厂商预设（Provider preset）**：
+内置的 OpenAI 兼容厂商模板，包含名称、端点、推荐模型和申请 Key 的入口。
+_Avoid_: Provider, 供应商
+
+**生效档案（Active profile）**：
+Agent 当前使用的配置档案。
+_Avoid_: 当前配置
+
+**端点（Endpoint）**：
+OpenAI 兼容接口的根地址，即配置档案中的 `endpoint`。
+_Avoid_: 地址, 接口
+
+**模型目录（Model catalog）**：
+从厂商端点 `GET /models` 拉取的可用模型列表；拉取失败时保留缓存并允许手动输入模型名。
+_Avoid_: 模型列表（口语可用，正式文档用模型目录）
+
+**本地端点（Local endpoint）**：
+局域网内允许不填 API Key 的 OpenAI 兼容服务，例如 Ollama、LM Studio。
+_Avoid_: 本地模型（那指的是模型本身）
+
 ## 配对
 
 **配对令牌（Pairing token）**：

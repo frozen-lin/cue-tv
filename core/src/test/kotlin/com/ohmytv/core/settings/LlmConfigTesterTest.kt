@@ -26,6 +26,17 @@ class LlmConfigTesterTest {
     }
 
     @Test
+    fun `本地端点空 Key 测试成功`() = runTest {
+        withServer(responseStatus = 200, responseBody = CHAT_RESPONSE) { baseUrl ->
+            val result = tester().test(
+                LlmSettings("$baseUrl/v1", "", "test-model"),
+            )
+
+            assertTrue(result.success)
+        }
+    }
+
+    @Test
     fun `401 映射为认证失败`() = runTest {
         withServer(responseStatus = 401, responseBody = """{"error":{"message":"bad key"}}""") { baseUrl ->
             val result = tester().test(settings(baseUrl))

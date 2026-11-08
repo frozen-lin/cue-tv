@@ -1,6 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.settings.LlmConfigTester
+import com.ohmytv.core.settings.LlmProfileValidationException
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestErrorCode
 import com.ohmytv.core.settings.LlmTestResult
@@ -367,22 +368,30 @@ class ConfigCommandTest {
     }
 
     @Test
-    fun `网页包含配置表单和运行时状态面板`() = testApplication {
+    fun `档案校验失败返回 400 和可读消息`() = testApplication {
+        val controller = startAgent(settingsRepository = ValidationFailingSettingsRepository())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).put("/api/config") { jsonBody(UPDATE_BODY) }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("档案名称不能为空"))
+    }
+
+    @Test
+    fun `网页包含配置档案列表与编辑表单`() = testApplication {
         startAgent(settingsRepository = InMemorySettingsRepository())
 
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("id=\"config-panel\""))
-        assertTrue(body.contains("id=\"config-base-url\""))
-        assertTrue(body.contains("id=\"config-api-key\""))
-        assertTrue(body.contains("id=\"config-model\""))
-        assertTrue(body.contains("id=\"btn-config-save\""))
-        assertTrue(body.contains("id=\"btn-config-test\""))
-        assertTrue(body.contains("id=\"runtime-status\""))
-        assertTrue(body.contains("/api/config"))
-        assertTrue(body.contains("/api/status"))
+        assertTrue(body.contains("模型配置"))
+        assertTrue(body.contains("新增档案"))
+        assertTrue(body.contains("端点 base_url"))
+        assertTrue(body.contains("API Key"))
+        assertTrue(body.contains("测试连接"))
+        assertTrue(body.contains("保存并启用"))
     }
 
     private fun ApplicationTestBuilder.authorizedClient(cookie: String): HttpClient =
@@ -414,6 +423,16 @@ class ConfigCommandTest {
 
         override fun saveLlmSettings(settings: LlmSettings) {
             throw IllegalStateException("boom")
+        }
+
+        override fun clearLlmSettings() = Unit
+    }
+
+    private class ValidationFailingSettingsRepository : SettingsRepository {
+        override fun loadLlmSettings(): LlmSettings? = null
+
+        override fun saveLlmSettings(settings: LlmSettings) {
+            throw LlmProfileValidationException("档案名称不能为空")
         }
 
         override fun clearLlmSettings() = Unit

@@ -15,9 +15,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.ohmytv.agent.settings.ProfileEditorState
+import com.ohmytv.agent.settings.ProfileEditorStateResolver
+import com.ohmytv.agent.settings.ProfileSaveOutcome
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.LlmTestResult
+import com.ohmytv.core.settings.ProfileBackedSettingsRepository
 import com.ohmytv.core.status.SettingsStatusPresenter
 import com.ohmytv.core.status.StatusItem
 import com.ohmytv.core.status.StatusLevel
@@ -41,9 +45,12 @@ class SettingsActivity : Activity() {
     private lateinit var apiKeyInput: EditText
     private lateinit var modelInput: EditText
     private lateinit var configStatusView: TextView
+    private lateinit var profileStatusView: TextView
     private lateinit var saveButton: Button
     private lateinit var testButton: Button
     private var cachedSavedSettings: LlmSettings? = null
+    private var cachedProfileState: ProfileEditorState =
+        ProfileEditorStateResolver.resolve(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,8 +63,21 @@ class SettingsActivity : Activity() {
         TvAgentRuntime.initialize(applicationContext)
         setContentView(buildContent())
         scope.launch {
-            val saved = withContext(Dispatchers.IO) { TvAgentRuntime.currentLlmSettings() }
+            // 设置页只编辑当前生效档案；没有档案时保存会创建「默认配置」。
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    TvAgentRuntime.currentLlmSettings() to
+                        TvAgentRuntime.currentActiveProfileSummary()
+                }
+            }
+            val (saved, activeProfile) = loaded.getOrElse {
+                showConfigStatus(getString(R.string.settings_load_failed), COLOR_ERROR)
+                refreshStatus()
+                return@launch
+            }
             cachedSavedSettings = saved
+            cachedProfileState = ProfileEditorStateResolver.resolve(activeProfile)
+            renderProfileState(cachedProfileState)
             prefillConfig(saved)
             refreshStatus()
         }
@@ -109,6 +129,8 @@ class SettingsActivity : Activity() {
 
         column.addView(makeLabel(getString(R.string.settings_llm_title), 24f, Color.WHITE))
         column.addView(makeLabel(getString(R.string.settings_llm_hint), 15f, COLOR_MUTED))
+        profileStatusView = makeLabel("", 16f, COLOR_INFO)
+        column.addView(profileStatusView)
 
         baseUrlInput = makeInput(
             hint = getString(R.string.settings_base_url_hint),
@@ -205,12 +227,37 @@ class SettingsActivity : Activity() {
                 showConfigStatus(getString(R.string.settings_save_failed), COLOR_ERROR)
                 return@launch
             }
+            // 摘要读取失败只影响名称展示，不把已成功的保存误报为失败。
+            val activeProfile = withContext(Dispatchers.IO) {
+                runCatching { TvAgentRuntime.currentActiveProfileSummary() }.getOrNull()
+            }
+            val outcome = ProfileEditorStateResolver.saveOutcome(cachedProfileState)
+            cachedProfileState = ProfileEditorStateResolver.resolve(activeProfile)
+            renderProfileState(cachedProfileState)
             cachedSavedSettings = settings
             apiKeyInput.setText("")
             prefillConfig(settings)
-            showConfigStatus(getString(R.string.settings_saved), COLOR_OK)
+            showConfigStatus(savedMessage(outcome), COLOR_OK)
             refreshStatus()
         }
+    }
+
+    private fun renderProfileState(state: ProfileEditorState) {
+        profileStatusView.text = state.profileName?.let {
+            getString(R.string.settings_profile_active, it)
+        } ?: getString(R.string.settings_profile_none)
+        profileStatusView.setTextColor(
+            if (state.createsDefaultOnSave) COLOR_MUTED else COLOR_INFO,
+        )
+    }
+
+    private fun savedMessage(outcome: ProfileSaveOutcome): String = when (outcome) {
+        ProfileSaveOutcome.CREATED_DEFAULT -> getString(R.string.settings_saved_default)
+        ProfileSaveOutcome.UPDATED_ACTIVE -> getString(
+            R.string.settings_saved_active,
+            cachedProfileState.profileName
+                ?: ProfileBackedSettingsRepository.DEFAULT_PROFILE_NAME,
+        )
     }
 
     private fun testConfig() {

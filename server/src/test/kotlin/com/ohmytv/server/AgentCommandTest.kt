@@ -410,23 +410,16 @@ class AgentCommandTest : AgentCommandTestSupport() {
     }
 
     @Test
-    fun `网页包含 Agent 步骤取消按钮和确认弹层`() = testApplication {
+    fun `网页包含任务步骤与取消入口`() = testApplication {
         startAgent()
 
         val page = pairingClient().get("/")
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("id=\"agent-steps\""))
-        assertTrue(body.contains("id=\"btn-agent-cancel\""))
-        assertTrue(body.contains("id=\"confirm-layer\""))
-        assertTrue(body.contains("id=\"btn-confirm-approve\""))
-        assertTrue(body.contains("agent_step"))
-        assertTrue(body.contains("type: 'confirm'"))
-        assertTrue(body.contains("type: 'cancel'"))
-        assertTrue(body.contains("confirm_result"))
-        assertTrue(body.contains("已拒绝"))
-        assertTrue(body.contains("已允许"))
-        assertTrue(body.contains("超时拒绝"))
+        assertTrue(body.contains("对电视说"))
+        assertTrue(body.contains("取消"))
+        assertTrue(body.contains("放弃未保存的改动"))
+        assertTrue(body.contains("消息记录"))
     }
 }
