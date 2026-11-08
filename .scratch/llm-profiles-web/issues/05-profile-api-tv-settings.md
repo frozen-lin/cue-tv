@@ -4,7 +4,7 @@
 
 **Blocked by:** 03（配置档案领域模型）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `GET/POST /api/profiles`、`PUT/DELETE /api/profiles/{id}`、`POST /api/profiles/{id}/activate`。
 - [ ] 请求体上限、Content-Type、同源、局域网、会话和限流校验。
@@ -16,3 +16,10 @@
 ## Comments
 
 - 暂无。
+
+### 2026-11-08 集成收尾
+
+- 分支 `ticket/05-profile-api-tv`（`9ae249b`）已合入集成分支，合并提交 `38628f1`。
+- 与工单 04 的重叠文件已语义合并：鉴权统一到 `RouteAuthorization.kt`，`TvAgentController` 只保留一份 `profileRepository`，模型与档案路由均注册。
+- 验证：`./gradlew test`、`./gradlew :app:assembleDebug`、`npm run build` 全部通过；`ProfileRoutesTest` 26 条、`ModelCatalogCommandTest` 18 条通过。
+- 已知风险：删除档案后模型目录缓存未主动失效，最多保留 10 分钟 TTL，缓存键不串用其他档案。
