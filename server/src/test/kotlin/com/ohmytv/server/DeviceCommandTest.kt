@@ -45,10 +45,10 @@ class DeviceCommandTest {
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("电视控制"))
+        assertTrue(body.contains("设备"))
+        assertTrue(body.contains("遥控"))
+        assertTrue(body.contains("运行状态"))
         assertTrue(body.contains("启动影视仓"))
-        assertTrue(body.contains("读取界面"))
-        assertTrue(body.contains("device_status"))
     }
 
     @Test
@@ -743,9 +743,9 @@ class DeviceCommandTest {
         assertTrue(body.contains("截图"))
         assertTrue(body.contains("UI dump"))
         assertTrue(body.contains("媒体状态"))
-        assertTrue(body.contains("方向"))
-        assertTrue(body.contains("adb connect"))
-        assertTrue(body.contains("start.sh"))
+        assertTrue(body.contains("方向上"))
+        assertTrue(body.contains("音量加"))
+        assertTrue(body.contains("音量减"))
     }
 
     private suspend fun ApplicationTestBuilder.connect(
