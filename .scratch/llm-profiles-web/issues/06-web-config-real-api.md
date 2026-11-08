@@ -4,7 +4,7 @@
 
 **Blocked by:** 02（前端构建接入）、04（模型目录）、05（档案接口）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 配置页从 `/api/profiles` 读取；创建、更新、激活、删除走真实接口。
 - [ ] 模型从 `/api/models` 拉取；缓存与手动刷新；失败回退手输。
@@ -17,3 +17,10 @@
 ## Comments
 
 - 暂无。
+
+### 2026-11-08 集成收尾
+
+- 分支 `ticket/06-web-config-real-api`（`f4f23d0`）已合入集成分支，合并提交 `9be05fa`。
+- 验证：Vitest 124 条、Playwright 15 条、`npm run build`、`./gradlew test`、`./gradlew :app:assembleDebug` 全部通过。
+- `web/src/api/mock.ts` 已删除且无运行时代码引用。
+- 未做真机验证（电视正在使用）；E2E 使用路由拦截模拟后端契约。
