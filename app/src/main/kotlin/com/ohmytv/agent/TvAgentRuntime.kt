@@ -74,9 +74,6 @@ object TvAgentRuntime {
     private var monitorRef: ShizukuStatusMonitor? = null
 
     @Volatile
-    private var profileRepositoryRef: ProfileRepository? = null
-
-    @Volatile
     private var settingsRepositoryRef: SettingsRepository? = null
 
     @Volatile
@@ -131,7 +128,6 @@ object TvAgentRuntime {
                 ),
                 cipher = AndroidKeystoreSettingsCipher(),
             )
-            profileRepositoryRef = profiles
             // 现有设置页和配置接口继续读写当前生效档案。
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
