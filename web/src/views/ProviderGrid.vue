@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft } from 'lucide-vue-next'
 import ProviderCard from '../components/ProviderCard.vue'
-import { providerPresets } from '../api/mock'
+import { providerPresets } from '../lib/providers'
 import type { ProviderPreset } from '../api/types'
 
 defineEmits<{

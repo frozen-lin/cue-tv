@@ -16,7 +16,7 @@
 | `tools/` | 真机验证与 Phase 0 检查脚本 |
 | `docs/` | ADR、交付说明、覆盖率与审查记录 |
 
-多 LLM 配置档案的领域模型、接口和厂商差异见 `.scratch/llm-profiles-web/spec.md`。当前 `web/` 是使用 mock 适配层跑通的网页原型，真实接口接入进度见该规格下的工单。
+多 LLM 配置档案的领域模型、接口和厂商差异见 `.scratch/llm-profiles-web/spec.md`。`web/` 已接入真实档案、模型目录、设备状态和控制通道；接口契约见 `server/src/main/kotlin/com/ohmytv/server/` 下的路由文件。
 
 ## 环境要求
 
@@ -87,7 +87,7 @@ npm ci
 
 运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程和四个底部 Tab 的切换；截图用例写入 `.taste-skill/prototype/`，该目录不提交。
 
-当前网页数据来自 `web/src/api/mock.ts`，不依赖真实电视或真实 LLM 接口。替换为真实接口时保持 `web/src/api/types.ts` 的类型约定。
+配置页直接调用同源 `/api/profiles` 与 `/api/models`，设备状态来自 `/api/status`，控制与日志复用 WebSocket。Playwright E2E 通过 `page.route` 拦截这些接口，不依赖真实电视或真实 LLM 服务；接口字段变化时需同步 `web/src/api/profiles.ts` 与 `web/e2e/fake-server.ts`。
 
 ## 测试
 

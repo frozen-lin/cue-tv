@@ -1,0 +1,248 @@
+import type { Page, Route } from '@playwright/test'
+
+export interface FakeProfile {
+  id: string
+  name: string
+  providerId: string | null
+  endpoint: string
+  model: string
+  maskedApiKey: string
+  hasApiKey: boolean
+  active: boolean
+  configured: boolean
+}
+
+export interface RecordedRequest {
+  method: string
+  path: string
+  body: Record<string, unknown> | null
+}
+
+export interface FakeServerOptions {
+  profiles?: FakeProfile[]
+  /** 覆盖模型目录响应；默认返回三个可选中模型。 */
+  modelResponse?: (body: Record<string, unknown>) => Record<string, unknown>
+  /** 让档案写入请求返回指定状态码，用于验证 401/403/429 提示。 */
+  saveStatus?: number
+  saveError?: string
+}
+
+export interface FakeServer {
+  requests: RecordedRequest[]
+  profiles: () => FakeProfile[]
+}
+
+const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
+
+const STATUS_BODY = {
+  shizukuState: 'ready',
+  accessibilityEnabled: true,
+  targetAppDetected: true,
+  targetAppPackageName: 'com.fongmi.android.tv',
+  targetAppVersion: '3.1.2',
+  targetAppActivePackageName: 'com.fongmi.android.tv',
+  tvIp: '192.168.1.23',
+  llmConfigured: true,
+  llmMaskedApiKey: 'sk-***abcd',
+  llmBaseUrl: 'https://api.deepseek.com',
+  llmModel: 'deepseek-v4-pro',
+  agentAvailable: true,
+  taskState: 'idle',
+  taskDetail: null,
+  serverRunning: true,
+  updatedAtMillis: 1,
+}
+
+export function sampleProfile(overrides: Partial<FakeProfile> = {}): FakeProfile {
+  return {
+    id: 'p-deepseek',
+    name: 'DeepSeek 主力',
+    providerId: 'deepseek',
+    endpoint: 'https://api.deepseek.com',
+    model: 'deepseek-v4-pro',
+    maskedApiKey: 'sk-***abcd',
+    hasApiKey: true,
+    active: true,
+    configured: true,
+    ...overrides,
+  }
+}
+
+/**
+ * 用 Playwright 路由拦截模拟真实档案与模型目录接口。
+ *
+ * 测试不依赖电视或真实 LLM；所有请求仍在同源页面内完成，
+ * 因此能覆盖前端对 HTTP 状态码、manualInput 和缓存字段的处理。
+ */
+export async function installFakeServer(
+  page: Page,
+  options: FakeServerOptions = {},
+): Promise<FakeServer> {
+  let profiles = (options.profiles ?? []).map((profile) => ({ ...profile }))
+  let sequence = 0
+  const requests: RecordedRequest[] = []
+
+  const server: FakeServer = {
+    requests,
+    profiles: () => profiles.map((profile) => ({ ...profile })),
+  }
+
+  await page.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname
+    const method = request.method()
+    const body = parseBody(request.postData())
+    requests.push({ method, path, body })
+
+    if (path === '/api/status' && method === 'GET') {
+      return json(route, STATUS_BODY)
+    }
+
+    if (path === '/api/models' && method === 'POST') {
+      const input = body ?? {}
+      const response = options.modelResponse?.(input) ?? {
+        models: DEFAULT_MODELS,
+        cached: false,
+        stale: false,
+        fetchedAtMillis: Date.now(),
+        manualInput: false,
+        code: null,
+        message: null,
+      }
+      return json(route, response)
+    }
+
+    if (path === '/api/profiles' && method === 'GET') {
+      return json(route, listResponse(profiles))
+    }
+
+    if (path === '/api/profiles' && method === 'POST') {
+      if (options.saveStatus) {
+        return json(route, { error: options.saveError ?? '保存失败' }, options.saveStatus)
+      }
+      const id = `p-${++sequence}`
+      profiles = activate(profiles, id, writeProfile(id, body ?? {}, null))
+      return json(route, listResponse(profiles))
+    }
+
+    if (path.startsWith('/api/profiles/')) {
+      const rest = path.slice('/api/profiles/'.length)
+      const id = decodeURIComponent(rest.replace(/\/activate$/, ''))
+      const existing = profiles.find((profile) => profile.id === id) ?? null
+
+      if (method === 'PUT') {
+        if (options.saveStatus) {
+          return json(route, { error: options.saveError ?? '保存失败' }, options.saveStatus)
+        }
+        if (!existing) {
+          return json(route, { error: '档案不存在' }, 404)
+        }
+        profiles = activate(profiles, id, writeProfile(id, body ?? {}, existing))
+        return json(route, listResponse(profiles))
+      }
+
+      if (method === 'POST' && rest.endsWith('/activate')) {
+        if (!existing) {
+          return json(route, { error: '档案不存在' }, 404)
+        }
+        profiles = profiles.map((profile) => ({
+          ...profile,
+          active: profile.id === id,
+        }))
+        return json(route, listResponse(profiles))
+      }
+
+      if (method === 'DELETE') {
+        const removed = profiles.find((profile) => profile.id === id) ?? null
+        profiles = profiles.filter((profile) => profile.id !== id)
+        if (removed?.active && profiles.length > 0) {
+          profiles = profiles.map((profile, index) => ({
+            ...profile,
+            active: index === 0,
+          }))
+        }
+        return json(route, listResponse(profiles))
+      }
+    }
+
+    return json(route, { error: `未模拟的接口：${method} ${path}` }, 404)
+  })
+
+  return server
+}
+
+function listResponse(profiles: FakeProfile[]) {
+  return {
+    profiles: profiles.map((profile) => ({ ...profile })),
+    activeProfileId: profiles.find((profile) => profile.active)?.id ?? null,
+  }
+}
+
+function activate(
+  profiles: FakeProfile[],
+  id: string,
+  written: FakeProfile,
+): FakeProfile[] {
+  const exists = profiles.some((profile) => profile.id === id)
+  const next = exists
+    ? profiles.map((profile) => (profile.id === id ? written : profile))
+    : [written, ...profiles]
+  return next.map((profile) => ({
+    ...profile,
+    active: profile.id === id,
+  }))
+}
+
+function writeProfile(
+  id: string,
+  body: Record<string, unknown>,
+  existing: FakeProfile | null,
+): FakeProfile {
+  const apiKey = String(body.apiKey ?? '').trim()
+  return {
+    id,
+    name: String(body.name ?? '').trim() || '未命名档案',
+    providerId: (body.providerId as string | null | undefined) ?? null,
+    endpoint: String(body.endpoint ?? '').trim(),
+    model: String(body.model ?? '').trim(),
+    maskedApiKey: apiKey
+      ? maskKey(apiKey)
+      : (existing?.maskedApiKey ?? ''),
+    hasApiKey: Boolean(apiKey) || Boolean(existing?.hasApiKey),
+    active: true,
+    configured: true,
+  }
+}
+
+function maskKey(raw: string): string {
+  if (raw.length <= 4) {
+    return '****'
+  }
+  if (raw.length <= 8) {
+    return `${raw.slice(0, 2)}****`
+  }
+  return `${raw.slice(0, 3)}****${raw.slice(-4)}`
+}
+
+function parseBody(raw: string | null): Record<string, unknown> | null {
+  if (!raw) {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+async function json(route: Route, body: unknown, status = 200) {
+  await route.fulfill({
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(body),
+  })
+}

@@ -21,7 +21,7 @@ export interface LlmProfile {
   hasApiKey: boolean
   model: string
   active: boolean
-  updatedAt: number
+  configured: boolean
 }
 
 export interface ProfileDraft {
@@ -34,9 +34,24 @@ export interface ProfileDraft {
 }
 
 export interface ModelCatalogInput {
+  /** 已保存档案 ID；非空时服务端使用档案中的端点和 Key。 */
+  profileId?: string | null
   providerId: string | null
   endpoint: string
   apiKey: string
+  workspaceId?: string | null
+  /** 为 true 时绕过服务端 10 分钟缓存。 */
+  refresh?: boolean
+}
+
+export interface ModelCatalogResult {
+  models: string[]
+  cached: boolean
+  stale: boolean
+  fetchedAtMillis: number
+  manualInput: boolean
+  code: string | null
+  message: string
 }
 
 export interface ConnectionTestResult {

@@ -2,14 +2,20 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Loader2, RefreshCw, Search } from 'lucide-vue-next'
 import ModelChip from '../components/ModelChip.vue'
-import { fetchModels } from '../api/mock'
-import { filterModels, isLocalEndpoint, isValidEndpoint } from '../lib/models'
+import { fetchModelCatalog } from '../api/profiles'
+import {
+  friendlyModelCatalogMessage,
+  planModelCatalogRequest,
+} from '../lib/model-catalog'
+import { filterModels, isLocalEndpoint } from '../lib/models'
+import { formatRelative } from '../lib/time'
 
 const props = defineProps<{
   providerId: string | null
   endpoint: string
   apiKey: string
-  savedKeyAvailable: boolean
+  profileId: string | null
+  savedEndpoint: string | null
   recommendedModel: string
   modelValue: string
 }>()
@@ -22,6 +28,9 @@ const models = ref<string[]>([])
 const fetching = ref(false)
 const fetchError = ref('')
 const fetched = ref(false)
+const cached = ref(false)
+const stale = ref(false)
+const fetchedAt = ref(0)
 const showAll = ref(false)
 const query = ref('')
 const usingManual = ref(false)
@@ -30,12 +39,19 @@ let timer: number | undefined
 let sequence = 0
 
 const local = computed(() => isLocalEndpoint(props.endpoint))
-const effectiveKey = computed(
-  () => props.apiKey.trim() || (props.savedKeyAvailable ? 'saved' : ''),
-)
-const canFetch = computed(
-  () => isValidEndpoint(props.endpoint) && (Boolean(effectiveKey.value) || local.value),
-)
+
+function planFor(refresh: boolean) {
+  return planModelCatalogRequest({
+    profileId: props.profileId,
+    savedEndpoint: props.savedEndpoint,
+    providerId: props.providerId,
+    endpoint: props.endpoint,
+    apiKey: props.apiKey,
+    refresh,
+  })
+}
+
+const canFetch = computed(() => planFor(false).request !== null)
 
 const filteredModels = computed(() => {
   const list = filterModels(models.value, showAll.value)
@@ -53,34 +69,56 @@ const sourceHint = computed(() => {
     return '正在拉取模型…'
   }
   if (models.value.length) {
-    return `已拉取 ${models.value.length} 个模型`
+    const label = stale.value ? '过期缓存' : cached.value ? '缓存' : '已拉取'
+    const time = fetchedAt.value ? ` · ${formatRelative(fetchedAt.value)}` : ''
+    return `${label} ${models.value.length} 个模型${time}`
   }
-  return local.value ? '本地端点无需 Key，可直接拉取' : '填写 Key 后自动拉取'
+  if (local.value) {
+    return '本地端点无需 Key，可直接拉取'
+  }
+  if (props.profileId && !props.apiKey.trim()) {
+    return '将使用已保存的 API Key 拉取模型'
+  }
+  return '填写 Key 后自动拉取'
 })
 
-async function loadModels() {
-  if (!canFetch.value) {
+async function loadModels(refresh = false) {
+  const plan = planFor(refresh)
+  if (!plan.request) {
+    if (refresh) {
+      fetchError.value = plan.blockedReason
+    }
     return
   }
   const current = ++sequence
   fetching.value = true
   fetchError.value = ''
   try {
-    const result = await fetchModels({
-      providerId: props.providerId,
-      endpoint: props.endpoint,
-      apiKey: effectiveKey.value,
-    })
+    const result = await fetchModelCatalog(plan.request)
     if (current !== sequence) {
       return
     }
-    models.value = result
+    models.value = result.models
     fetched.value = true
+    cached.value = result.cached
+    stale.value = result.stale
+    fetchedAt.value = result.fetchedAtMillis
+    if (result.manualInput) {
+      // 上游失败仍返回 HTTP 200，必须按 manualInput 回退手输。
+      usingManual.value = true
+      fetchError.value = friendlyModelCatalogMessage(
+        result.code,
+        result.message,
+        result.stale,
+      )
+      return
+    }
+    fetchError.value = ''
     if (!props.modelValue) {
-      if (props.recommendedModel && result.includes(props.recommendedModel)) {
+      if (props.recommendedModel && result.models.includes(props.recommendedModel)) {
         emit('update:modelValue', props.recommendedModel)
-      } else if (result.length === 1) {
-        emit('update:modelValue', result[0])
+      } else if (result.models.length === 1) {
+        emit('update:modelValue', result.models[0])
       }
     }
   } catch (cause) {
@@ -101,9 +139,10 @@ function scheduleLoad() {
     window.clearTimeout(timer)
   }
   if (!canFetch.value) {
+    fetchError.value = ''
     return
   }
-  timer = window.setTimeout(loadModels, 500)
+  timer = window.setTimeout(() => loadModels(false), 500)
 }
 
 function selectModel(model: string) {
@@ -116,17 +155,20 @@ function onManualInput(event: Event) {
 }
 
 watch(
-  () => [props.endpoint, props.apiKey, props.savedKeyAvailable],
+  () => [props.endpoint, props.apiKey, props.profileId, props.savedEndpoint],
   () => {
     if (fetched.value) {
       models.value = []
       fetched.value = false
+      cached.value = false
+      stale.value = false
+      fetchedAt.value = 0
     }
     scheduleLoad()
   },
 )
 
-onMounted(loadModels)
+onMounted(() => loadModels(false))
 
 onBeforeUnmount(() => {
   if (timer) {
@@ -149,7 +191,7 @@ onBeforeUnmount(() => {
         type="button"
         class="flex h-9 shrink-0 items-center gap-1.5 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
         :disabled="fetching || !canFetch"
-        @click="loadModels"
+        @click="loadModels(true)"
       >
         <Loader2
           v-if="fetching"

@@ -5,7 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import ProviderGrid from './ProviderGrid.vue'
 import ProfileEditView from './ProfileEditView.vue'
-import { presetById } from '../api/mock'
+import { presetById } from '../lib/providers'
 import { useProfiles } from '../stores/profiles'
 import { useToast } from '../stores/toast'
 import type { LlmProfile, ProviderPreset } from '../api/types'
@@ -25,6 +25,10 @@ onMounted(load)
 
 function providerName(profile: LlmProfile) {
   return presetById(profile.providerId)?.name ?? '自定义端点'
+}
+
+function messageOf(cause: unknown, fallback: string) {
+  return cause instanceof Error ? cause.message : fallback
 }
 
 function openNew() {
@@ -56,9 +60,14 @@ async function handleActivate(profile: LlmProfile) {
     return
   }
   activatingId.value = profile.id
-  await activate(profile.id)
-  activatingId.value = null
-  toast.show(`已切换到「${profile.name}」`)
+  try {
+    await activate(profile.id)
+    toast.show(`已切换到「${profile.name}」`)
+  } catch (cause) {
+    error.value = messageOf(cause, '切换档案失败，请重试')
+  } finally {
+    activatingId.value = null
+  }
 }
 
 function handleSaved(profile: LlmProfile) {
@@ -75,10 +84,14 @@ async function confirmDelete() {
     return
   }
   const name = deleting.value.name
-  await remove(deleting.value.id)
-  deleting.value = null
-  closeEdit()
-  toast.show(`已删除「${name}」`)
+  try {
+    await remove(deleting.value.id)
+    deleting.value = null
+    closeEdit()
+    toast.show(`已删除「${name}」`)
+  } catch (cause) {
+    toast.show(messageOf(cause, '删除档案失败，请重试'))
+  }
 }
 </script>
 
@@ -100,9 +113,19 @@ async function confirmDelete() {
       </button>
     </div>
 
-    <p v-if="error" class="mt-4 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative">
-      {{ error }}
-    </p>
+    <div
+      v-if="error"
+      class="mt-4 flex items-start justify-between gap-3 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+    >
+      <span>{{ error }}</span>
+      <button
+        type="button"
+        class="shrink-0 underline decoration-negative/50 underline-offset-2"
+        @click="load(true)"
+      >
+        重试
+      </button>
+    </div>
 
     <p v-if="loading" class="mt-4 text-[13px] text-faint">正在读取配置…</p>
 
