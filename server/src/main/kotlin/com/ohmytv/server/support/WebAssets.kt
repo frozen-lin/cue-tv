@@ -1,4 +1,4 @@
-package com.ohmytv.server
+package com.ohmytv.server.support
 
 /**
  * 网页资源通过 classloader 读取，保证打进 APK 后仍可访问。

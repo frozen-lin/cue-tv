@@ -1,4 +1,5 @@
 package com.ohmytv.server
+import com.ohmytv.server.routes.ProfileWriteRequest
 
 import com.ohmytv.core.settings.DefaultProfileRepository
 import com.ohmytv.core.settings.LlmProfile

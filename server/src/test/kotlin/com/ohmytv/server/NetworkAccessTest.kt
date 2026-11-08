@@ -1,4 +1,5 @@
 package com.ohmytv.server
+import com.ohmytv.server.support.NetworkAccess
 
 import kotlin.test.Test
 import kotlin.test.assertFalse

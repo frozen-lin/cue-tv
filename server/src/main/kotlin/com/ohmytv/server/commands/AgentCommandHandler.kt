@@ -1,4 +1,7 @@
-package com.ohmytv.server
+package com.ohmytv.server.commands
+import com.ohmytv.server.DeviceTaskKind
+import com.ohmytv.server.TvAgentConfig
+import com.ohmytv.server.TvAgentController
 
 import com.ohmytv.core.agent.AgentAnswer
 import com.ohmytv.core.agent.AgentConfig

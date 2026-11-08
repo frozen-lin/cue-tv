@@ -1,4 +1,5 @@
-package com.ohmytv.server
+package com.ohmytv.server.commands
+import com.ohmytv.server.support.ConnectionCommandLimiter
 
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.search.SearchGateway

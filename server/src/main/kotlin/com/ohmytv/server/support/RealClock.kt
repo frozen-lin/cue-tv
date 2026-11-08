@@ -1,4 +1,4 @@
-package com.ohmytv.server
+package com.ohmytv.server.support
 
 import com.ohmytv.core.time.Clock
 import kotlinx.coroutines.delay

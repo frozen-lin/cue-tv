@@ -1,4 +1,6 @@
 package com.ohmytv.server
+import com.ohmytv.server.support.IpRateLimiter
+import com.ohmytv.server.support.UnauthenticatedConnectionLimiter
 
 import com.ohmytv.testkit.FakeClock
 import kotlin.test.Test

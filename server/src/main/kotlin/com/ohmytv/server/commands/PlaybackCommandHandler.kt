@@ -1,4 +1,6 @@
-package com.ohmytv.server
+package com.ohmytv.server.commands
+import com.ohmytv.server.TvAgentConfig
+import com.ohmytv.server.support.ConnectionCommandLimiter
 
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Key

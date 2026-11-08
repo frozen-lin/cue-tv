@@ -1,4 +1,5 @@
 package com.ohmytv.server
+import com.ohmytv.server.routes.ModelCatalogRequestDto
 
 import com.ohmytv.core.llm.ModelCatalogClient
 import com.ohmytv.core.llm.ModelCatalogErrorCode

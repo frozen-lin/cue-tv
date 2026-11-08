@@ -39,7 +39,7 @@ import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.vision.VisionClient
-import com.ohmytv.server.RealClock
+import com.ohmytv.server.support.RealClock
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
 import com.ohmytv.server.TvAgentServer

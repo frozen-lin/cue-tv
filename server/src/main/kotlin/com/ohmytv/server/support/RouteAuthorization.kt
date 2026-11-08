@@ -1,4 +1,6 @@
-package com.ohmytv.server
+package com.ohmytv.server.support
+import com.ohmytv.server.TvAgentConfig
+import com.ohmytv.server.TvAgentController
 
 import com.ohmytv.core.session.SessionValidation
 import io.ktor.http.ContentType

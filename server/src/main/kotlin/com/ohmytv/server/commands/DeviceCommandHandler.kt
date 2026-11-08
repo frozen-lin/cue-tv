@@ -1,4 +1,5 @@
-package com.ohmytv.server
+package com.ohmytv.server.commands
+import com.ohmytv.server.TvAgentConfig
 
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceCapabilities
