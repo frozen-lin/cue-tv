@@ -17,10 +17,19 @@ class SharedPreferencesProfileStore(
 
     constructor(prefs: SharedPreferences) : this(SharedPreferencesSettingsStore(prefs))
 
-    override fun load(): ProfileSnapshot =
-        store.getString(KEY_PROFILES)
-            ?.let(ProfileSnapshotCodec::decode)
-            ?: ProfileSnapshot()
+    override fun load(): ProfileSnapshot {
+        val raw = store.getString(KEY_PROFILES) ?: return ProfileSnapshot()
+        val snapshot = ProfileSnapshotCodec.decodeOrNull(raw)
+        if (snapshot == null) {
+            // 保留损坏数据，避免下一次保存直接覆盖原始内容。
+            store.update(
+                put = mapOf(KEY_PROFILES_BACKUP to raw),
+                remove = emptySet(),
+            )
+            return ProfileSnapshot()
+        }
+        return snapshot
+    }
 
     override fun save(snapshot: ProfileSnapshot) {
         store.update(
@@ -39,6 +48,7 @@ class SharedPreferencesProfileStore(
 
     internal companion object {
         const val KEY_PROFILES: String = "llm_profiles_v1"
+        const val KEY_PROFILES_BACKUP: String = "llm_profiles_v1_backup"
 
         private const val KEY_LEGACY_BASE_URL: String = "llm_base_url"
         private const val KEY_LEGACY_MODEL: String = "llm_model"

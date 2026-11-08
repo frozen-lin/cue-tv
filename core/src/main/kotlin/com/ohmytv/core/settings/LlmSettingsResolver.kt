@@ -36,26 +36,17 @@ object LlmSettingsResolver {
     ): ResolvedLlmSettings {
         val trimmedBaseUrl = baseUrl.trim()
         val trimmedModel = model.trim()
-        val requestedKey = apiKey.trim()
-        val savedKey = existing?.apiKey?.trim().orEmpty()
-        val sameAuthority = existing != null &&
-            sameEndpointAuthority(existing.baseUrl, trimmedBaseUrl)
-        val localEndpoint = LlmEndpoint.isLocal(trimmedBaseUrl)
-        val resolvedKey = when {
-            requestedKey.isNotEmpty() -> requestedKey
-            sameAuthority -> savedKey
-            else -> ""
-        }
-        // 本地端点允许空 Key；切换到本地端点时直接丢弃旧 Key，不复用。
-        val keyHostMismatch = requestedKey.isEmpty() &&
-            savedKey.isNotEmpty() &&
-            !sameAuthority &&
-            !localEndpoint
+        val resolvedKey = LlmApiKeyResolver.resolve(
+            requestedKey = apiKey,
+            savedKey = existing?.apiKey.orEmpty(),
+            existingEndpoint = existing?.baseUrl,
+            newEndpoint = trimmedBaseUrl,
+        )
         return ResolvedLlmSettings(
             baseUrl = trimmedBaseUrl,
-            apiKey = resolvedKey,
+            apiKey = resolvedKey.apiKey,
             model = trimmedModel,
-            keyHostMismatch = keyHostMismatch,
+            keyHostMismatch = resolvedKey.hostMismatch,
         )
     }
 

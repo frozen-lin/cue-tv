@@ -190,7 +190,7 @@ class DefaultProfileRepositoryTest {
     }
 
     @Test
-    fun `解密失败时清除全部密文并重置密钥`() {
+    fun `全部密文解密失败时清除全部密文并重置密钥`() {
         repository.saveProfile(profile(id = "p1"))
         repository.saveProfile(profile(id = "p2"))
         cipher.failDecrypt = true
@@ -200,6 +200,23 @@ class DefaultProfileRepositoryTest {
         assertTrue(profiles.all { it.apiKey.isEmpty() })
         assertTrue(store.snapshot.profiles.all { it.encryptedApiKey.isEmpty() })
         assertEquals(1, cipher.resetCount)
+    }
+
+    @Test
+    fun `单条密文解密失败时只清除该条`() {
+        repository.saveProfile(profile(id = "p1", apiKey = "key-one-1111"))
+        repository.saveProfile(profile(id = "p2", apiKey = "key-two-2222"))
+        val p1Encrypted = store.snapshot.profiles.first { it.id == "p1" }.encryptedApiKey
+        val p2Encrypted = store.snapshot.profiles.first { it.id == "p2" }.encryptedApiKey
+        cipher.failDecryptEncoded = p1Encrypted
+
+        val profiles = repository.listProfiles()
+
+        assertEquals("", profiles.first { it.id == "p1" }.apiKey)
+        assertEquals("key-two-2222", profiles.first { it.id == "p2" }.apiKey)
+        assertEquals(0, cipher.resetCount)
+        assertEquals("", store.snapshot.profiles.first { it.id == "p1" }.encryptedApiKey)
+        assertEquals(p2Encrypted, store.snapshot.profiles.first { it.id == "p2" }.encryptedApiKey)
     }
 
     @Test
@@ -280,6 +297,7 @@ class DefaultProfileRepositoryTest {
     private class FakeProfileCipher : ProfileCipher {
         var failEncrypt: Boolean = false
         var failDecrypt: Boolean = false
+        var failDecryptEncoded: String? = null
         var resetCount: Int = 0
 
         override fun encrypt(plain: String): String {
@@ -290,7 +308,7 @@ class DefaultProfileRepositoryTest {
         }
 
         override fun decrypt(encoded: String): String {
-            if (failDecrypt) {
+            if (failDecrypt || encoded == failDecryptEncoded) {
                 error("decrypt failed")
             }
             return encoded.removePrefix("enc:").reversed()

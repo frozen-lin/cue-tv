@@ -37,9 +37,12 @@ object ProfileSnapshotCodec {
     fun encode(snapshot: ProfileSnapshot): String =
         json.encodeToString(snapshot)
 
+    /** 解码失败时返回 null，调用方可以先备份原始数据再回退空快照。 */
+    fun decodeOrNull(raw: String): ProfileSnapshot? =
+        runCatching { json.decodeFromString<ProfileSnapshot>(raw) }.getOrNull()
+
     fun decode(raw: String): ProfileSnapshot =
-        runCatching { json.decodeFromString<ProfileSnapshot>(raw) }
-            .getOrDefault(ProfileSnapshot())
+        decodeOrNull(raw) ?: ProfileSnapshot()
 }
 
 /** API Key 加解密抽象；实现负责密钥托管，调用方只处理密文。 */

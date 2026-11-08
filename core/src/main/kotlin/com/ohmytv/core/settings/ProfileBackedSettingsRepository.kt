@@ -13,9 +13,11 @@ class ProfileBackedSettingsRepository(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : SettingsRepository {
 
+    @Synchronized
     override fun loadLlmSettings(): LlmSettings? =
         profiles.activeProfile()?.toLlmSettings()?.takeIf { it.isComplete() }
 
+    @Synchronized
     override fun saveLlmSettings(settings: LlmSettings) {
         val active = profiles.activeProfile()
         val profile = LlmProfile(
@@ -29,6 +31,7 @@ class ProfileBackedSettingsRepository(
         profiles.saveProfile(profile)
     }
 
+    @Synchronized
     override fun clearLlmSettings() {
         profiles.listProfiles().forEach { profiles.deleteProfile(it.id) }
     }

@@ -113,35 +113,58 @@ class DefaultProfileRepository(
     /**
      * 读取快照并解密全部 Key。
      *
-     * 任一 Key 解密失败时无法区分单条损坏与 Keystore 密钥失效，
-     * 因此统一重置密钥并清除全部密文，避免反复失败和残留不可用凭证。
+     * 单条密文损坏时只清除该条，保留其他档案的 Key；
+     * 全部非空密文都失败时才判定 Keystore 密钥失效，重置密钥并清除全部密文。
      */
     private fun readAll(): LoadedSnapshot {
         val snapshot = store.load()
-        var decryptionFailed = false
-        val profiles = snapshot.profiles.map { stored ->
-            val apiKey = if (stored.encryptedApiKey.isEmpty()) {
+        val failedIds = mutableSetOf<String>()
+        val decryptedKeys = snapshot.profiles.associate { stored ->
+            stored.id to if (stored.encryptedApiKey.isEmpty()) {
                 ""
             } else {
                 runCatching { cipher.decrypt(stored.encryptedApiKey) }
                     .getOrElse {
-                        decryptionFailed = true
+                        failedIds += stored.id
                         ""
                     }
             }
-            stored.toProfile(apiKey)
         }
-        if (!decryptionFailed) {
-            return LoadedSnapshot(snapshot, profiles)
+        if (failedIds.isEmpty()) {
+            return LoadedSnapshot(
+                snapshot = snapshot,
+                profiles = snapshot.profiles.map {
+                    it.toProfile(decryptedKeys[it.id].orEmpty())
+                },
+            )
         }
-        cipher.reset()
+        val nonEmptyCount = snapshot.profiles.count { it.encryptedApiKey.isNotEmpty() }
+        if (failedIds.size == nonEmptyCount) {
+            // 所有非空密文都无法解密，视为 Keystore 密钥失效。
+            cipher.reset()
+            val cleaned = snapshot.copy(
+                profiles = snapshot.profiles.map { it.copy(encryptedApiKey = "") },
+            )
+            store.save(cleaned)
+            return LoadedSnapshot(
+                snapshot = cleaned,
+                profiles = cleaned.profiles.map { it.toProfile("") },
+            )
+        }
+        // 单条密文损坏时只清理该条，其他档案继续可用。
         val cleaned = snapshot.copy(
-            profiles = snapshot.profiles.map { it.copy(encryptedApiKey = "") },
+            profiles = snapshot.profiles.map { stored ->
+                if (stored.id in failedIds) stored.copy(encryptedApiKey = "") else stored
+            },
         )
         store.save(cleaned)
         return LoadedSnapshot(
             snapshot = cleaned,
-            profiles = cleaned.profiles.map { it.toProfile("") },
+            profiles = cleaned.profiles.map { stored ->
+                stored.toProfile(
+                    if (stored.id in failedIds) "" else decryptedKeys[stored.id].orEmpty(),
+                )
+            },
         )
     }
 

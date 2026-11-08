@@ -54,6 +54,22 @@ class ProfileBackedSettingsRepositoryTest {
     }
 
     @Test
+    fun `适配层留空 Key 保存时沿用旧 Key`() {
+        settings.saveLlmSettings(
+            LlmSettings("https://api.example.test/v1", "sk-1234567890", "qwen-plus"),
+        )
+
+        settings.saveLlmSettings(
+            LlmSettings("https://api.example.test/v2", "", "new-model"),
+        )
+
+        val loaded = assertNotNull(settings.loadLlmSettings())
+        assertEquals("sk-1234567890", loaded.apiKey)
+        assertEquals("https://api.example.test/v2", loaded.baseUrl)
+        assertEquals("new-model", loaded.model)
+    }
+
+    @Test
     fun `本地端点空 Key 可以保存并读取`() {
         settings.saveLlmSettings(
             LlmSettings("http://192.168.1.10:11434/v1", "", "qwen2.5"),

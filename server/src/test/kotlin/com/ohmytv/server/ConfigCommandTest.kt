@@ -1,6 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.settings.LlmConfigTester
+import com.ohmytv.core.settings.LlmProfileValidationException
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestErrorCode
 import com.ohmytv.core.settings.LlmTestResult
@@ -367,6 +368,17 @@ class ConfigCommandTest {
     }
 
     @Test
+    fun `档案校验失败返回 400 和可读消息`() = testApplication {
+        val controller = startAgent(settingsRepository = ValidationFailingSettingsRepository())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).put("/api/config") { jsonBody(UPDATE_BODY) }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("档案名称不能为空"))
+    }
+
+    @Test
     fun `网页包含配置档案列表与编辑表单`() = testApplication {
         startAgent(settingsRepository = InMemorySettingsRepository())
 
@@ -411,6 +423,16 @@ class ConfigCommandTest {
 
         override fun saveLlmSettings(settings: LlmSettings) {
             throw IllegalStateException("boom")
+        }
+
+        override fun clearLlmSettings() = Unit
+    }
+
+    private class ValidationFailingSettingsRepository : SettingsRepository {
+        override fun loadLlmSettings(): LlmSettings? = null
+
+        override fun saveLlmSettings(settings: LlmSettings) {
+            throw LlmProfileValidationException("档案名称不能为空")
         }
 
         override fun clearLlmSettings() = Unit

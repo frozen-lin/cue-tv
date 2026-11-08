@@ -40,13 +40,17 @@ class SharedPreferencesProfileStoreTest {
     }
 
     @Test
-    fun `损坏的 JSON 返回空快照`() {
+    fun `损坏的 JSON 返回空快照并保留备份`() {
         settingsStore.update(
             put = mapOf(SharedPreferencesProfileStore.KEY_PROFILES to "{not-json"),
             remove = emptySet(),
         )
 
         assertEquals(ProfileSnapshot(), store.load())
+        assertEquals(
+            "{not-json",
+            settingsStore.getString(SharedPreferencesProfileStore.KEY_PROFILES_BACKUP),
+        )
     }
 
     @Test

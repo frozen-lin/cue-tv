@@ -63,30 +63,22 @@ object LlmProfileResolver {
 
     fun resolve(requested: LlmProfile, existing: LlmProfile?): ResolvedLlmProfile {
         val endpoint = requested.endpoint.trim()
-        val requestedKey = requested.apiKey.trim()
-        val savedKey = existing?.apiKey?.trim().orEmpty()
-        val sameAuthority = existing != null &&
-            LlmEndpoint.sameAuthority(existing.endpoint, endpoint)
-        val localEndpoint = LlmEndpoint.isLocal(endpoint)
-        val resolvedKey = when {
-            requestedKey.isNotEmpty() -> requestedKey
-            sameAuthority -> savedKey
-            else -> ""
-        }
-        val keyHostMismatch = requestedKey.isEmpty() &&
-            savedKey.isNotEmpty() &&
-            !sameAuthority &&
-            !localEndpoint
+        val resolvedKey = LlmApiKeyResolver.resolve(
+            requestedKey = requested.apiKey,
+            savedKey = existing?.apiKey.orEmpty(),
+            existingEndpoint = existing?.endpoint,
+            newEndpoint = endpoint,
+        )
         return ResolvedLlmProfile(
             profile = requested.copy(
                 id = requested.id.trim(),
                 name = requested.name.trim(),
                 providerId = requested.providerId?.trim(),
                 endpoint = endpoint,
-                apiKey = resolvedKey,
+                apiKey = resolvedKey.apiKey,
                 model = requested.model.trim(),
             ),
-            keyHostMismatch = keyHostMismatch,
+            keyHostMismatch = resolvedKey.hostMismatch,
         )
     }
 }
