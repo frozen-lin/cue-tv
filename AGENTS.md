@@ -177,7 +177,7 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
 - 协议字段或消息类型：`protocol/.../Protocol.kt`、服务端处理器、`web/src/api/protocol.ts`、`web/e2e/fake-server.ts`。
 - 配置档案接口字段：`server/.../routes/ProfileRoutes.kt`、`web/src/api/profiles.ts`、`web/e2e/fake-server.ts`。
 - 设备动作：`DeviceActionNames`、`server/.../commands/DeviceCommandHandler.kt`、`web/src/lib/actions.ts` 及相关测试。
-- Agent 工具：`AgentToolSchema`、`AgentTools`、`AgentPrompts` 及相关测试。
+- Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册，并按需更新 `AgentPrompts` 及相关测试。`AgentToolSchema` 由注册表自动生成，无需手工同步。
 - 新增 Android 平台能力：先在 `core` 定义接口，再在 `app` 实现，最后在 `TvAgentRuntime` 装配。
 
 ## 关键约束
