@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""生成 ohMyTv 的电视横幅与图标预览图。
+"""生成 ohMyTv 的电视横幅与各密度启动图标。
 
-横幅用于 Android TV 桌面（Leanback banner，320x180），
-图标本体是自适应图标 XML，这里只渲染预览图便于人工检查。
+横幅用于 Android TV 桌面（Leanback banner，320x180）。
+图标使用各密度 PNG 而非自适应图标 XML：部分 TV 桌面只读取传统
+位图，`mipmap-anydpi-v26` 在 API 26+ 又会压过密度资源，导致新图标
+无法显示。
 """
 
 from __future__ import annotations
@@ -16,6 +18,15 @@ ROOT = Path(__file__).resolve().parent.parent
 BANNER_OUT = ROOT / "app/src/main/res/drawable-xhdpi/tv_banner.png"
 PREVIEW_OUT = ROOT / "app/build/icon-preview.png"
 
+# 传统 launcher icon 的标准密度尺寸。
+LAUNCHER_SIZES = {
+    "mdpi": 48,
+    "hdpi": 72,
+    "xhdpi": 96,
+    "xxhdpi": 144,
+    "xxxhdpi": 192,
+}
+
 FONT_BOLD = "C:/Windows/Fonts/segoeuib.ttf"
 FONT_CJK = "C:/Windows/Fonts/msyhbd.ttc"
 
@@ -25,7 +36,7 @@ SCREEN_FILL = (12, 27, 38)
 INK = (255, 255, 255)
 MUTED = (143, 166, 181)
 
-# 图标图形在 108 视口内的坐标，与 ic_launcher_foreground.xml 保持一致。
+# 图标图形在 108 视口内的坐标，与设计稿保持一致。
 SCREEN = (29, 33, 79, 67)
 SCREEN_RADIUS = 8
 STROKE = 3.5
@@ -158,11 +169,26 @@ def make_preview() -> Image.Image:
     return canvas.convert("RGB")
 
 
+def write_launcher_icons() -> list[Path]:
+    """按标准密度输出方形与圆形启动图标，作为 adaptive icon 的位图回退。"""
+    written: list[Path] = []
+    for density, size in LAUNCHER_SIZES.items():
+        out_dir = ROOT / f"app/src/main/res/mipmap-{density}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name, mask in (("ic_launcher.png", "squircle"), ("ic_launcher_round.png", "circle")):
+            path = out_dir / name
+            make_icon(size, mask).save(path)
+            written.append(path)
+    return written
+
+
 def main() -> int:
     BANNER_OUT.parent.mkdir(parents=True, exist_ok=True)
     PREVIEW_OUT.parent.mkdir(parents=True, exist_ok=True)
     make_banner().save(BANNER_OUT)
     make_preview().save(PREVIEW_OUT)
+    for path in write_launcher_icons():
+        print(f"icon: {path}")
     print(f"banner: {BANNER_OUT}")
     print(f"preview: {PREVIEW_OUT}")
     return 0
