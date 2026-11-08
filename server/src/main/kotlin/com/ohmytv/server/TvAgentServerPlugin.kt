@@ -45,6 +45,7 @@ fun Application.installTvAgent(
         installWebSocketRoute(controller, config)
         installConfigRoutes(controller, config)
         installModelRoutes(controller, config)
+        installProfileRoutes(controller, config)
     }
 }
 

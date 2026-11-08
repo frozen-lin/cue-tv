@@ -29,6 +29,7 @@ import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.search.SearchUiFallback
+import com.ohmytv.core.settings.LlmProfileSummary
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestResult
 import com.ohmytv.core.settings.ProfileBackedSettingsRepository
@@ -75,6 +76,9 @@ object TvAgentRuntime {
 
     @Volatile
     private var settingsRepositoryRef: SettingsRepository? = null
+
+    @Volatile
+    private var profileRepositoryRef: ProfileRepository? = null
 
     @Volatile
     private var statusProviderRef: RuntimeStatusProvider? = null
@@ -128,6 +132,7 @@ object TvAgentRuntime {
                 ),
                 cipher = AndroidKeystoreSettingsCipher(),
             )
+            profileRepositoryRef = profiles
             // 现有设置页和配置接口继续读写当前生效档案。
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
@@ -264,6 +269,10 @@ object TvAgentRuntime {
     }
 
     internal fun currentLlmSettings(): LlmSettings? = settingsRepositoryRef?.loadLlmSettings()
+
+    /** 当前生效档案摘要；调用方应放在 IO 线程，读取会解密全部 Key。 */
+    internal fun currentActiveProfileSummary(): LlmProfileSummary? =
+        profileRepositoryRef?.listSummaries()?.firstOrNull { it.active }
 
     /** 设置页的运行时自检快照；调用方应放在 IO 线程。 */
     internal fun runtimeStatus(): RuntimeStatus = statusProviderRef?.snapshot() ?: RuntimeStatus()
