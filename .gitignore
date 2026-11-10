@@ -18,6 +18,10 @@ docs/phase0-artifacts/
 .scratch/*.png
 .scratch/tv-verify/
 
+# spec-superflow 工作流内部状态，不入库
+.spec-superflow.yaml
+.superpowers/
+
 # 设计检查工作目录
 .taste-skill/
 
