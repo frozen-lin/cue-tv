@@ -109,6 +109,9 @@ web       Vite 构建产物进入 server/src/main/resources/web
 按需知识文档与专属工具贡献；`AppPluginRegistry` 按已安装包名检测激活插件。
 通用工具（`agent/tools/device/`、`agent/tools/task/`）对所有插件可用，
 插件专属工具只在激活时进入 Schema 与执行注册表（见 ADR-0009）。
+插件实现按子包组织：`apps/<id>/tools/` 放 AgentTool，`apps/<id>/search/` 与
+`apps/<id>/playback/` 放领域编排实现；通用抽象（接口与模型）留在
+`core/search/`、`core/playback/`。
 
 ## 架构要点
 
