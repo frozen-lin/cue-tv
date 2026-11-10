@@ -20,7 +20,7 @@ import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
-import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome

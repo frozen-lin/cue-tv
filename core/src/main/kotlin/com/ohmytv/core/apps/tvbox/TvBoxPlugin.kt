@@ -2,12 +2,12 @@ package com.ohmytv.core.apps.tvbox
 
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
-import com.ohmytv.core.agent.tools.playback.PlayTool
-import com.ohmytv.core.agent.tools.playback.PlaybackActionTool
-import com.ohmytv.core.agent.tools.playback.PlaybackStartOperation
-import com.ohmytv.core.agent.tools.playback.SearchTool
-import com.ohmytv.core.agent.tools.playback.SwitchSourceTool
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.tvbox.tools.PlayTool
+import com.ohmytv.core.apps.tvbox.tools.PlaybackActionTool
+import com.ohmytv.core.apps.tvbox.tools.PlaybackStartOperation
+import com.ohmytv.core.apps.tvbox.tools.SearchTool
+import com.ohmytv.core.apps.tvbox.tools.SwitchSourceTool
 import com.ohmytv.core.settings.TargetAppDetector
 
 /**

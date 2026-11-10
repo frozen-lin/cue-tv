@@ -26,11 +26,11 @@ import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.net.LanIpProvider
 import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
-import com.ohmytv.core.playback.PlaybackOrchestrator
-import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
-import com.ohmytv.core.search.RemoteThenUiSearchGateway
-import com.ohmytv.core.search.SearchUiFallback
+import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
+import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
 import com.ohmytv.core.settings.LlmProfileSummary
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestResult

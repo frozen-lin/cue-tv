@@ -42,7 +42,7 @@ data class SearchCard(
     val nodeId: String? = null,
 )
 
-/** 影视仓搜索接口的结构化结果。 */
+/** 搜索接口的结构化结果。 */
 data class SearchOutcome(
     val success: Boolean,
     val message: String? = null,

@@ -6,7 +6,7 @@ import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.ModelCatalogGateway
-import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.ProfileRepository

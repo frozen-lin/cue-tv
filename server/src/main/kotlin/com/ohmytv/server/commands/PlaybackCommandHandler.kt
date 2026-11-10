@@ -8,7 +8,7 @@ import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.playback.PlaybackErrorCode
-import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.playback.PlaybackProgress
 import com.ohmytv.core.playback.PlaybackRequest
 import com.ohmytv.core.playback.PlaybackResult

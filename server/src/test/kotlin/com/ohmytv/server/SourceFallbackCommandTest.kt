@@ -5,7 +5,7 @@ import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.Screenshot
 import com.ohmytv.core.playback.PlaybackConfig
-import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.core.search.SearchOutcome
 import com.ohmytv.core.search.SearchSource

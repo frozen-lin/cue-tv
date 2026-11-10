@@ -1,7 +1,7 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.device.Key
-import com.ohmytv.core.playback.PlaybackOrchestrator
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.ServerMessage
