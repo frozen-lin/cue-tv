@@ -25,6 +25,7 @@ import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.time.Clock
+import com.ohmytv.core.vision.LlmVisionClient
 import com.ohmytv.protocol.ServerMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -220,7 +221,8 @@ internal class AgentCommandHandler(
                 },
                 targetAppVersion = controller.targetAppVersion,
                 auditLogger = controller.auditLogger,
-                visionClient = controller.visionClient,
+                // 未显式注入视觉实现时，直接复用当前对话模型解析截图。
+                visionClient = controller.visionClient ?: LlmVisionClient(llm),
                 questionGate = questionGate,
             )
             loop.run(task)

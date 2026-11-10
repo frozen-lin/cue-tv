@@ -18,6 +18,8 @@ data class LlmMessage(
     val content: String? = null,
     val toolCalls: List<LlmToolCall> = emptyList(),
     val toolCallId: String? = null,
+    /** 可选的图片 data URL；非空时 content 按 OpenAI 多模态数组发送。 */
+    val imageDataUrl: String? = null,
 )
 
 data class LlmRequest(

@@ -163,6 +163,23 @@ class OpenAiCompatibleLlmClient(
     private fun LlmMessage.toJson(): JsonObject = buildJsonObject {
         put("role", role)
         when {
+            // 图片消息使用 OpenAI 多模态 content 数组；文本模型收到会返回 400。
+            imageDataUrl != null -> put(
+                "content",
+                buildJsonArray {
+                    addJsonObject {
+                        put("type", "text")
+                        put("text", content ?: "")
+                    }
+                    addJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") {
+                            put("url", imageDataUrl)
+                        }
+                    }
+                },
+            )
+
             role == "assistant" && toolCalls.isNotEmpty() -> {
                 if (content == null) {
                     put("content", JsonNull)

@@ -63,6 +63,38 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
+    fun `图片消息使用多模态 content 数组`() = runTest {
+        val captured = CopyOnWriteArrayList<CapturedRequest>()
+        withServer(
+            captured = captured,
+            responseBody = """{"choices":[{"message":{"role":"assistant","content":"看到界面"}}]}""",
+        ) { baseUrl ->
+            val client = OpenAiCompatibleLlmClient(baseUrl, "test-key", "test-model")
+            client.complete(
+                LlmRequest(
+                    messages = listOf(
+                        LlmMessage(
+                            role = "user",
+                            content = "描述",
+                            imageDataUrl = "data:image/png;base64,AQID",
+                        ),
+                    ),
+                ),
+            )
+
+            val body = Json.parseToJsonElement(captured.single().body).jsonObject
+            val content = body["messages"]!!.jsonArray.single().jsonObject["content"]!!.jsonArray
+            assertEquals("text", content[0].jsonObject["type"]!!.jsonPrimitive.content)
+            assertEquals("描述", content[0].jsonObject["text"]!!.jsonPrimitive.content)
+            assertEquals("image_url", content[1].jsonObject["type"]!!.jsonPrimitive.content)
+            assertEquals(
+                "data:image/png;base64,AQID",
+                content[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content,
+            )
+        }
+    }
+
+    @Test
     fun `解析纯文本 content 响应`() = runTest {
         withServer(
             captured = CopyOnWriteArrayList(),
