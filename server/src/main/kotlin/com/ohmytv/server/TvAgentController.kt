@@ -5,6 +5,7 @@ import com.ohmytv.server.support.UnauthenticatedConnectionLimiter
 
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.cache.TaskCache
@@ -131,6 +132,8 @@ class TvAgentController(
     val auditLogger: AuditLogger = NoopAuditLogger,
     /** 可选视觉模型；为 null 时截图和观测返回结构化“视觉模型未配置”。 */
     visionClient: VisionClient? = null,
+    /** 当前激活的应用插件；为 null 时 Agent 只有通用工具。 */
+    val activeAppPlugin: TvAppPlugin? = null,
 ) {
     @Volatile
     var visionClient: VisionClient? = visionClient

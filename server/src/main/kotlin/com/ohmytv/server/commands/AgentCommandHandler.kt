@@ -224,6 +224,7 @@ internal class AgentCommandHandler(
                 // 未显式注入视觉实现时，直接复用当前对话模型解析截图。
                 visionClient = controller.visionClient ?: LlmVisionClient(llm),
                 questionGate = questionGate,
+                activePlugin = controller.activeAppPlugin,
             )
             loop.run(task)
         } catch (error: CancellationException) {

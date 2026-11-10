@@ -392,6 +392,8 @@ internal fun ApplicationTestBuilder.startAgent(
         statusProvider = statusProvider,
         llmConfigTester = llmConfigTester,
         localConfirmationGate = localConfirmationGate,
+        // Agent 测试默认激活影视仓插件，保持既有行为断言不变。
+        activeAppPlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         auditLogger = auditLogger,
     )
     application { installTvAgent(config, controller) }

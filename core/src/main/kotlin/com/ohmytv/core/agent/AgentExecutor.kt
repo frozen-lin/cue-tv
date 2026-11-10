@@ -38,6 +38,8 @@ class AgentExecutor(
     private val targetPackageName: String? = null,
     /** 额外允许启动的包名；与目标应用一起提供给模型。 */
     private val allowedLaunchPackages: Set<String> = emptySet(),
+    /** 目标应用显示名；来自激活插件，写入可启动应用列表。 */
+    private val targetAppName: String? = null,
 ) {
 
     /** 模型已经明确返回“不支持工具调用”后，后续步骤直接走 JSON 模式。 */
@@ -62,6 +64,7 @@ class AgentExecutor(
                     tools,
                     targetPackageName,
                     allowedLaunchPackages,
+                    targetAppName,
                 ),
             ),
         )

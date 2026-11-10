@@ -38,6 +38,7 @@ class AgentToolsTest {
         allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
         vision = vision,
         questionGate = questionGate,
+        activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
     )
 
     @Test
@@ -479,7 +480,10 @@ class AgentToolsTest {
 
     @Test
     fun `search 缺少网关时失败`() = runTest {
-        val result = AgentTools(device = StubDevice()).execute(
+        val result = AgentTools(
+            device = StubDevice(),
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+        ).execute(
             toolCall("search", arguments("keyword" to stringArg("庆余年"))),
             page,
         )
@@ -490,7 +494,10 @@ class AgentToolsTest {
 
     @Test
     fun `play 缺少编排器时失败`() = runTest {
-        val result = AgentTools(device = StubDevice()).execute(
+        val result = AgentTools(
+            device = StubDevice(),
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+        ).execute(
             toolCall("play", arguments("keyword" to stringArg("庆余年"))),
             page,
         )

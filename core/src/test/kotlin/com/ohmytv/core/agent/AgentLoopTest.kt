@@ -519,6 +519,7 @@ class AgentLoopTest {
             isCancelled = isCancelled,
             onProgress = onProgress,
             auditLogger = audit,
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         )
         return loop.run(task(config = config))
     }

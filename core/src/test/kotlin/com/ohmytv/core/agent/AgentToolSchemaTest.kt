@@ -16,9 +16,11 @@ class AgentToolSchemaTest {
 
         listOf(
             "observe", "tap", "set_text", "press_key", "swipe", "launch_app", "wait",
-            "screenshot", "media_state", "ask_user", "finish", "fail",
-            "search", "play", "playback_action", "switch_source",
+            "screenshot", "media_state", "ask_user", "app_guide", "finish", "fail",
         ).forEach { assertTrue(it in names, "缺少工具 $it") }
+        // 插件工具不再内置；影视仓工具由 TvBoxPlugin 贡献
+        assertFalse("search" in names)
+        assertFalse("play" in names)
         assertFalse("shell" in names)
         assertFalse("http" in names)
         assertFalse("exec" in names)
@@ -37,9 +39,5 @@ class AgentToolSchemaTest {
         val required = setText["required"].toString()
         assertTrue(required.contains("nodeId"))
         assertTrue(required.contains("text"))
-
-        val playback = Json.parseToJsonElement(tools.getValue("playback_action").parametersJson)
-            .jsonObject
-        assertTrue(playback["properties"].toString().contains("play_pause"))
     }
 }

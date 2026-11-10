@@ -51,12 +51,14 @@ class AgentPromptsTest {
             mediaState = null,
             tools = AgentToolSchema.tools,
             targetPackageName = "com.huawei.himovceie",
+            targetAppName = "影视仓",
         )
 
         assertTrue(prompt.contains("### 可启动应用 ###"))
         assertTrue(prompt.contains("影视仓：com.huawei.himovceie"))
         assertTrue(prompt.contains("launch_app"))
         assertTrue(prompt.contains("观测失败且目标应用不在前台时"))
+        assertTrue(prompt.contains("app_guide"))
     }
 
     @Test

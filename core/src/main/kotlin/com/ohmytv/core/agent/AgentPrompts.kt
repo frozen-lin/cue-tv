@@ -89,6 +89,7 @@ object AgentPrompts {
         tools: List<LlmTool>,
         targetPackageName: String? = null,
         allowedLaunchPackages: Set<String> = emptySet(),
+        targetAppName: String? = null,
     ): String = buildString {
         appendLine(systemPrompt())
         appendLine()
@@ -98,7 +99,7 @@ object AgentPrompts {
         appendLine("### 多轮上下文 ###")
         appendLine(renderTurns(task.conversationHistory))
         appendLine()
-        val launchableApps = launchableApps(targetPackageName, allowedLaunchPackages)
+        val launchableApps = launchableApps(targetPackageName, allowedLaunchPackages, targetAppName)
         if (launchableApps.isNotEmpty()) {
             appendLine("### 可启动应用 ###")
             launchableApps.forEach { (name, packageName) ->
@@ -107,6 +108,7 @@ object AgentPrompts {
             appendLine("启动应用时调用 launch_app，packageName 填上面的包名。")
             appendLine("只打开应用时，launch_app 成功后直接 finish，不需要 observe 确认。")
             appendLine("观测失败且目标应用不在前台时，先用 launch_app 启动它，不要反复 observe。")
+            appendLine("当前激活应用的专属知识可通过 app_guide 工具按需加载。")
             appendLine()
         }
         appendLine("### 总体计划 ###")
@@ -197,12 +199,15 @@ object AgentPrompts {
         appendLine("不要记录播放地址、token、账号或密码。")
     }.trim()
 
-    /** 白名单内的可启动应用；目标应用固定显示为影视仓。 */
+    /** 白名单内的可启动应用；目标应用优先使用插件显示名。 */
     private fun launchableApps(
         targetPackageName: String?,
         allowedLaunchPackages: Set<String>,
+        targetAppName: String? = null,
     ): List<Pair<String, String>> = buildList {
-        targetPackageName?.let { add("影视仓" to it) }
+        targetPackageName?.let {
+            add((targetAppName?.takeIf { name -> name.isNotBlank() } ?: "目标应用") to it)
+        }
         allowedLaunchPackages
             .filter { it != targetPackageName }
             .sorted()

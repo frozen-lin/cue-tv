@@ -109,6 +109,7 @@ class AgentLoopCacheTest {
             confirmationGate = ApprovedGate,
             taskCache = cache,
             targetAppVersion = "5.0.46",
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         )
 
         val result = loop.run(task(instruction = "打开影视仓搜索庆余年并播放"))
@@ -187,6 +188,7 @@ class AgentLoopCacheTest {
             targetPackageName = "com.huawei.himovceie",
             taskCache = cache,
             targetAppVersion = "5.0.46",
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         )
 
         val result = loop.run(task(instruction = "打开影视仓搜索庆余年并播放"))
@@ -340,6 +342,7 @@ class AgentLoopCacheTest {
             targetPackageName = "com.huawei.himovceie",
             taskCache = cache,
             targetAppVersion = "5.0.46",
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
             auditLogger = audit,
         )
 
@@ -364,6 +367,7 @@ class AgentLoopCacheTest {
             clock = TestClock(),
             targetPackageName = "com.huawei.himovceie",
             auditLogger = audit,
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         )
 
         val result = loop.run(task(instruction = "打开影视仓搜索庆余年并播放"))
@@ -414,6 +418,7 @@ class AgentLoopCacheTest {
             allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
             taskCache = cache,
             targetAppVersion = version,
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
         )
         return loop.run(task(instruction = instruction, config = agentConfig()))
     }

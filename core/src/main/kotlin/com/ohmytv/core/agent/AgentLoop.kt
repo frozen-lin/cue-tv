@@ -153,7 +153,13 @@ class AgentLoop(
         val deadline = startedAt + limits.totalTimeoutMs
         val memory = AgentMemory(limits)
         val planner = AgentPlanner(llm, limits, limits.plannerEnabled)
-        val executor = AgentExecutor(llm, limits, targetPackageName, allowedLaunchPackages)
+        val executor = AgentExecutor(
+            llm,
+            limits,
+            targetPackageName,
+            allowedLaunchPackages,
+            activePlugin?.displayName,
+        )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
         val tools = AgentTools(

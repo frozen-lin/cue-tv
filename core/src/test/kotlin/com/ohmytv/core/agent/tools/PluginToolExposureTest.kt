@@ -61,14 +61,15 @@ class PluginToolExposureTest {
     }
 
     @Test
-    fun `未激活插件时只有通用工具与兼容回退`() {
+    fun `未激活插件时只有通用工具`() {
         val specs = AgentToolCatalog.specsFor(context(null)).map { it.name }
 
         assertTrue("observe" in specs)
         assertTrue("app_guide" in specs)
         assertFalse("fake_action" in specs)
-        // 向后兼容：无插件时保留影视仓工具（TvBoxPlugin 迁移后移除）
-        assertTrue("search" in specs)
+        // 未激活插件时影视仓工具不暴露
+        assertFalse("search" in specs)
+        assertFalse("play" in specs)
     }
 
     @Test
