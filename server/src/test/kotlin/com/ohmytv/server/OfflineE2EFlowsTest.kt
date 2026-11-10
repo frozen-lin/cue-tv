@@ -49,6 +49,7 @@ class OfflineE2EFlowsTest {
         val llm = FakeLlm().apply {
             repeat(3) {
                 enqueue(
+                    toolResponse("observe"),
                     toolResponse("tap", """{"nodeId":"0.1"}"""),
                     toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
                 )
@@ -122,6 +123,7 @@ class OfflineE2EFlowsTest {
                 ),
             )
             llm.enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             )

@@ -54,6 +54,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )
@@ -82,6 +83,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             )
@@ -110,6 +112,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )
@@ -142,6 +145,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             )
@@ -171,6 +175,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )
@@ -198,6 +203,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
@@ -227,6 +233,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             )
@@ -253,6 +260,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )
@@ -279,6 +287,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )
@@ -343,6 +352,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         )
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             )
@@ -371,6 +381,7 @@ class AgentConfirmationCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = paymentPage())
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             )

@@ -27,6 +27,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.util.UUID
 
@@ -149,7 +150,7 @@ class AgentLoop(
         val deadline = startedAt + limits.totalTimeoutMs
         val memory = AgentMemory(limits)
         val planner = AgentPlanner(llm, limits, limits.plannerEnabled)
-        val executor = AgentExecutor(llm, limits)
+        val executor = AgentExecutor(llm, limits, targetPackageName, allowedLaunchPackages)
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
         val tools = AgentTools(
@@ -164,10 +165,11 @@ class AgentLoop(
             questionGate = questionGate,
         )
 
-        var observation = safeObserve()
-            ?: return failure(AgentErrorCode.DEVICE_UNAVAILABLE, "无法读取电视界面", steps)
-        var mediaState = safeMediaState()
-        var state = memory.recordObservation(AgentState(), observation, mediaState)
+        // 第一步不强制观测：桌面等窗口可能读不到 UI 树，先让 LLM 用任务、
+        // 可启动应用和工具做决策。缓存指纹依赖观测，只有读取成功时才尝试快路径。
+        var observation: Observation? = null
+        var mediaState: MediaState? = null
+        var state = AgentState()
         var pendingRecovery: AgentToolCall? = null
         val popupCloser = PopupCloser(device)
         var popupCloseCount = 0
@@ -180,12 +182,20 @@ class AgentLoop(
             null
         }
         val environment: TaskCacheEnvironment? = if (cacheEnabled) {
-            UiFingerprint.environment(
-                observation = observation,
-                screenSize = status.screenSize,
-                targetPackageName = targetPackageName ?: observation.packageName,
-                targetAppVersion = targetAppVersion,
-            )
+            val initial = safeObserve()
+            if (initial == null || initial.error != null) {
+                null
+            } else {
+                observation = initial
+                mediaState = safeMediaState()
+                state = memory.recordObservation(state, initial, mediaState)
+                UiFingerprint.environment(
+                    observation = initial,
+                    screenSize = status.screenSize,
+                    targetPackageName = targetPackageName ?: initial.packageName,
+                    targetAppVersion = targetAppVersion,
+                )
+            }
         } else {
             null
         }
@@ -193,7 +203,8 @@ class AgentLoop(
         var cacheable = cacheEnabled
         var dangerousEncountered = false
 
-        if (cacheEnabled && environment != null) {
+        val cacheObservation = observation
+        if (cacheEnabled && environment != null && cacheObservation != null) {
             if (cancellationRequested()) {
                 return cancelled(steps)
             }
@@ -202,7 +213,7 @@ class AgentLoop(
                     taskCache = taskCache,
                     task = task,
                     environment = environment,
-                    observation = observation,
+                    observation = cacheObservation,
                     device = device,
                     deadline = deadline,
                     clock = clock,
@@ -245,7 +256,7 @@ class AgentLoop(
                     }
                     observation = recovered
                     mediaState = safeMediaState()
-                    state = memory.recordObservation(state, observation, mediaState)
+                    state = memory.recordObservation(state, recovered, mediaState)
                 }
             }
         }
@@ -270,11 +281,12 @@ class AgentLoop(
             }
 
             // 广告、更新、评分弹窗只按白名单关闭，不需要危险操作确认。
-            if (popupCloseCount < MAX_POPUP_CLOSES) {
-                val popupResult = popupCloser.closeIfPresent(observation)
+            val popupObservation = observation
+            if (popupObservation != null && popupCloseCount < MAX_POPUP_CLOSES) {
+                val popupResult = popupCloser.closeIfPresent(popupObservation)
                 if (popupResult.closed) {
                     popupCloseCount += 1
-                    val afterPopup = popupResult.observation ?: safeObserve() ?: observation
+                    val afterPopup = popupResult.observation ?: safeObserve() ?: popupObservation
                     state = memory.recordStep(
                         state = state,
                         record = AgentActionRecord(
@@ -399,6 +411,18 @@ class AgentLoop(
                 return cancelled(steps)
             }
 
+            // tap 的 nodeId 和 set_text 必须基于当前界面；没有观测时先补一次再重新决策。
+            if (observation == null && needsObservation(call)) {
+                val observed = safeObserve()
+                if (observed == null) {
+                    return failure(AgentErrorCode.DEVICE_UNAVAILABLE, "无法读取电视界面", steps)
+                }
+                observation = observed
+                mediaState = safeMediaState()
+                state = memory.recordObservation(state, observed, mediaState)
+                continue
+            }
+
             val danger = DangerousActionClassifier.classify(call, observation)
             if (danger != null) {
                 // 包含危险动作的轨迹永不写入缓存，即使本次获得确认。
@@ -463,15 +487,17 @@ class AgentLoop(
                 !TaskCacheRecorder.isIgnored(call.name) &&
                 !TaskCacheRecorder.isTerminal(call.name)
             ) {
-                val cachedStep = TaskCacheRecorder.buildStep(
-                    call = call,
-                    observation = observation,
-                    mediaState = mediaState,
-                    screenSize = status.screenSize,
-                    variables = taskIntent?.variables.orEmpty(),
-                )
+                val cachedStep = observation?.let { current ->
+                    TaskCacheRecorder.buildStep(
+                        call = call,
+                        observation = current,
+                        mediaState = mediaState,
+                        screenSize = status.screenSize,
+                        variables = taskIntent?.variables.orEmpty(),
+                    )
+                }
                 if (cachedStep == null) {
-                    // 含敏感参数或无法安全定位的步骤不能进入缓存。
+                    // 含敏感参数、没有观测或无法安全定位的步骤不能进入缓存。
                     cacheable = false
                 } else {
                     trajectory += cachedStep
@@ -481,7 +507,7 @@ class AgentLoop(
             val result = withTimeoutOrNull(
                 (deadline - clock.nowMillis()).coerceAtLeast(1L),
             ) {
-                tools.execute(call, observation)
+                tools.execute(call, observation ?: Observation())
             } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
             auditLogger.log(
                 AuditEvent(
@@ -520,7 +546,7 @@ class AgentLoop(
                                 cacheable = cacheable,
                                 dangerousEncountered = dangerousEncountered,
                                 terminal = terminal,
-                                observation = observation,
+                                observation = observation ?: Observation(),
                                 mediaState = terminal.mediaState ?: mediaState,
                                 now = clock.nowMillis(),
                             )
@@ -556,18 +582,39 @@ class AgentLoop(
                 }
             }
 
-            val after = result.observation
-                ?: safeObserve()
-                ?: observation.copy(error = "动作后读取界面失败")
-            val afterMedia = result.mediaState ?: safeMediaState()
-            val reflection = reflector.reflect(
-                task = task,
-                before = observation,
-                after = after,
-                toolResult = result,
-                beforeMediaState = mediaState,
-                afterMediaState = afterMedia,
-            )
+            // 只打开应用时不需要界面结果，保持无观测让 LLM 直接决定是否结束。
+            val launchWithoutObservation = call.name == LAUNCH_APP_NAME &&
+                observation == null &&
+                result.observation == null
+            val after: Observation
+            val afterMedia: MediaState?
+            val reflection: AgentReflection
+            if (launchWithoutObservation) {
+                after = Observation()
+                afterMedia = result.mediaState
+                reflection = if (result.success) {
+                    AgentReflection(outcome = AgentOutcome.A)
+                } else {
+                    AgentReflection(
+                        outcome = AgentOutcome.C,
+                        errorDescription = result.summary,
+                    )
+                }
+            } else {
+                after = result.observation
+                    ?: safeObserve()
+                    ?: observation?.copy(error = "动作后读取界面失败")
+                    ?: Observation(error = "动作后读取界面失败")
+                afterMedia = result.mediaState ?: safeMediaState()
+                reflection = reflector.reflect(
+                    task = task,
+                    before = observation ?: Observation(),
+                    after = after,
+                    toolResult = result,
+                    beforeMediaState = mediaState,
+                    afterMediaState = afterMedia,
+                )
+            }
             if (!result.success || reflection.outcome != AgentOutcome.A) {
                 // 只缓存每一步都成功且符合预期的干净轨迹。
                 cacheable = false
@@ -592,8 +639,10 @@ class AgentLoop(
                 notes = notes,
                 noChange = reflection.noChange,
             )
-            state = memory.recordObservation(state, after, afterMedia)
-            observation = after
+            if (!launchWithoutObservation) {
+                state = memory.recordObservation(state, after, afterMedia)
+                observation = after
+            }
             mediaState = afterMedia
             if (reflection.outcome == AgentOutcome.B && !isBackAction(call)) {
                 pendingRecovery = BACK_RECOVERY
@@ -666,6 +715,15 @@ class AgentLoop(
         return key.equals("BACK", ignoreCase = true)
     }
 
+    /** tap 的 nodeId 和 set_text 需要基于当前观测；坐标点击和滑动不需要。 */
+    private fun needsObservation(call: AgentToolCall): Boolean = when (call.name) {
+        "set_text" -> true
+        "tap" -> (call.arguments["nodeId"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.contentOrNull
+            ?.isNotBlank() == true
+        else -> false
+    }
+
     private suspend fun cancellationRequested(): Boolean {
         if (isCancelled()) {
             return true
@@ -715,6 +773,7 @@ class AgentLoop(
     private companion object {
         const val MAX_INSTRUCTION_LENGTH: Int = 1_000
         const val MAX_POPUP_CLOSES: Int = 3
+        const val LAUNCH_APP_NAME: String = "launch_app"
         val BACK_RECOVERY = AgentToolCall(
             name = "press_key",
             arguments = kotlinx.serialization.json.buildJsonObject {

@@ -260,6 +260,7 @@ class AgentCommandTest : AgentCommandTestSupport() {
         val device = FakeDeviceGateway(observation = page("首页"))
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
@@ -296,6 +297,7 @@ class AgentCommandTest : AgentCommandTestSupport() {
         )
         val llm = FakeLlm().apply {
             enqueue(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),

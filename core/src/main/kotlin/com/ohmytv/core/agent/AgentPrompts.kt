@@ -84,9 +84,11 @@ object AgentPrompts {
     fun executorPrompt(
         task: AgentTask,
         state: AgentState,
-        observation: Observation,
+        observation: Observation?,
         mediaState: MediaState?,
         tools: List<LlmTool>,
+        targetPackageName: String? = null,
+        allowedLaunchPackages: Set<String> = emptySet(),
     ): String = buildString {
         appendLine(systemPrompt())
         appendLine()
@@ -96,6 +98,17 @@ object AgentPrompts {
         appendLine("### 多轮上下文 ###")
         appendLine(renderTurns(task.conversationHistory))
         appendLine()
+        val launchableApps = launchableApps(targetPackageName, allowedLaunchPackages)
+        if (launchableApps.isNotEmpty()) {
+            appendLine("### 可启动应用 ###")
+            launchableApps.forEach { (name, packageName) ->
+                appendLine("- $name：$packageName")
+            }
+            appendLine("启动应用时调用 launch_app，packageName 填上面的包名。")
+            appendLine("只打开应用时，launch_app 成功后直接 finish，不需要 observe 确认。")
+            appendLine("观测失败且目标应用不在前台时，先用 launch_app 启动它，不要反复 observe。")
+            appendLine()
+        }
         appendLine("### 总体计划 ###")
         appendLine(state.plan.ifEmpty { listOf(task.instruction) }.joinToString("\n"))
         appendLine()
@@ -103,7 +116,11 @@ object AgentPrompts {
         appendLine(state.completedPlan.ifEmpty { listOf("无") }.joinToString("\n"))
         appendLine()
         appendLine("### 当前界面 ###")
-        appendLine(renderObservation(observation, mediaState))
+        if (observation == null) {
+            appendLine("尚未读取界面。需要界面信息时先调用 observe。")
+        } else {
+            appendLine(renderObservation(observation, mediaState))
+        }
         appendLine()
         appendLine("### 最近动作与结果 ###")
         appendLine(renderHistory(state))
@@ -179,6 +196,18 @@ object AgentPrompts {
         appendLine("只输出 JSON：{\"notes\":[\"值得记住的界面事实\"]}；没有新内容时 notes 为空数组。")
         appendLine("不要记录播放地址、token、账号或密码。")
     }.trim()
+
+    /** 白名单内的可启动应用；目标应用固定显示为影视仓。 */
+    private fun launchableApps(
+        targetPackageName: String?,
+        allowedLaunchPackages: Set<String>,
+    ): List<Pair<String, String>> = buildList {
+        targetPackageName?.let { add("影视仓" to it) }
+        allowedLaunchPackages
+            .filter { it != targetPackageName }
+            .sorted()
+            .forEach { add(it to it) }
+    }
 
     /** 渲染观测：只保留有文本、描述、可点击或已聚焦的节点。 */
     fun renderObservation(observation: Observation, mediaState: MediaState?): String {

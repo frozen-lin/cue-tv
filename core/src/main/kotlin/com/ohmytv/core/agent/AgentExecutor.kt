@@ -34,6 +34,10 @@ sealed interface AgentDecision {
 class AgentExecutor(
     private val llm: LlmClient,
     private val config: AgentConfig = AgentConfig(),
+    /** 目标应用包名；写入提示词，避免模型猜测 launch_app 的参数。 */
+    private val targetPackageName: String? = null,
+    /** 额外允许启动的包名；与目标应用一起提供给模型。 */
+    private val allowedLaunchPackages: Set<String> = emptySet(),
 ) {
 
     /** 模型已经明确返回“不支持工具调用”后，后续步骤直接走 JSON 模式。 */
@@ -42,7 +46,7 @@ class AgentExecutor(
     suspend fun decide(
         task: AgentTask,
         state: AgentState,
-        observation: Observation,
+        observation: Observation?,
         mediaState: MediaState?,
         tools: List<LlmTool> = AgentToolSchema.tools,
     ): AgentDecision {
@@ -50,7 +54,15 @@ class AgentExecutor(
             LlmMessage(role = "system", content = AgentPrompts.systemPrompt()),
             LlmMessage(
                 role = "user",
-                content = AgentPrompts.executorPrompt(task, state, observation, mediaState, tools),
+                content = AgentPrompts.executorPrompt(
+                    task,
+                    state,
+                    observation,
+                    mediaState,
+                    tools,
+                    targetPackageName,
+                    allowedLaunchPackages,
+                ),
             ),
         )
         if (!nativeToolCallingUnsupported) {

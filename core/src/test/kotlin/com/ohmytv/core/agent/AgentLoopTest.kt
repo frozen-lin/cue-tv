@@ -45,6 +45,24 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `只打开应用时首轮不观测并直接启动`() = runTest {
+        val device = StubDevice(observation = home)
+        val llm = QueueLlm(
+            toolResponse("launch_app", """{"packageName":"com.huawei.himovceie"}"""),
+            toolResponse("finish", """{"success":true,"summary":"已打开影视仓"}"""),
+        )
+        val result = run(device = device, responses = emptyList(), llm = llm)
+
+        assertTrue(result.success)
+        assertEquals(listOf("launch:com.huawei.himovceie"), device.actions)
+        assertEquals(2, result.steps.size)
+        val firstPrompt = llm.requests.first().messages.last().content.orEmpty()
+        assertTrue(firstPrompt.contains("### 可启动应用 ###"))
+        assertTrue(firstPrompt.contains("影视仓：com.huawei.himovceie"))
+        assertTrue(firstPrompt.contains("尚未读取界面"))
+    }
+
+    @Test
     fun `达到最大步数停止`() = runTest {
         val device = StubDevice(observation = home)
         device.enqueueObservations(searchPage, detailPage, home)
@@ -102,6 +120,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
@@ -122,6 +141,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
@@ -146,7 +166,7 @@ class AgentLoopTest {
 
         assertEquals(AgentErrorCode.CANCELLED, result.errorCode)
         assertEquals(1, result.steps.size)
-        assertEquals(2, device.actions.count { it == "observe" })
+        assertEquals(1, device.actions.count { it == "observe" })
     }
 
     @Test
@@ -158,6 +178,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             ),
@@ -178,6 +199,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             ),
@@ -220,6 +242,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             ),
@@ -248,6 +271,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             ),
@@ -272,6 +296,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
             ),
@@ -296,6 +321,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.1"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
             ),
@@ -341,6 +367,7 @@ class AgentLoopTest {
         val result = run(
             device = device,
             responses = listOf(
+                toolResponse("observe"),
                 toolResponse("tap", """{"nodeId":"0.0"}"""),
                 toolResponse("finish", """{"success":true,"summary":"已恢复"}"""),
             ),
@@ -478,10 +505,11 @@ class AgentLoopTest {
         playback: com.ohmytv.core.playback.PlaybackRunner? = null,
         search: com.ohmytv.core.search.SearchGateway? = null,
         audit: AuditLogger = NoopAuditLogger,
+        llm: QueueLlm? = null,
     ): AgentResult {
         val loop = AgentLoop(
             device = device,
-            llm = QueueLlm(*responses.toTypedArray()),
+            llm = llm ?: QueueLlm(*responses.toTypedArray()),
             clock = clock,
             search = search,
             playback = playback,

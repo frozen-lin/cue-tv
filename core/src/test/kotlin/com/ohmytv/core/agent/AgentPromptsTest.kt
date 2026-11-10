@@ -43,6 +43,53 @@ class AgentPromptsTest {
     }
 
     @Test
+    fun `执行提示包含目标应用包名与启动规则`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = observation(node("0.0", text = "首页")),
+            mediaState = null,
+            tools = AgentToolSchema.tools,
+            targetPackageName = "com.huawei.himovceie",
+        )
+
+        assertTrue(prompt.contains("### 可启动应用 ###"))
+        assertTrue(prompt.contains("影视仓：com.huawei.himovceie"))
+        assertTrue(prompt.contains("launch_app"))
+        assertTrue(prompt.contains("观测失败且目标应用不在前台时"))
+    }
+
+    @Test
+    fun `未提供目标包名时不渲染可启动应用段落`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = observation(node("0.0", text = "首页")),
+            mediaState = null,
+            tools = AgentToolSchema.tools,
+        )
+
+        assertFalse(prompt.contains("### 可启动应用 ###"))
+    }
+
+    @Test
+    fun `没有观测时提示先调用 observe`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = null,
+            mediaState = null,
+            tools = AgentToolSchema.tools,
+            targetPackageName = "com.huawei.himovceie",
+            allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+        )
+
+        assertTrue(prompt.contains("尚未读取界面"))
+        assertTrue(prompt.contains("先调用 observe"))
+        assertTrue(prompt.contains("com.ohmytv.mockapp"))
+    }
+
+    @Test
     fun `观测渲染会隐藏播放地址和运行时凭证`() {
         val secret = "https://example.test/secret/index.m3u8?fake-token-value"
         val observation = Observation(
