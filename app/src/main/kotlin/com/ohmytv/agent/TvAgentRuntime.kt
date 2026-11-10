@@ -24,6 +24,8 @@ import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.net.LanIpProvider
+import com.ohmytv.core.apps.AppPluginRegistry
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
@@ -137,14 +139,20 @@ object TvAgentRuntime {
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
             // 运行时发现影视仓包名和版本；检测失败回退默认包，状态页会提示。
+            // 插件注册表检测激活插件：命中即激活，未命中退化为纯通用 Agent。
+            val pluginRegistry = AppPluginRegistry(listOf(TvBoxPlugin()))
+            val activePlugin = runCatching {
+                pluginRegistry.detectActive(AndroidAppPackageProvider(appContext.packageManager))
+            }.getOrNull()
             val detection = runCatching {
                 TargetAppDetector.detect(
                     AndroidAppPackageProvider(appContext.packageManager),
                 )
             }.getOrNull()
-            val targetPackageName = detection
-                ?.takeIf { it.detected }
-                ?.packageName
+            val targetPackageName = activePlugin?.packageName
+                ?: detection
+                    ?.takeIf { it.detected }
+                    ?.packageName
                 ?: DEFAULT_TARGET_PACKAGE
             // 包名检测只做 PackageManager 查询；Keystore 解密仍放到 IO，避免主线程 ANR。
             val currentConfig = TvAgentConfig(
@@ -238,6 +246,7 @@ object TvAgentRuntime {
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
                 visionClient = visionClientRef,
+                activeAppPlugin = activePlugin?.plugin,
             )
             monitorRef = monitor
             // 读取生效档案并异步启用 Agent；主线程不接触 Keystore。

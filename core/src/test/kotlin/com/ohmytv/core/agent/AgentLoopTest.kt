@@ -63,6 +63,33 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `无激活插件时只有通用工具可完成界面任务`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(home)
+        val llm = QueueLlm(
+            toolResponse("observe"),
+            toolResponse("tap", """{"nodeId":"0.0"}"""),
+            toolResponse("finish", """{"success":true,"summary":"已完成通用操作"}"""),
+        )
+        val loop = AgentLoop(
+            device = device,
+            llm = llm,
+            clock = TestClock(),
+            targetPackageName = "com.example.app",
+            allowedLaunchPackages = emptySet(),
+        )
+        val result = loop.run(task())
+
+        assertTrue(result.success)
+        assertEquals("已完成通用操作", result.summary)
+        // 无插件时 Executor 只拿到通用工具，播放工具不在其中
+        val prompt = llm.requests.first().messages.last().content.orEmpty()
+        assertTrue(prompt.contains("- observe"))
+        assertFalse(prompt.contains("- search："))
+        assertFalse(prompt.contains("- play："))
+    }
+
+    @Test
     fun `达到最大步数停止`() = runTest {
         val device = StubDevice(observation = home)
         device.enqueueObservations(searchPage, detailPage, home)
