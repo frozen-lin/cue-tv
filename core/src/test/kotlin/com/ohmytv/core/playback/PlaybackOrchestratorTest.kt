@@ -69,6 +69,40 @@ class PlaybackOrchestratorTest {
     }
 
     @Test
+    fun `确认键误开快速搜索时关闭该页并继续进入详情页`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realSearchObservation(),
+                realQuickSearchObservation(),
+                realQuickSearchObservation(),
+                realQuickSearchObservation(),
+                realQuickSearchObservation(),
+                realQuickSearchObservation(),
+                realQuickSearchObservation(),
+                realDetailObservation(),
+            ),
+            mediaStates = listOf(
+                MediaState(playbackState = PlaybackState.UNKNOWN),
+                MediaState(playbackState = PlaybackState.PLAYING, positionMs = 1_000L),
+            ),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fastConfig,
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertTrue(result.success, result.error)
+        assertEquals(
+            2,
+            device.actions.count { it == PlaybackDeviceAction.PressKey(Key.BACK) },
+        )
+    }
+
+    @Test
     fun `点击卡片后已进入详情页时不再额外按确认键`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(

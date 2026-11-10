@@ -18,6 +18,7 @@ private const val MAX_KEYWORD_LENGTH = 100
 private const val MAX_EPISODE_INDEX = 500
 private const val MAX_TITLE_LENGTH = 300
 private const val TARGET_APP_WAIT_MS = 4_000L
+private const val MAX_QUICK_SEARCH_CLOSES = 2
 private val NODE_ID_PATTERN = Regex("^\\d+(\\.\\d+){0,24}$")
 
 /**
@@ -203,15 +204,20 @@ class PlaybackOrchestrator(
                     }
                     val awaited = awaitDetail(startedAt + config.overallTimeoutMs, isActive)
                     if (awaited == null) {
-                        return failure(
-                            PlaybackErrorCode.DETAIL_NOT_REACHED,
-                            "未能进入详情页",
-                            "请确认搜索结果可以打开，或手动进入详情页后重试。",
-                            step,
-                        )
+                        // 确认键可能落在详情页默认聚焦的“快速搜索”上，先关闭该页再继续。
+                        val recovered = recoverFromQuickSearch(startedAt, isActive)
+                            ?: return failure(
+                                PlaybackErrorCode.DETAIL_NOT_REACHED,
+                                "未能进入详情页",
+                                "请确认搜索结果可以打开，或手动进入详情页后重试。",
+                                step,
+                            )
+                        observation = recovered.first
+                        detail = recovered.second
+                    } else {
+                        observation = awaited.first
+                        detail = awaited.second
                     }
-                    observation = awaited.first
-                    detail = awaited.second
                 }
             }
 
@@ -410,6 +416,30 @@ class PlaybackOrchestrator(
             )
         }
         return null
+    }
+
+    /**
+     * 确认键误触详情页的“快速搜索”时会打开来源列表并弹出输入法。
+     * 检测到快速搜索页后按返回键关闭，再继续等待详情页。
+     */
+    private suspend fun recoverFromQuickSearch(
+        startedAt: Long,
+        isActive: () -> Boolean,
+    ): Pair<Observation, PlaybackUiSnapshot>? {
+        repeat(MAX_QUICK_SEARCH_CLOSES) {
+            ensureActive(isActive)
+            val observation = runCatching { device.observe() }.getOrNull() ?: return null
+            val snapshot = PlaybackUiParser.parse(observation)
+            if (snapshot.detailVisible) {
+                return observation to snapshot
+            }
+            if (!SourceListParser.parse(observation).found) {
+                return null
+            }
+            // 第一次返回通常只收起输入法，第二次才关闭快速搜索页。
+            device.pressKey(Key.BACK)
+        }
+        return awaitDetail(startedAt + config.overallTimeoutMs, isActive)
     }
 
     private suspend fun awaitDetail(
