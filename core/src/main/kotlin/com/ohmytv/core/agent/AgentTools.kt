@@ -30,7 +30,7 @@ class AgentTools(
     vision: VisionClient? = null,
     /** 可选提问门；未配置时 ask_user 返回结构化错误。 */
     questionGate: AgentQuestionGate = UnavailableQuestionGate,
-    /** 当前激活的应用插件；为 null 时只有通用工具与影视仓兼容回退。 */
+    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
     activePlugin: TvAppPlugin? = null,
 ) {
     private val context = AgentToolContext(

@@ -61,7 +61,7 @@ class AgentLoop(
     private val visionClient: com.ohmytv.core.vision.VisionClient? = null,
     /** 可选提问门；服务端注入后 ask_user 会暂停等待回答。 */
     private val questionGate: AgentQuestionGate = UnavailableQuestionGate,
-    /** 当前激活的应用插件；为 null 时只有通用工具与影视仓兼容回退。 */
+    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
     private val activePlugin: TvAppPlugin? = null,
 ) {
     private var executionPath: AgentExecutionPath = AgentExecutionPath.SLOW_PATH

@@ -95,7 +95,7 @@ web       Vite 构建产物进入 server/src/main/resources/web
 | 目录 | 职责 |
 | --- | --- |
 | `protocol/` | 手机与 TV 共用的 WebSocket/JSON 协议模型，纯 Kotlin serialization |
-| `core/` | Agent 循环、LLM 客户端、设备网关、搜索、播放编排、缓存、配置档案、审计等纯 JVM 逻辑 |
+| `core/` | Agent 循环、LLM 客户端、设备网关、搜索、播放编排、缓存、配置档案、审计、应用插件等纯 JVM 逻辑 |
 | `server/` | Ktor 路由、WebSocket 生命周期、会话与配对、配置/模型接口；内部按 `routes/`、`commands/`、`ws/`、`support/` 分组 |
 | `app/` | Android TV 胶水层：Activity、Service、无障碍、Shizuku、Keystore、运行时装配 |
 | `testkit/` | 假 LLM、假设备、脚本化设备、假时钟等 JVM 测试替身 |
@@ -105,6 +105,11 @@ web       Vite 构建产物进入 server/src/main/resources/web
 
 依赖方向不要反转：`core` 不依赖 Android，`server` 不依赖 Android，Android 相关实现只放在 `app/`。新增平台能力时先抽接口到 `core`，再在 `app` 中实现。
 
+应用插件（`core/.../apps/`）：`TvAppPlugin` 接口定义 id、显示名、包名候选、
+按需知识文档与专属工具贡献；`AppPluginRegistry` 按已安装包名检测激活插件。
+通用工具（`agent/tools/device/`、`agent/tools/task/`）对所有插件可用，
+插件专属工具只在激活时进入 Schema 与执行注册表（见 ADR-0009）。
+
 ## 架构要点
 
 ### 运行时装配
@@ -112,7 +117,7 @@ web       Vite 构建产物进入 server/src/main/resources/web
 `app/.../TvAgentRuntime` 是进程内单例。`MainActivity` 与 `TvAgentService` 都必须先调用幂等的 `initialize(context)`，再访问 `controller`。装配顺序：
 
 1. `EncryptedProfileRepository`（Android Keystore 加密 Key）与 `ProfileBackedSettingsRepository`（只读写生效档案）。
-2. `TargetAppDetector` 运行时检测影视仓包名与版本，失败回退默认包名。
+2. `TargetAppDetector` 运行时检测影视仓包名与版本，失败回退默认包名；`AppPluginRegistry` 按已安装包名激活 `TvBoxPlugin`。
 3. `ShizukuStatusMonitor`、`ShizukuDeviceGateway`、`AccessibilityDeviceGateway` 组合成 `CompositeDeviceGateway`。
 4. `RemoteThenUiSearchGateway` 与 `PlaybackOrchestrator`。
 5. `TvAgentController`（状态中心）与 `TvAgentServer`（Ktor CIO，默认端口 8080）。
@@ -177,7 +182,8 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
 - 协议字段或消息类型：`protocol/.../Protocol.kt`、服务端处理器、`web/src/api/protocol.ts`、`web/e2e/fake-server.ts`。
 - 配置档案接口字段：`server/.../routes/ProfileRoutes.kt`、`web/src/api/profiles.ts`、`web/e2e/fake-server.ts`。
 - 设备动作：`DeviceActionNames`、`server/.../commands/DeviceCommandHandler.kt`、`web/src/lib/actions.ts` 及相关测试。
-- Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册，并按需更新 `AgentPrompts` 及相关测试。`AgentToolSchema` 由注册表自动生成，无需手工同步。
+- 通用 Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册，并按需更新 `AgentPrompts` 及相关测试。`AgentToolSchema` 由注册表自动生成，无需手工同步。
+- 应用专属工具：在 `core/.../apps/<id>/` 下实现 `TvAppPlugin`，在 `AppPluginRegistry`（运行时装配处）注册；插件工具自动进入激活时的 Schema 与执行注册表，无需改通用层。
 - 新增 Android 平台能力：先在 `core` 定义接口，再在 `app` 实现，最后在 `TvAgentRuntime` 装配。
 
 ## 关键约束
