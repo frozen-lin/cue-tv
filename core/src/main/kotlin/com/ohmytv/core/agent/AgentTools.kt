@@ -2,6 +2,7 @@ package com.ohmytv.core.agent
 
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolRegistry
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
@@ -29,6 +30,8 @@ class AgentTools(
     vision: VisionClient? = null,
     /** 可选提问门；未配置时 ask_user 返回结构化错误。 */
     questionGate: AgentQuestionGate = UnavailableQuestionGate,
+    /** 当前激活的应用插件；为 null 时只有通用工具与影视仓兼容回退。 */
+    activePlugin: TvAppPlugin? = null,
 ) {
     private val context = AgentToolContext(
         device = device,
@@ -40,9 +43,14 @@ class AgentTools(
         isActive = isActive,
         vision = vision,
         questionGate = questionGate,
+        activePlugin = activePlugin,
     )
 
     private val registry = AgentToolRegistry.create(context)
+
+    /** 当前激活插件对应的工具规格，供 Executor 注入提示词。 */
+    val specs: List<com.ohmytv.core.llm.LlmTool> =
+        com.ohmytv.core.agent.tools.AgentToolCatalog.specsFor(context)
 
     suspend fun execute(call: AgentToolCall, observation: Observation): AgentToolResult =
         registry.execute(call, observation)

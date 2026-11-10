@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
  * 新增工具时实现本接口，并在 [AgentToolCatalog] 注册一次即可同时获得
  * 提示词规格、运行时实例和分发能力。
  */
-internal interface AgentTool {
+interface AgentTool {
     val name: String
 
     /** 暴露给 LLM 的 JSON Schema。 */
@@ -21,7 +21,7 @@ internal interface AgentTool {
 }
 
 /** 工具规格与运行时工厂的绑定，用于从同一份定义生成 Schema 和实例。 */
-internal class AgentToolDefinition(
+class AgentToolDefinition(
     val spec: LlmTool,
     val factory: (AgentToolContext) -> AgentTool,
 )

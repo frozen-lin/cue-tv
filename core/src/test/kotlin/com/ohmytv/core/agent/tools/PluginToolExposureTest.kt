@@ -1,0 +1,100 @@
+package com.ohmytv.core.agent.tools
+
+import com.ohmytv.core.agent.AgentToolResult
+import com.ohmytv.core.agent.AgentToolSchema
+import com.ohmytv.core.agent.StubDevice
+import com.ohmytv.core.agent.observation
+import com.ohmytv.core.agent.toolCall
+import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.device.Observation
+import com.ohmytv.core.llm.LlmTool
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class PluginToolExposureTest {
+
+    private class FakePluginTool : AgentTool {
+        override val name: String = "fake_action"
+        override val spec: LlmTool = agentToolSpec("fake_action", "假插件工具") { }
+
+        override suspend fun execute(arguments: JsonObject, observation: Observation): AgentToolResult =
+            AgentToolResult(name, success = true, summary = "假插件执行成功")
+    }
+
+    private class FakePlugin(
+        override val guide: String? = "这是假应用的操作指南",
+    ) : TvAppPlugin {
+        override val id: String = "fake"
+        override val displayName: String = "假应用"
+        override val packageCandidates: List<String> = listOf("com.fake")
+
+        override fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> =
+            listOf { AgentToolDefinition(FakePluginTool().spec) { FakePluginTool() } }
+    }
+
+    private fun context(plugin: TvAppPlugin?) = AgentToolContext(
+        device = StubDevice(),
+        activePlugin = plugin,
+    )
+
+    @Test
+    fun `激活插件的工具出现在 Schema 与执行注册表`() = runTest {
+        val context = context(FakePlugin())
+        val specs = AgentToolCatalog.specsFor(context).map { it.name }
+
+        assertTrue("fake_action" in specs)
+        // 通用工具仍然可用
+        assertTrue("observe" in specs)
+        assertTrue("tap" in specs)
+        assertTrue("app_guide" in specs)
+        // 无激活插件贡献播放工具时，不回退到影视仓工具
+        assertFalse("search" in specs)
+
+        val registry = AgentToolRegistry.create(context)
+        val result = registry.execute(toolCall("fake_action"), observation())
+        assertTrue(result.success)
+        assertEquals("假插件执行成功", result.summary)
+    }
+
+    @Test
+    fun `未激活插件时只有通用工具与兼容回退`() {
+        val specs = AgentToolCatalog.specsFor(context(null)).map { it.name }
+
+        assertTrue("observe" in specs)
+        assertTrue("app_guide" in specs)
+        assertFalse("fake_action" in specs)
+        // 向后兼容：无插件时保留影视仓工具（TvBoxPlugin 迁移后移除）
+        assertTrue("search" in specs)
+    }
+
+    @Test
+    fun `app_guide 返回激活插件的知识文档`() = runTest {
+        val registry = AgentToolRegistry.create(context(FakePlugin()))
+        val result = registry.execute(toolCall("app_guide"), observation())
+
+        assertTrue(result.success)
+        assertEquals("这是假应用的操作指南", result.summary)
+    }
+
+    @Test
+    fun `app_guide 在无激活插件时返回结构化说明`() = runTest {
+        val registry = AgentToolRegistry.create(context(null))
+        val result = registry.execute(toolCall("app_guide"), observation())
+
+        assertFalse(result.success)
+        assertTrue(result.summary.contains("没有已激活的应用插件"))
+    }
+
+    @Test
+    fun `app_guide 在插件无知识文档时返回通用说明`() = runTest {
+        val registry = AgentToolRegistry.create(context(FakePlugin(guide = null)))
+        val result = registry.execute(toolCall("app_guide"), observation())
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("没有专属操作指南"))
+    }
+}

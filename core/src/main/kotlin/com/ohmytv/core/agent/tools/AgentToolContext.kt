@@ -3,6 +3,7 @@ package com.ohmytv.core.agent.tools
 import com.ohmytv.core.agent.AgentConfig
 import com.ohmytv.core.agent.AgentQuestionGate
 import com.ohmytv.core.agent.UnavailableQuestionGate
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackRunner
@@ -15,7 +16,7 @@ import com.ohmytv.core.vision.VisionClient
  * 工具之间只通过本对象共享必要状态：`play` 写入最近一次起播结果，
  * `finish` 读取它补全摘要；其余依赖都按工具显式注入。
  */
-internal class AgentToolContext(
+class AgentToolContext(
     val device: DeviceGateway,
     val search: SearchGateway? = null,
     val playback: PlaybackRunner? = null,
@@ -25,6 +26,8 @@ internal class AgentToolContext(
     val isActive: () -> Boolean = { true },
     val vision: VisionClient? = null,
     val questionGate: AgentQuestionGate = UnavailableQuestionGate,
+    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
+    val activePlugin: TvAppPlugin? = null,
 ) {
     /** 最近一次起播结果，供 finish 未提供片名或剧集时补全。 */
     var lastPlayback: PlaybackResult? = null

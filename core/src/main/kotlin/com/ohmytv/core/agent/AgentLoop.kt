@@ -5,6 +5,7 @@ import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.audit.NoopAuditLogger
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.cache.CachedStep
 import com.ohmytv.core.cache.NoOpTaskCache
 import com.ohmytv.core.cache.TaskCache
@@ -60,6 +61,8 @@ class AgentLoop(
     private val visionClient: com.ohmytv.core.vision.VisionClient? = null,
     /** 可选提问门；服务端注入后 ask_user 会暂停等待回答。 */
     private val questionGate: AgentQuestionGate = UnavailableQuestionGate,
+    /** 当前激活的应用插件；为 null 时只有通用工具与影视仓兼容回退。 */
+    private val activePlugin: TvAppPlugin? = null,
 ) {
     private var executionPath: AgentExecutionPath = AgentExecutionPath.SLOW_PATH
     private var taskStartLogged: Boolean = false
@@ -163,6 +166,7 @@ class AgentLoop(
             isActive = { !isCancelled() },
             vision = visionClient,
             questionGate = questionGate,
+            activePlugin = activePlugin,
         )
 
         // 第一步不强制观测：桌面等窗口可能读不到 UI 树，先让 LLM 用任务、
@@ -354,7 +358,7 @@ class AgentLoop(
                 AgentDecision.ToolCall(recovery)
             } else {
                 try {
-                    executor.decide(task, state, observation, mediaState)
+                    executor.decide(task, state, observation, mediaState, tools.specs)
                 } catch (error: LlmException) {
                     return llmFailure(error, steps)
                 } catch (error: TimeoutCancellationException) {
