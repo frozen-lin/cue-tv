@@ -122,6 +122,28 @@ class CompositeDeviceGatewayTest {
     }
 
     @Test
+    fun `两条通道都失败时保留双方错误`() = runBlocking {
+        val shizuku = FakeGateway(
+            shizukuReadyStatus,
+            observation = Observation(error = "读取 UI 树失败"),
+        )
+        val accessibility = FakeGateway(
+            accessibilityStatus,
+            observation = Observation(error = "无法读取当前界面"),
+        )
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val observation = composite.observe()
+
+        assertEquals(
+            "无障碍读取失败：无法读取当前界面；Shizuku 回退失败：读取 UI 树失败",
+            observation.error,
+        )
+        assertEquals(listOf("observe"), accessibility.calls)
+        assertEquals(listOf("observe"), shizuku.calls)
+    }
+
+    @Test
     fun `无障碍读取失败且 Shizuku 不可用时返回无障碍错误`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus.copy(available = false))
         val accessibility = FakeGateway(

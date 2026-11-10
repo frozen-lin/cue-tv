@@ -127,7 +127,16 @@ class CompositeDeviceGateway(
             }
             if (shizukuReady()) {
                 val fallback = if (dump) shizuku.dumpUi(reason) else shizuku.observe()
-                return finishObservation(useShizuku = true, fallback)
+                if (fallback.error == null) {
+                    return finishObservation(useShizuku = true, fallback)
+                }
+                // 两条通道都失败时保留双方错误；只回传回退通道会掩盖真实原因。
+                val primaryError = observation.error ?: "UI dump 被截断"
+                val merged = observation.copy(
+                    error = "无障碍读取失败：$primaryError；" +
+                        "Shizuku 回退失败：${fallback.error}",
+                )
+                return finishObservation(useShizuku = false, merged)
             }
             return finishObservation(useShizuku = false, observation)
         }
