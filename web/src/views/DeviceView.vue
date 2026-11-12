@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
+  Accessibility,
   Activity,
   ArrowDown,
   ArrowLeft,
@@ -26,11 +27,14 @@ import type { UiNodeDto } from '../api/protocol'
 const {
   connected,
   runtimeItems,
+  runtimeStatus,
   runtimeUpdatedAt,
   runtimeLoading,
   runtimeError,
   refreshRuntimeStatus,
   refreshDeviceStatus,
+  requestAccessibilityEnable,
+  accessibilityNotice,
   deviceStatus,
   deviceAvailable,
   capabilities,
@@ -77,6 +81,10 @@ const shizukuLabel = computed(() => {
   const state = deviceStatus.value?.shizukuState
   return state ? (SHIZUKU_LABELS[state] ?? state) : ''
 })
+
+const accessibilityEnabled = computed(
+  () => runtimeStatus.value?.accessibilityEnabled ?? false,
+)
 
 const capabilityNames = computed(() => {
   const caps = capabilities.value
@@ -200,6 +208,42 @@ function nodeIndent(node: UiNodeDto): string {
       </p>
       <p v-else-if="runtimeUpdatedAt" class="mt-2 text-[12px] text-faint">
         更新于 {{ formatRelative(runtimeUpdatedAt) }}
+      </p>
+    </section>
+
+    <section class="mt-4 rounded-card bg-surface p-4">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-[16px] font-semibold">无障碍服务</h2>
+        <span
+          class="text-[12px]"
+          :class="accessibilityEnabled ? 'text-positive' : 'text-negative'"
+        >
+          {{ accessibilityEnabled ? '已启用' : '未启用' }}
+        </span>
+      </div>
+      <p class="mt-2 text-[13px] text-faint">
+        电视重启后无障碍可能被系统关闭。点击下方按钮重新启用，优先直接写入安全设置，未授权时回退 Shizuku。
+      </p>
+      <button
+        type="button"
+        class="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+        :disabled="!connected"
+        @click="requestAccessibilityEnable"
+      >
+        <Accessibility :size="14" :stroke-width="1.8" aria-hidden="true" />
+        {{ accessibilityEnabled ? '重新启用无障碍' : '一键开启无障碍' }}
+      </button>
+      <p
+        v-if="accessibilityNotice"
+        class="mt-2 whitespace-pre-line text-[13px]"
+        :class="{
+          'text-positive': accessibilityNotice.level === 'ok',
+          'text-negative': accessibilityNotice.level === 'error',
+          'text-warning': accessibilityNotice.level === 'warn',
+          'text-faint': accessibilityNotice.level === 'info',
+        }"
+      >
+        {{ accessibilityNotice.text }}
       </p>
     </section>
 

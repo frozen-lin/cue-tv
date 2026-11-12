@@ -1,6 +1,7 @@
 package com.ohmytv.core.device.shell
 
 import com.ohmytv.core.device.Key
+import com.ohmytv.core.status.AccessibilitySettings
 
 /**
  * 固定命令模板。
@@ -77,6 +78,25 @@ object ShellCommandTemplates {
     fun removeScreenshot(): ShellCommand = ShellCommand(listOf("/system/bin/rm", "-f", SCREENSHOT_PATH))
 
     fun mediaSessionDump(): ShellCommand = ShellCommand(listOf("/system/bin/dumpsys", "media_session"))
+
+    /** 读取无障碍相关安全设置项；键名白名单限制，避免任意写入。 */
+    fun getSecureSetting(key: String): ShellCommand {
+        requireSecureKey(key)
+        return ShellCommand(listOf("/system/bin/settings", "get", "secure", key))
+    }
+
+    /** 写入无障碍相关安全设置项；键名白名单限制，避免任意写入。 */
+    fun putSecureSetting(key: String, value: String): ShellCommand {
+        requireSecureKey(key)
+        return ShellCommand(listOf("/system/bin/settings", "put", "secure", key, value))
+    }
+
+    private fun requireSecureKey(key: String) {
+        require(
+            key == AccessibilitySettings.ENABLED_SERVICES_KEY ||
+                key == AccessibilitySettings.ACCESSIBILITY_ENABLED_KEY,
+        ) { "不支持的设置项" }
+    }
 
     fun screenSize(): ShellCommand = ShellCommand(listOf("/system/bin/wm", "size"))
 

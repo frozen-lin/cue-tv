@@ -10,6 +10,7 @@ import com.ohmytv.core.settings.LlmProfileValidationException
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmSettingsResolver
 import com.ohmytv.core.settings.llmConfigSummary
+import com.ohmytv.core.status.AccessibilityEnableResult
 import com.ohmytv.core.status.RuntimeStatus
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -74,6 +75,14 @@ internal data class RuntimeStatusDto(
     val taskDetail: String? = null,
     val serverRunning: Boolean = false,
     val updatedAtMillis: Long = 0L,
+)
+
+/** 无障碍启用结果。 */
+@Serializable
+internal data class AccessibilityEnableDto(
+    val success: Boolean,
+    val method: String? = null,
+    val message: String,
 )
 
 /**
@@ -196,6 +205,32 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
                 updatedAtMillis = snapshot.updatedAtMillis,
             ),
         )
+    }
+
+    post("/api/accessibility/enable") {
+        if (!call.authorizeProtectedRequest(controller, config)) {
+            return@post
+        }
+        val enabler = controller.accessibilityEnabler
+        if (enabler == null) {
+            call.respondApiError(HttpStatusCode.ServiceUnavailable, "无障碍启用能力未初始化")
+            return@post
+        }
+        when (val result = enabler.enable()) {
+            is AccessibilityEnableResult.Success -> call.respondJson(
+                HttpStatusCode.OK,
+                AccessibilityEnableDto(
+                    success = true,
+                    method = result.method,
+                    message = "无障碍服务已启用",
+                ),
+            )
+
+            is AccessibilityEnableResult.Failure -> call.respondJson(
+                HttpStatusCode.OK,
+                AccessibilityEnableDto(success = false, message = result.message),
+            )
+        }
     }
 }
 

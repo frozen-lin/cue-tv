@@ -135,6 +135,21 @@ class ShellCommandTemplatesTest {
     }
 
     @Test
+    fun `安全设置命令使用固定键名白名单`() {
+        assertEquals(
+            listOf("/system/bin/settings", "get", "secure", "enabled_accessibility_services"),
+            ShellCommandTemplates.getSecureSetting("enabled_accessibility_services").argv,
+        )
+        assertEquals(
+            listOf("/system/bin/settings", "put", "secure", "accessibility_enabled", "1"),
+            ShellCommandTemplates.putSecureSetting("accessibility_enabled", "1").argv,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            ShellCommandTemplates.putSecureSetting("adb_enabled", "1")
+        }
+    }
+
+    @Test
     fun `屏幕尺寸优先使用 Override size`() {
         assertEquals(
             ScreenSize(1920, 1080),

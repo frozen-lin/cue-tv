@@ -134,6 +134,14 @@ export interface RuntimeStatusDto {
   updatedAtMillis: number
 }
 
+/** HTTP POST /api/accessibility/enable 的响应结构。 */
+export interface AccessibilityEnableDto {
+  success: boolean
+  /** 启用方式：direct 表示直接写安全设置，shizuku 表示 Shizuku 通道。 */
+  method?: string | null
+  message: string
+}
+
 /**
  * 网页使用 httpOnly 会话 Cookie 完成 WebSocket 认证，浏览器端不发送 auth 帧；
  * 因此客户端消息联合类型不包含 auth。

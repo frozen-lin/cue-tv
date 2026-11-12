@@ -1,5 +1,6 @@
 import type { UiNodeDto } from '../../api/protocol'
 import type { SearchResult } from '../../api/types'
+import { enableAccessibility } from '../../api/status'
 import {
   ACTION_LABELS,
   KEY_ACTIONS,
@@ -12,8 +13,10 @@ import {
   type DevicePayload,
 } from '../../lib/protocol'
 import { send } from './client'
+import { refreshRuntimeStatus } from './runtime'
 import {
   actionNotice,
+  accessibilityNotice,
   addLog,
   agentRunning,
   confirmRequest,
@@ -36,6 +39,7 @@ import {
 } from './state'
 
 let observationTimer: number | null = null
+let enablingAccessibility = false
 
 export function sendTask(text: string): void {
   const value = text.trim()
@@ -305,6 +309,38 @@ export function tapNode(node: UiNodeDto): void {
 
 export function refreshDeviceStatus(): void {
   sendDevice('status', {}, '重新检测设备状态', true)
+}
+
+/** 请求电视启用无障碍服务；完成后刷新运行状态。 */
+export async function requestAccessibilityEnable(): Promise<void> {
+  if (enablingAccessibility) {
+    return
+  }
+  if (!connected.value) {
+    accessibilityNotice.value = { text: '尚未连接电视，请等待重连', level: 'warn' }
+    return
+  }
+  enablingAccessibility = true
+  accessibilityNotice.value = { text: '正在启用无障碍服务…', level: 'info' }
+  try {
+    const result = await enableAccessibility()
+    if (result.success) {
+      accessibilityNotice.value = {
+        text: result.method === 'shizuku' ? '已通过 Shizuku 启用无障碍服务' : '已启用无障碍服务',
+        level: 'ok',
+      }
+      addLog('send', '启用无障碍服务')
+    } else {
+      accessibilityNotice.value = { text: result.message, level: 'warn' }
+      addLog('send', `启用无障碍失败：${result.message}`)
+    }
+    await refreshRuntimeStatus()
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : '启用无障碍服务失败'
+    accessibilityNotice.value = { text: message, level: 'warn' }
+  } finally {
+    enablingAccessibility = false
+  }
 }
 
 export function scheduleObservation(delayMs: number): void {

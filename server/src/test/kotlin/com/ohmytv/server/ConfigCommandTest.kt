@@ -6,6 +6,8 @@ import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestErrorCode
 import com.ohmytv.core.settings.LlmTestResult
 import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.status.AccessibilityEnableResult
+import com.ohmytv.core.status.AccessibilityEnabler
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.testkit.FakeDeviceGateway
 import com.ohmytv.testkit.FakeLlm
@@ -308,6 +310,57 @@ class ConfigCommandTest {
     }
 
     @Test
+    fun `POST 启用无障碍成功返回方法`() = testApplication {
+        val enabler = FakeAccessibilityEnabler(AccessibilityEnableResult.Success("direct"))
+        val controller = startAgent(accessibilityEnabler = enabler)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/accessibility/enable")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = response.bodyAsText()
+        assertTrue(body.contains("\"success\":true"))
+        assertTrue(body.contains("\"method\":\"direct\""))
+        assertEquals(1, enabler.calls)
+    }
+
+    @Test
+    fun `POST 启用无障碍失败返回可读提示`() = testApplication {
+        val enabler = FakeAccessibilityEnabler(
+            AccessibilityEnableResult.Failure("请执行 adb shell pm grant ..."),
+        )
+        val controller = startAgent(accessibilityEnabler = enabler)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/accessibility/enable")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = response.bodyAsText()
+        assertTrue(body.contains("\"success\":false"))
+        assertTrue(body.contains("pm grant"))
+    }
+
+    @Test
+    fun `未认证启用无障碍返回 401`() = testApplication {
+        startAgent(accessibilityEnabler = FakeAccessibilityEnabler())
+
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            pairingClient().post("/api/accessibility/enable").status,
+        )
+    }
+
+    @Test
+    fun `未注入启用能力返回 503`() = testApplication {
+        val controller = startAgent()
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/accessibility/enable")
+
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+    }
+
+    @Test
     fun `非法 JSON 和过大请求体返回 400`() = testApplication {
         val controller = startAgent(settingsRepository = InMemorySettingsRepository())
         val cookie = pairingClient().pairAndGetCookie(controller)
@@ -436,6 +489,18 @@ class ConfigCommandTest {
         }
 
         override fun clearLlmSettings() = Unit
+    }
+
+    private class FakeAccessibilityEnabler(
+        private val result: AccessibilityEnableResult = AccessibilityEnableResult.Success("direct"),
+    ) : AccessibilityEnabler {
+        var calls = 0
+            private set
+
+        override suspend fun enable(): AccessibilityEnableResult {
+            calls += 1
+            return result
+        }
     }
 
     private companion object {

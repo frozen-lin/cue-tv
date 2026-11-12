@@ -99,6 +99,14 @@ export async function installFakeServer(
       return json(route, STATUS_BODY)
     }
 
+    if (path === '/api/accessibility/enable' && method === 'POST') {
+      return json(route, {
+        success: true,
+        method: 'direct',
+        message: '无障碍服务已启用',
+      })
+    }
+
     if (path === '/api/models' && method === 'POST') {
       const input = body ?? {}
       const response = options.modelResponse?.(input) ?? {

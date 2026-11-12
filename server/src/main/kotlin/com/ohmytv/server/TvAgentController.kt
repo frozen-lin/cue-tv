@@ -32,6 +32,7 @@ import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
 import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.status.AccessibilityEnabler
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
 import com.ohmytv.core.vision.VisionClient
@@ -124,6 +125,8 @@ class TvAgentController(
     modelCatalog: ModelCatalogGateway? = null,
     /** Android 层提供的 Shizuku、无障碍、包名和网络状态。 */
     val statusProvider: RuntimeStatusProvider? = null,
+    /** 启用无障碍服务的能力；为 null 时手机页面的启用接口不可用。 */
+    val accessibilityEnabler: AccessibilityEnabler? = null,
     /** 配置测试器；测试可注入假实现。 */
     llmConfigTester: LlmConfigTester? = null,
     /** TV 端确认层；与手机网页确认同时等待，先返回者生效。 */

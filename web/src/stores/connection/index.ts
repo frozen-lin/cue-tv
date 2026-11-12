@@ -8,6 +8,7 @@ import {
   playKeyword,
   playResult,
   refreshDeviceStatus,
+  requestAccessibilityEnable,
   runSearch,
   sendTask,
   stopPlayback,
@@ -18,6 +19,7 @@ import { handleConnectionState, handleServerMessage } from './messages'
 import { refreshRuntimeStatus, stopRuntimePolling } from './runtime'
 import {
   actionNotice,
+  accessibilityNotice,
   agentRunning,
   canControlDevice,
   capabilities,
@@ -98,6 +100,7 @@ export function useConnection() {
     mediaState,
     mediaText,
     actionNotice,
+    accessibilityNotice,
     confirmRequest,
     questionRequest,
     start,
@@ -115,6 +118,7 @@ export function useConnection() {
     deviceAction,
     tapNode,
     refreshDeviceStatus,
+    requestAccessibilityEnable,
     refreshRuntimeStatus,
   }
 }

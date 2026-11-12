@@ -76,6 +76,7 @@ export const screenshot = ref<ScreenshotDto | null>(null)
 export const observation = ref<ObservationDto | null>(null)
 export const mediaState = ref<MediaStateDto | null>(null)
 export const actionNotice = ref<ActionNotice | null>(null)
+export const accessibilityNotice = ref<ActionNotice | null>(null)
 export const confirmRequest = ref<PendingConfirm | null>(null)
 export const questionRequest = ref<PendingQuestion | null>(null)
 

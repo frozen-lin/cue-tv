@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchRuntimeStatus, HttpStatusError } from './status'
+import { enableAccessibility, fetchRuntimeStatus, HttpStatusError } from './status'
 
 const sample = {
   shizukuState: 'ready',
@@ -71,6 +71,52 @@ describe('fetchRuntimeStatus', () => {
       throw new TypeError('Failed to fetch')
     })
     await expect(fetchRuntimeStatus(fetcher)).rejects.toMatchObject({
+      message: '无法连接电视，请检查网络后重试',
+    })
+  })
+})
+
+describe('enableAccessibility', () => {
+  it('POST 启用无障碍并返回结果', async () => {
+    const fetcher = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ success: true, method: 'direct', message: '已启用' }),
+        { status: 200 },
+      ),
+    )
+    await expect(enableAccessibility(fetcher)).resolves.toMatchObject({
+      success: true,
+      method: 'direct',
+    })
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/accessibility/enable',
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
+    )
+  })
+
+  it('失败时返回 success false 与提示', async () => {
+    const fetcher = vi.fn(async () =>
+      new Response(JSON.stringify({ success: false, message: '请授权' }), { status: 200 }),
+    )
+    await expect(enableAccessibility(fetcher)).resolves.toMatchObject({
+      success: false,
+      message: '请授权',
+    })
+  })
+
+  it('503 提示服务不可用', async () => {
+    const fetcher = vi.fn(async () => new Response('{}', { status: 503 }))
+    await expect(enableAccessibility(fetcher)).rejects.toMatchObject({
+      status: 503,
+      message: '服务暂不可用，请稍后再试',
+    })
+  })
+
+  it('网络异常转换为可读错误', async () => {
+    const fetcher = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(enableAccessibility(fetcher)).rejects.toMatchObject({
       message: '无法连接电视，请检查网络后重试',
     })
   })

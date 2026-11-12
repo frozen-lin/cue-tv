@@ -31,16 +31,32 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 3. 启用无障碍
 
-小米电视（MiTV-MTEQ0，Android 10）的系统设置里**没有**无障碍入口，只能通过 adb 写入安全设置：
+小米电视（MiTV-MTEQ0，Android 10）的系统设置里**没有**无障碍入口，只能通过安全设置写入。
+
+### 一次性授权（推荐）
+
+执行一次以下命令，让 App 获得直接写入安全设置的权限：
 
 ```bash
 adb connect <TV_IP>:5555
+adb shell pm grant com.ohmytv.agent android.permission.WRITE_SECURE_SETTINGS
+```
+
+授权后，手机网页“设备”Tab 的“无障碍服务”区块会出现“一键开启无障碍”按钮。电视重启后直接点该按钮即可重新启用，不再需要电脑。
+
+该一键启用流程尚未在真机验证，首次使用请按第 9 节清单确认。
+
+### 手动启用（未授权时）
+
+```bash
 adb shell settings put secure enabled_accessibility_services com.ohmytv.agent/com.ohmytv.agent.accessibility.TvAccessibilityService
 adb shell settings put secure accessibility_enabled 1
 ```
 
 验证：`adb shell dumpsys accessibility` 的 `Bound services` 中出现 `label=ohMyTV 无障碍控制`。
 关闭：`adb shell settings put secure accessibility_enabled 0`。
+
+未授权 WRITE_SECURE_SETTINGS 时，手机页面的按钮会回退到 Shizuku 通道执行同样的写入；Shizuku 也不可用时返回具体引导。
 
 其他固件若有 UI 入口，路径为电视“设置” -> “无障碍” -> “ohMyTV 无障碍控制” -> 启用；App 内不要依赖 `ACTION_ACCESSIBILITY_SETTINGS` 跳转（该固件无法解析，会 `ActivityNotFoundException`）。
 
@@ -137,7 +153,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 | 现象 | 可能原因 | 处理 |
 | --- | --- | --- |
 | Shizuku 显示“连接已断开”或 binder dead | Shizuku 服务被系统杀死 | 重新启动 Shizuku 服务并授权；在设置页点“重新检测” |
-| 无障碍不可用 | 未启用或系统关闭服务 | 设置 -> 无障碍 -> 启用 ohMyTV 无障碍控制 |
+| 无障碍不可用 | 未启用或系统关闭服务 | 手机网页“设备”Tab 点“一键开启无障碍”；未授权时按第 3 节完成 adb 授权或启用 Shizuku |
 | 启动影视仓失败 | 包名或版本变化 | App 会运行时检测包名；如仍失败，在设置页确认影视仓包名/版本，必要时更新目标包名 |
 | 远程搜索 9978 不可用 | 影视仓未运行、端口变化、防火墙 | 检查 `http://<TV_IP>:9978/`；确认同一局域网；系统会回退到 UI 搜索 |
 | 首个源黑屏 | 源本身不可用或 Surface 渲染 | 系统会结合截图、UI 树和媒体状态判断并自动换源；Surface 渲染黑屏不应误换源 |
@@ -153,7 +169,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 ## 8. 已知限制
 
 - 只支持局域网 HTTP，不提供 HTTPS；不要在不可信网络使用。
-- 电视重启后需要重新激活 Shizuku。
+- 电视重启后需要重新激活 Shizuku；无障碍服务可由手机网页一键重新启用（需先按第 3 节完成一次性授权）。
 - 部分视频源使用 Surface 渲染，截图可能黑屏；黑屏判定已结合多信号。真实影视仓不注册媒体会话，媒体状态恒为 `unknown`，因此起播确认以截图为主：确认窗口（12 秒）结束时播放器仍可见且截图全黑，即判定为黑屏并换源；媒体状态确认为播放中时不会换源，播放器已消失时也不会按黑屏换源。
 - 真机回归结果见 `docs/REAL-DEVICE-VERIFICATION.md`；黑屏换源逻辑已由单元测试和编排器测试覆盖，但“坏源黑屏后实际换到可用源”尚未在真机观察到，VIP 跳过、广告弹窗等场景也尚未在真机触发，快进方式仍未确认。
 - 播放期间媒体状态可能返回 `unknown`，暂停、继续和快进的真实效果无法通过媒体状态确认。
@@ -173,7 +189,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 ### A. 准备
 
 1. 安装 `app-debug.apk`，启动 App，确认二维码和访问地址显示正常。
-2. 启用无障碍服务，确认网页设备状态显示无障碍可用。
+2. 执行第 3 节的一次性 adb 授权，然后在手机网页“设备”Tab 点“一键开启无障碍”，确认状态显示已启用；也可按第 3 节手动写入。
 3. 安装并激活 Shizuku，授权后确认状态 READY；记录实际启动命令。
 4. 从厂商预设创建一份配置档案，填写 API Key 并选择模型，保存并启用；点击“测试连接”成功。
 5. 手机扫码配对，确认单控制会话；断开后重连，确认任务状态恢复。
@@ -196,7 +212,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 ### D. 稳定性与恢复
 
 15. 杀掉 Shizuku 服务，确认网页降级为无障碍并给出明确错误；重启 Shizuku 后自动恢复。
-16. 重启电视，确认前台服务恢复、Shizuku 重新激活提示出现、重新激活后可继续使用。
+16. 重启电视，确认前台服务恢复、Shizuku 重新激活提示出现；在手机网页点“一键开启无障碍”恢复无障碍，重新激活 Shizuku 后可继续使用。
 17. 切换 Wi-Fi 或 IP 变化后，确认二维码和访问地址自动更新。
 18. 切换到影视仓后确认前台服务保持运行，网页可重连并查看任务状态。
 

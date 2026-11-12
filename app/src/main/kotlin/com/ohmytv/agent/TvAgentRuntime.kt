@@ -1,8 +1,11 @@
 package com.ohmytv.agent
 
+import android.content.ComponentName
 import android.content.Context
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
+import com.ohmytv.agent.accessibility.AndroidSecureSettings
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
+import com.ohmytv.agent.accessibility.SettingsAccessibilityEnabler
 import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
@@ -170,9 +173,10 @@ object TvAgentRuntime {
             monitor.start()
             val volumeReader = AndroidVolumeReader(appContext)
             val blackScreenDetector = BitmapBlackScreenDetector()
+            val shizukuShell = ShizukuShellRunner()
             val shizukuGateway = ShizukuDeviceGateway(
                 stateProvider = { monitor.state.value },
-                shell = ShizukuShellRunner(),
+                shell = shizukuShell,
                 screenSizeProvider = { displaySize(appContext) },
                 targetPackage = currentConfig.targetPackageName,
                 protectedPackageProvider = { currentConfig.protectedPackageName },
@@ -184,6 +188,16 @@ object TvAgentRuntime {
                     TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
                 },
                 config = currentConfig,
+            )
+            val accessibilityEnabler = SettingsAccessibilityEnabler(
+                componentName = ComponentName(
+                    appContext.packageName,
+                    TvAccessibilityService::class.java.name,
+                ).flattenToString(),
+                secureSettings = AndroidSecureSettings(appContext),
+                shellRunner = shizukuShell,
+                shizukuStateProvider = { monitor.state.value },
+                serviceConnectedProvider = { TvAccessibilityService.current() != null },
             )
             val composite = CompositeDeviceGateway(
                 shizuku = shizukuGateway,
@@ -243,6 +257,7 @@ object TvAgentRuntime {
                 settingsRepository = repository,
                 profileRepository = profiles,
                 statusProvider = statusProvider,
+                accessibilityEnabler = accessibilityEnabler,
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
                 visionClient = visionClientRef,

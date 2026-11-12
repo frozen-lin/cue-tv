@@ -371,6 +371,7 @@ internal fun ApplicationTestBuilder.startAgent(
     profileRepository: ProfileRepository? = null,
     modelCatalog: ModelCatalogGateway? = null,
     statusProvider: RuntimeStatusProvider? = null,
+    accessibilityEnabler: com.ohmytv.core.status.AccessibilityEnabler? = null,
     llmConfigTester: LlmConfigTester? = null,
     localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
     auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
@@ -390,6 +391,7 @@ internal fun ApplicationTestBuilder.startAgent(
         profileRepository = profileRepository,
         modelCatalog = modelCatalog,
         statusProvider = statusProvider,
+        accessibilityEnabler = accessibilityEnabler,
         llmConfigTester = llmConfigTester,
         localConfirmationGate = localConfirmationGate,
         // Agent 测试默认激活影视仓插件，保持既有行为断言不变。
