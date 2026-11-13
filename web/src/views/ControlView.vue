@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Loader2, Play, Search, Send } from 'lucide-vue-next'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import StatusDot from '../components/StatusDot.vue'
 import { useApp } from '../stores/app'
+import { SET_INPUT_EVENT } from '../lib/voiceBridge'
 import type { RuntimeLevel } from '../api/types'
 
 const {
@@ -28,6 +29,7 @@ const {
   questionRequest,
   answerQuestion,
   dismissQuestion,
+  setTab,
 } = useApp()
 
 const draft = ref('')
@@ -52,6 +54,25 @@ function useQuickAction(text: string) {
   draft.value = text
   void nextTick(() => taskInput.value?.focus())
 }
+
+/** 接收原生手机 App 注入的语音识别文字。 */
+function handleSetInput(event: Event) {
+  const text = (event as CustomEvent<string>).detail?.trim()
+  if (!text) {
+    return
+  }
+  draft.value = text
+  setTab('control')
+  void nextTick(() => taskInput.value?.focus())
+}
+
+onMounted(() => {
+  window.addEventListener(SET_INPUT_EVENT, handleSetInput)
+})
+
+onUnmounted(() => {
+  window.removeEventListener(SET_INPUT_EVENT, handleSetInput)
+})
 
 const visibleResults = computed(() =>
   showAllResults.value ? searchResults.value : searchResults.value.slice(0, 3),
@@ -156,7 +177,7 @@ function submitAnswer() {
         @keydown.ctrl.enter="submitTask"
       />
       <div class="mt-2 flex items-center justify-between gap-3">
-        <p class="text-[12px] leading-relaxed text-faint">手机键盘的语音键可以把话转成文字</p>
+        <p class="text-[12px] leading-relaxed text-faint">点输入框用手机键盘的语音键，或安装 ohMyTV App 点麦克风说话</p>
         <button
           type="button"
           class="flex h-10 shrink-0 items-center gap-1.5 rounded-control bg-ink px-4 text-[14px] font-medium text-ground disabled:opacity-40"

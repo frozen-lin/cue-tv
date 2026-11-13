@@ -91,6 +91,17 @@ tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport")
     )
 }
 
+// 把手机 App 的 APK 内置到 TV 应用 assets，供网页「下载手机 App」入口使用。
+// APK 是构建产物，已被 .gitignore 的 *.apk 规则排除。
+val copyPhoneAppApk by tasks.registering(Copy::class) {
+    dependsOn(":phoneapp:assembleDebug")
+    from(rootProject.layout.projectDirectory.dir("phoneapp/build/outputs/apk/debug/phoneapp-debug.apk"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+    rename { "phoneapp.apk" }
+}
+
+tasks.named("preBuild") { dependsOn(copyPhoneAppApk) }
+
 dependencies {
     implementation(project(":protocol"))
     implementation(project(":core"))

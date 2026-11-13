@@ -8,6 +8,7 @@
 
 - TV 端 APK：`app/build/outputs/apk/debug/app-debug.apk`。
 - 手机网页：由 TV App 内置提供，无需安装手机 App。
+- 手机 App（可选）：`phoneapp/build/outputs/apk/debug/phoneapp-debug.apk`，提供语音按钮；TV App 已内置，手机网页可直接下载，详见第 6 节。
 - 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`。
 - 覆盖率报告：`docs/COVERAGE.md`。
 - 代码审查与修复记录：`docs/CODE-REVIEW.md`。
@@ -140,6 +141,24 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 4. 断线后可用同一个会话 Cookie 重连，不需要重新扫码；服务端会补推最近任务状态。
 5. 在输入框中输入文字，检查后点击“发送”。可以用手机输入法的语音键把话转成文字。
 
+### 手机 App（可选，支持按钮语音输入）
+
+手机网页在 HTTP 局域网下无法使用浏览器语音识别（Chrome 要求安全上下文），因此提供一个可选的原生 App（WebView 壳 + 系统语音按钮）。TV App 已内置该 APK，手机网页「设备」Tab 提供「下载手机 App」入口：
+
+1. 在手机网页「设备」Tab 点「下载手机 App」，下载 `ohmytv-phone.apk` 后安装（手机需允许安装未知来源应用）。
+2. 也可以手动构建安装（APK 约 3.5MB）：
+
+   ```bash
+   ./gradlew :phoneapp:assembleDebug
+   adb install -r phoneapp/build/outputs/apk/debug/phoneapp-debug.apk
+   ```
+
+3. 打开 App，点“扫码配对”扫描电视屏幕上的二维码；也可粘贴配对地址。配对地址会保存，下次直接打开。
+4. 配对后 App 内嵌电视页面，右下角出现麦克风按钮。点它调用系统语音识别（`ACTION_RECOGNIZE_SPEECH`，中文 `zh-CN`），识别文字自动填入网页输入框。
+5. 若手机没有系统语音识别服务（部分国产手机无 Google 服务），App 会提示改用输入法语音输入。
+
+未安装 App 时，直接用输入法语音输入即可，功能不受影响。
+
 网页支持：
 
 - 查看 Agent 步骤、快路径命中/回退状态。
@@ -178,7 +197,7 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 - 不同 LLM 服务商的工具调用格式可能存在差异；模型不支持工具调用时依赖 JSON 回退。
 - MIUI TV 拒绝第三方应用启动前台服务；未进入画中画时，代理进程在内存紧张时会被 lowmemorykiller 回收。当前通过透明、不可触摸的画中画窗口保活（`oom_score_adj=100`），窗口位置和尺寸由系统控制。进入画中画前会先隐藏二维码页，避免小窗出现白色边框；在画中画状态下重新打开应用会退出画中画并恢复全屏二维码页，手机连接不受影响（待真机复测）。
 - 应用处于后台或画中画时，危险操作确认层的遥控器焦点可能落到影视仓；当前行为是安全侧默认拒绝，允许路径需要后续修复。
-- 不提供公网访问、多用户、多电视、手机原生 App、TTS 或自动支付/登录。
+- 不提供公网访问、多用户、多电视、TTS 或自动支付/登录。手机原生 App 仅作为可选的 WebView 壳提供（见第 6 节），不重写界面、不引入额外服务端接口。
 - 第一版只保证 Android Chrome 的局域网网页体验。
 - MVP 已按已知限制归档；真机未验项的后续补验清单见 `.scratch/tv-real-device-followup/spec.md`。
 

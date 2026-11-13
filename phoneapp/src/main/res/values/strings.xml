@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ohMyTV</string>
+    <string name="pairing_title">配对电视</string>
+    <string name="pairing_hint">扫描电视屏幕上的二维码完成配对</string>
+    <string name="scan_qr">扫码配对</string>
+    <string name="manual_url_hint">或粘贴配对地址</string>
+    <string name="connect">连接</string>
+    <string name="voice_button_desc">语音输入</string>
+    <string name="voice_unavailable">当前手机不支持系统语音识别，请使用输入法语音输入</string>
+    <string name="url_invalid">请输入有效的配对地址</string>
+    <string name="url_saved">已保存配对地址</string>
+</resources>

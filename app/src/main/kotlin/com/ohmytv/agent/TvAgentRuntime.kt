@@ -258,6 +258,9 @@ object TvAgentRuntime {
                 profileRepository = profiles,
                 statusProvider = statusProvider,
                 accessibilityEnabler = accessibilityEnabler,
+                phoneAppApkProvider = {
+                    runCatching { appContext.assets.open("phoneapp.apk") }.getOrNull()
+                },
                 localConfirmationGate = localConfirmationGate,
                 auditLogger = auditLogger,
                 visionClient = visionClientRef,

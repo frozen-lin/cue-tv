@@ -355,6 +355,32 @@ class TvAgentServerTest {
         )
         ws.close()
     }
+
+    @Test
+    fun `GET app-apk 未内置时返回 404`() = testApplication {
+        startAgent()
+
+        val response = pairingClient().get("/app.apk")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertTrue(response.bodyAsText().contains("未内置"))
+    }
+
+    @Test
+    fun `GET app-apk 内置时返回 APK 字节`() = testApplication {
+        val apk = "fake-apk-bytes".toByteArray()
+        startAgent(phoneAppApkProvider = { apk.inputStream() })
+
+        val response = pairingClient().get("/app.apk")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(
+            "attachment; filename=\"ohmytv-phone.apk\"",
+            response.headers[HttpHeaders.ContentDisposition],
+        )
+        val bytes = response.bodyAsText(Charsets.ISO_8859_1).toByteArray(Charsets.ISO_8859_1)
+        assertTrue(apk.contentEquals(bytes))
+    }
 }
 
 internal fun ApplicationTestBuilder.startAgent(
@@ -372,6 +398,7 @@ internal fun ApplicationTestBuilder.startAgent(
     modelCatalog: ModelCatalogGateway? = null,
     statusProvider: RuntimeStatusProvider? = null,
     accessibilityEnabler: com.ohmytv.core.status.AccessibilityEnabler? = null,
+    phoneAppApkProvider: (() -> java.io.InputStream?)? = null,
     llmConfigTester: LlmConfigTester? = null,
     localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
     auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
@@ -392,6 +419,7 @@ internal fun ApplicationTestBuilder.startAgent(
         modelCatalog = modelCatalog,
         statusProvider = statusProvider,
         accessibilityEnabler = accessibilityEnabler,
+        phoneAppApkProvider = phoneAppApkProvider,
         llmConfigTester = llmConfigTester,
         localConfirmationGate = localConfirmationGate,
         // Agent 测试默认激活影视仓插件，保持既有行为断言不变。

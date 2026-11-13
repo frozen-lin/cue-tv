@@ -248,6 +248,20 @@ function nodeIndent(node: UiNodeDto): string {
     </section>
 
     <section class="mt-4 rounded-card bg-surface p-4">
+      <h2 class="text-[16px] font-semibold">手机 App</h2>
+      <p class="mt-2 text-[13px] text-faint">
+        安装手机 App 后可用麦克风按钮语音输入；未安装时用输入法语音键。
+      </p>
+      <a
+        href="/app.apk"
+        download="ohmytv-phone.apk"
+        class="mt-3 flex h-11 items-center justify-center rounded-control border border-control text-[13px] text-muted hover:text-ink"
+      >
+        下载手机 App
+      </a>
+    </section>
+
+    <section class="mt-4 rounded-card bg-surface p-4">
       <div class="flex items-center justify-between gap-3">
         <h2 class="text-[16px] font-semibold">控制通道</h2>
         <span

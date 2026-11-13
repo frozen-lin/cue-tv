@@ -16,6 +16,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.install
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
@@ -49,6 +50,7 @@ fun Application.installTvAgent(
     routing {
         installHomeRoute(controller, config)
         installAssetRoutes()
+        installPhoneAppRoute(controller)
         installWebSocketRoute(controller, config)
         installConfigRoutes(controller, config)
         installModelRoutes(controller, config)
@@ -70,6 +72,36 @@ private fun Route.installAssetRoutes() {
         }
         call.applySecurityHeaders()
         call.respondBytes(bytes, contentTypeFor(path))
+    }
+}
+
+/**
+ * 手机 App 下载入口。
+ *
+ * APK 在构建时内置到 TV 应用 assets；未内置时返回可读提示。
+ * 与二维码页面一样只限制局域网，不要求配对会话。
+ */
+private fun Route.installPhoneAppRoute(controller: TvAgentController) {
+    get("/app.apk") {
+        val clientIp = call.request.local.remoteAddress
+        if (call.rejectIfNotLan(clientIp)) {
+            return@get
+        }
+        val stream = controller.phoneAppApkProvider?.invoke()
+        if (stream == null) {
+            call.respondText(
+                text = "手机 App 未内置，请在电脑上用 adb install 安装",
+                contentType = ContentType.Text.Plain.withCharset(Charsets.UTF_8),
+                status = HttpStatusCode.NotFound,
+            )
+            return@get
+        }
+        val bytes = stream.use { it.readBytes() }
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            "attachment; filename=\"ohmytv-phone.apk\"",
+        )
+        call.respondBytes(bytes, ContentType.Application.OctetStream, HttpStatusCode.OK)
     }
 }
 

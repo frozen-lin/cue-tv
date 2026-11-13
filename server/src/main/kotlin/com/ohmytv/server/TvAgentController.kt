@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.InputStream
 
 /** TV 端连接状态，供 Android UI 直接展示。 */
 enum class TvConnectionState {
@@ -127,6 +128,8 @@ class TvAgentController(
     val statusProvider: RuntimeStatusProvider? = null,
     /** 启用无障碍服务的能力；为 null 时手机页面的启用接口不可用。 */
     val accessibilityEnabler: AccessibilityEnabler? = null,
+    /** 手机 App APK 提供者；为 null 时下载入口返回 404。 */
+    val phoneAppApkProvider: (() -> InputStream?)? = null,
     /** 配置测试器；测试可注入假实现。 */
     llmConfigTester: LlmConfigTester? = null,
     /** TV 端确认层；与手机网页确认同时等待，先返回者生效。 */
