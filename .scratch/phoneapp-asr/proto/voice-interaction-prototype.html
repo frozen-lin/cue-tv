@@ -1,0 +1,461 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>语音按钮交互原型</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  :root {
+    --bg: #f6f8f9;
+    --fg: #171a1f;
+    --muted: #5b6470;
+    --card: #ffffff;
+    --line: #e2e6ea;
+    --accent: #0f766e;
+    --accent-soft: #e4f3f1;
+    --ok: #15803d;
+    --warn: #b45309;
+    --bad: #b91c1c;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1116;
+      --fg: #e8eaed;
+      --muted: #9aa3af;
+      --card: #171b21;
+      --line: #262c35;
+      --accent: #2dd4bf;
+      --accent-soft: #10312d;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --bad: #f87171;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1116;
+    --fg: #e8eaed;
+    --muted: #9aa3af;
+    --card: #171b21;
+    --line: #262c35;
+    --accent: #2dd4bf;
+    --accent-soft: #10312d;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 72px;
+    line-height: 1.55;
+    font-size: 15px;
+  }
+  h1 {
+    font-family: "Space Grotesk", "Inter", sans-serif;
+    font-size: 1.45rem;
+    margin: 0 0 10px;
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
+  .intro { color: var(--muted); margin: 0 0 22px; max-width: 62ch; }
+  .intro strong { color: var(--fg); font-weight: 600; }
+  .section { margin-top: 26px; }
+  .section > h2 {
+    font-family: "Space Grotesk", "Inter", sans-serif;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .mode-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mode-tabs button {
+    font: inherit;
+    font-size: 14px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .mode-tabs button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  :root[data-theme="dark"] .mode-tabs button.active { color: #06231f; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .mode-tabs button.active { color: #06231f; }
+  }
+  .state-panel { display: grid; gap: 0; }
+  .state-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .state-row:last-child { border-bottom: none; }
+  .state-row .label { color: var(--muted); font-size: 13px; }
+  .state-row .value { font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .value.phase-recording { color: var(--accent); }
+  .value.phase-success { color: var(--ok); }
+  .value.phase-failed, .value.phase-tooShort { color: var(--bad); }
+  .main-btn {
+    display: block;
+    width: 100%;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    padding: 18px;
+    margin-top: 14px;
+    border-radius: var(--radius);
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  :root[data-theme="dark"] .main-btn { color: #06231f; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .main-btn { color: #06231f; }
+  }
+  .main-btn.is-recording { background: var(--bad); color: #fff; }
+  .freeplay { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .freeplay .hint { color: var(--muted); font-size: 13px; width: 100%; margin-bottom: 2px; }
+  .freeplay button {
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .scenario-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .scenario-tabs button {
+    font: inherit;
+    font-size: 13px;
+    padding: 7px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .scenario-tabs button.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .scenario-desc { color: var(--muted); margin: 0 0 12px; }
+  .scenario-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+  .scenario-steps button {
+    font: inherit;
+    font-size: 13px;
+    padding: 9px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 18px; max-width: 62ch; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<h1>语音按钮交互原型</h1>
+<p class="intro">
+  手机 App 点语音按钮说话，有两种交互方案。这个原型让你<strong>按住或点击按钮</strong>，走一遍两种方案的完整状态
+  （空闲 → 录音 → 识别 → 成功 / 失败），并演示几个边缘情况。看看哪种顺手、哪里不合理。
+</p>
+
+<div class="section">
+  <h2>交互方案</h2>
+  <div class="mode-tabs" id="modeTabs">
+    <button data-mode="hold" class="active">方案 A：按住说话</button>
+    <button data-mode="tap">方案 B：点击切换</button>
+  </div>
+</div>
+
+<div class="section">
+  <h2>当前状态</h2>
+  <div class="card state-panel">
+    <div class="state-row"><span class="label">阶段</span><span class="value" id="phase">空闲</span></div>
+    <div class="state-row"><span class="label">录音时长</span><span class="value" id="duration">0.0 秒</span></div>
+    <div class="state-row"><span class="label">识别结果</span><span class="value" id="result">—</span></div>
+    <div class="state-row"><span class="label">提示</span><span class="value" id="message">—</span></div>
+  </div>
+  <button class="main-btn" id="mainBtn">按住说话</button>
+</div>
+
+<div class="section">
+  <h2>自由播放</h2>
+  <div class="freeplay">
+    <span class="hint">这两个开关决定「下一次识别」成功还是失败；重置回到空闲。</span>
+    <button id="btnOk">下一次识别成功</button>
+    <button id="btnFail">下一次识别失败</button>
+    <button id="btnReset">重置</button>
+  </div>
+</div>
+
+<div class="section">
+  <h2>引导场景</h2>
+  <div class="scenario-tabs" id="scenarioTabs">
+    <button data-scenario="normal" class="active">正常一句话</button>
+    <button data-scenario="short">说话太短</button>
+    <button data-scenario="timeout">录音超时</button>
+    <button data-scenario="fail">识别失败</button>
+    <button data-scenario="misclick">识别中误触</button>
+  </div>
+  <p class="scenario-desc" id="scenarioDesc"></p>
+  <div class="scenario-steps" id="scenarioSteps"></div>
+</div>
+
+<p class="note">
+  这是 throwaway 原型，只为把交互模型推到眼前。逻辑模块是纯函数，选定后可 lift 进 phoneapp。
+  录音时长上限 15 秒、最短 0.3 秒，均为原型里假设的值，可在选型后调整。
+</p>
+
+<script>
+// 纯逻辑模块：录音交互状态机。不引用 DOM，可整体 lift 进 phoneapp。
+const MIN_SPEECH_MS = 300
+const MAX_RECORD_MS = 15000
+
+function createSession() {
+  return { phase: 'idle', durationMs: 0, resultText: '', message: '' }
+}
+
+const PHASE_LABEL = {
+  idle: '空闲',
+  recording: '录音中',
+  recognizing: '识别中',
+  success: '识别成功',
+  failed: '识别失败',
+  tooShort: '说话太短',
+}
+
+// 开始录音：录音中 / 识别中 重复触发无效。
+function start(s) {
+  if (s.phase === 'recording' || s.phase === 'recognizing') return s
+  return { ...s, phase: 'recording', durationMs: 0, resultText: '', message: '正在录音' }
+}
+
+// 结束录音：太短则提示，否则进入识别中。
+function stop(s) {
+  if (s.phase !== 'recording') return s
+  if (s.durationMs < MIN_SPEECH_MS) {
+    return { ...s, phase: 'tooShort', message: '说话时间太短，请重说一次' }
+  }
+  return { ...s, phase: 'recognizing', message: '识别中' }
+}
+
+// 推进录音时长；超过上限自动结束并进入识别。
+function tick(s, deltaMs) {
+  if (s.phase !== 'recording') return s
+  const durationMs = s.durationMs + deltaMs
+  if (durationMs >= MAX_RECORD_MS) {
+    return { ...stop({ ...s, durationMs }), message: '已达 15 秒上限，自动结束' }
+  }
+  return { ...s, durationMs }
+}
+
+// 识别完成：仅在识别中生效。
+function recognizeDone(s, ok, text) {
+  if (s.phase !== 'recognizing') return s
+  return ok
+    ? { ...s, phase: 'success', resultText: text || '搜索庆余年并播放第一集', message: '识别成功' }
+    : { ...s, phase: 'failed', message: '识别失败，请重试' }
+}
+
+function reset(s) {
+  return { phase: 'idle', durationMs: 0, resultText: '', message: '' }
+}
+</script>
+
+<script>
+// 页面薄壳：只负责 DOM 与事件，逻辑都在上面的纯模块里。
+const els = {
+  phase: document.getElementById('phase'),
+  duration: document.getElementById('duration'),
+  result: document.getElementById('result'),
+  message: document.getElementById('message'),
+  mainBtn: document.getElementById('mainBtn'),
+  modeTabs: document.getElementById('modeTabs'),
+  scenarioTabs: document.getElementById('scenarioTabs'),
+  scenarioDesc: document.getElementById('scenarioDesc'),
+  scenarioSteps: document.getElementById('scenarioSteps'),
+}
+
+let state = createSession()
+let mode = 'hold'
+let nextOk = true
+let recordTimer = null
+let recognizeTimer = null
+
+function render() {
+  els.phase.textContent = PHASE_LABEL[state.phase]
+  els.phase.className = 'value phase-' + state.phase
+  els.duration.textContent = (state.durationMs / 1000).toFixed(1) + ' 秒'
+  els.result.textContent = state.resultText || '—'
+  els.message.textContent = state.message || '—'
+  els.mainBtn.classList.toggle('is-recording', state.phase === 'recording')
+  els.mainBtn.textContent = state.phase === 'recording'
+    ? '录音中…松手结束'
+    : (mode === 'hold' ? '按住说话' : '点击开始说话')
+}
+
+function dispatch(next) {
+  state = next
+  render()
+}
+
+function clearTimers() {
+  if (recordTimer) { clearInterval(recordTimer); recordTimer = null }
+  if (recognizeTimer) { clearTimeout(recognizeTimer); recognizeTimer = null }
+}
+
+function beginRecording() {
+  clearTimers()
+  dispatch(start(state))
+  let last = Date.now()
+  recordTimer = setInterval(() => {
+    const now = Date.now()
+    dispatch(tick(state, now - last))
+    last = now
+  }, 100)
+}
+
+function endRecording() {
+  if (state.phase !== 'recording') return
+  if (recordTimer) { clearInterval(recordTimer); recordTimer = null }
+  dispatch(stop(state))
+  if (state.phase !== 'recognizing') return
+  recognizeTimer = setTimeout(() => {
+    dispatch(recognizeDone(state, nextOk, '搜索庆余年并播放第一集'))
+    recognizeTimer = null
+  }, 900)
+}
+
+// 主按钮：方案 A 用 pointer 按住/松手；方案 B 用点击切换。
+els.mainBtn.addEventListener('pointerdown', (e) => {
+  if (mode !== 'hold') return
+  e.preventDefault()
+  beginRecording()
+})
+els.mainBtn.addEventListener('pointerup', () => {
+  if (mode !== 'hold') return
+  endRecording()
+})
+els.mainBtn.addEventListener('pointerleave', () => {
+  if (mode !== 'hold') return
+  endRecording()
+})
+els.mainBtn.addEventListener('click', () => {
+  if (mode !== 'tap') return
+  if (state.phase === 'recording') endRecording()
+  else beginRecording()
+})
+
+els.modeTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]')
+  if (!btn) return
+  mode = btn.dataset.mode
+  clearTimers()
+  dispatch(reset(state))
+  els.modeTabs.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn))
+})
+
+document.getElementById('btnOk').addEventListener('click', () => { nextOk = true })
+document.getElementById('btnFail').addEventListener('click', () => { nextOk = false })
+document.getElementById('btnReset').addEventListener('click', () => { clearTimers(); dispatch(reset(state)) })
+
+// 引导场景
+const SCENARIOS = {
+  normal: {
+    desc: '像平时一样说一句「搜索庆余年并播放第一集」，说完松手，应识别成功。',
+    steps: [
+      { label: '按下按钮开始说话', run: () => beginRecording() },
+      { label: '说完松手', run: () => endRecording() },
+    ],
+  },
+  short: {
+    desc: '不小心碰了一下就松手（不到 0.3 秒）。应提示「说话时间太短」，而不是送去识别。',
+    steps: [
+      { label: '点一下立即松手', run: () => { beginRecording(); endRecording() } },
+    ],
+  },
+  timeout: {
+    desc: '一直按着忘了松手，超过 15 秒应自动结束并识别。这里快进到 15 秒，不用真等。',
+    steps: [
+      { label: '按下按钮', run: () => beginRecording() },
+      { label: '快进到 15 秒', run: () => dispatch(tick(state, MAX_RECORD_MS)) },
+    ],
+  },
+  fail: {
+    desc: '说完后服务异常，应提示识别失败，并允许重说一次。',
+    steps: [
+      { label: '说完松手', run: () => { beginRecording(); endRecording() } },
+      { label: '模拟识别失败', run: () => {
+        if (recognizeTimer) { clearTimeout(recognizeTimer); recognizeTimer = null }
+        dispatch(recognizeDone(state, false))
+      } },
+    ],
+  },
+  misclick: {
+    desc: '识别还没出结果时又去点按钮，应被忽略，不能重复触发识别。',
+    steps: [
+      { label: '说完松手', run: () => { beginRecording(); endRecording() } },
+      { label: '识别中再点一次', run: () => dispatch(start(state)) },
+    ],
+  },
+}
+
+let activeScenario = 'normal'
+
+function renderScenario() {
+  const sc = SCENARIOS[activeScenario]
+  els.scenarioDesc.textContent = sc.desc
+  els.scenarioSteps.innerHTML = ''
+  sc.steps.forEach((step, idx) => {
+    const b = document.createElement('button')
+    b.textContent = (idx + 1) + '. ' + step.label
+    b.addEventListener('click', () => {
+      clearTimers()
+      step.run()
+    })
+    els.scenarioSteps.appendChild(b)
+  })
+}
+
+els.scenarioTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-scenario]')
+  if (!btn) return
+  activeScenario = btn.dataset.scenario
+  els.scenarioTabs.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn))
+  clearTimers()
+  dispatch(reset(state))
+  renderScenario()
+})
+
+render()
+renderScenario()
+</script>

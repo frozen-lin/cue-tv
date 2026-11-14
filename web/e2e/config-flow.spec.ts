@@ -438,5 +438,37 @@ test('未保存改动时刷新页面会触发浏览器确认', async ({ page }) 
   // 接受浏览器确认后才会真正刷新，说明未保存改动被拦截过。
   await page.reload()
   await expect.poll(() => dialogTypes).toContain('beforeunload')
+
   await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
+})
+
+test('保存语音识别密钥后显示已配置且刷新后保留', async ({ page }) => {
+  const server = await installFakeServer(page)
+  await openConfig(page)
+
+  await expect(page.getByText('语音识别')).toBeVisible()
+  await expect(page.getByText('未配置')).toBeVisible()
+
+  await page.getByLabel('SecretId').fill('id-value')
+  await page.getByLabel('SecretKey').fill('key-value')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+
+  await expect(page.getByText('已保存语音识别配置')).toBeVisible()
+  await expect(page.getByText('已配置')).toBeVisible()
+  expect(server.asr()).toMatchObject({ hasSecretId: true, hasSecretKey: true })
+
+  const put = server.requests.find(
+    (request) => request.method === 'PUT' && request.path === '/api/asr',
+  )
+  expect(put?.body).toMatchObject({
+    provider: 'tencent',
+    secretId: 'id-value',
+    secretKey: 'key-value',
+  })
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
+  await page.getByRole('button', { name: '配置' }).click()
+  await expect(page.getByRole('heading', { name: '模型配置' })).toBeVisible()
+  await expect(page.getByText('已配置')).toBeVisible()
 })

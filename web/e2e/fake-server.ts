@@ -19,6 +19,12 @@ export interface RecordedRequest {
   body: Record<string, unknown> | null
 }
 
+export interface AsrState {
+  provider: string
+  hasSecretId: boolean
+  hasSecretKey: boolean
+}
+
 export interface FakeServerOptions {
   profiles?: FakeProfile[]
   /** 覆盖模型目录响应；默认返回三个可选中模型。 */
@@ -35,6 +41,7 @@ export interface FakeServerOptions {
 export interface FakeServer {
   requests: RecordedRequest[]
   profiles: () => FakeProfile[]
+  asr: () => AsrState
 }
 
 const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
@@ -96,11 +103,13 @@ export async function installFakeServer(
 ): Promise<FakeServer> {
   let profiles = (options.profiles ?? []).map((profile) => ({ ...profile }))
   let sequence = 0
+  let asr: AsrState = { provider: 'tencent', hasSecretId: false, hasSecretKey: false }
   const requests: RecordedRequest[] = []
 
   const server: FakeServer = {
     requests,
     profiles: () => profiles.map((profile) => ({ ...profile })),
+    asr: () => ({ ...asr }),
   }
 
   await page.route('**/api/**', async (route) => {
@@ -140,6 +149,25 @@ export async function installFakeServer(
         message: null,
       }
       return json(route, response)
+    }
+
+    if (path === '/api/asr' && method === 'GET') {
+      return json(route, { ...asr })
+    }
+
+    if (path === '/api/asr' && method === 'PUT') {
+      const input = body ?? {}
+      const secretId = String(input.secretId ?? '').trim()
+      const secretKey = String(input.secretKey ?? '').trim()
+      if (!secretId || !secretKey) {
+        return json(route, { error: '请填写 SecretId 与 SecretKey' }, 400)
+      }
+      asr = {
+        provider: String(input.provider ?? '').trim() || 'tencent',
+        hasSecretId: true,
+        hasSecretKey: true,
+      }
+      return json(route, { ...asr })
     }
 
     if (path === '/api/profiles' && method === 'GET') {

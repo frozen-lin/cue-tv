@@ -2,16 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 扫码配对需要相机。语音识别由系统应用处理录音，部分实现仍要求调用方持有 RECORD_AUDIO。 -->
+    <!-- 原生 AudioRecord 录音需要麦克风权限。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
-
-    <!-- Android 11+ 包可见性：确认系统是否有语音识别服务。 -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
-        </intent>
-    </queries>
 
     <application
         android:allowBackup="false"

@@ -14,12 +14,17 @@ import javax.crypto.spec.GCMParameterSpec
 /** 配置值加解密抽象，便于在 JVM 测试中替换为假实现。 */
 interface SettingsCipher : ProfileCipher
 
+/** ASR 密钥使用独立别名，避免解密失败重置时连带失效 LLM 档案 Key。 */
+internal const val ASR_KEY_ALIAS = "tv_agent_asr_key"
+
 /**
  * Android Keystore 的 AES-256-GCM 实现。
  *
  * IV 由 Cipher 随机生成并和密文一起保存；密钥不可导出。
  */
-class AndroidKeystoreSettingsCipher : SettingsCipher {
+class AndroidKeystoreSettingsCipher(
+    private val keyAlias: String = DEFAULT_KEY_ALIAS,
+) : SettingsCipher {
 
     override fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -45,21 +50,21 @@ class AndroidKeystoreSettingsCipher : SettingsCipher {
     override fun reset() {
         runCatching {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                keyStore.deleteEntry(KEY_ALIAS)
+            if (keyStore.containsAlias(keyAlias)) {
+                keyStore.deleteEntry(keyAlias)
             }
         }
     }
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let {
             return it.secretKey
         }
         val generator = KeyGenerator.getInstance(KEY_ALGORITHM, KEYSTORE_PROVIDER)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -72,7 +77,7 @@ class AndroidKeystoreSettingsCipher : SettingsCipher {
 
     private companion object {
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-        const val KEY_ALIAS = "tv_agent_llm_api_key"
+        const val DEFAULT_KEY_ALIAS = "tv_agent_llm_api_key"
         const val KEY_ALGORITHM = KeyProperties.KEY_ALGORITHM_AES
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_SIZE_BITS = 256

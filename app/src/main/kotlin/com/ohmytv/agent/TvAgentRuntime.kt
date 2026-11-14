@@ -2,6 +2,7 @@ package com.ohmytv.agent
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
 import com.ohmytv.agent.accessibility.AndroidSecureSettings
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
@@ -10,9 +11,11 @@ import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
+import com.ohmytv.agent.settings.ASR_KEY_ALIAS
 import com.ohmytv.agent.settings.AndroidAppPackageProvider
 import com.ohmytv.agent.settings.AndroidKeystoreSettingsCipher
 import com.ohmytv.agent.settings.EncryptedProfileRepository
+import com.ohmytv.agent.settings.SharedPreferencesAsrStore
 import com.ohmytv.agent.settings.SharedPreferencesProfileStore
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
@@ -25,6 +28,10 @@ import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.apps.tvbox.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
+import com.ohmytv.core.asr.AsrSettingsRepository
+import com.ohmytv.core.asr.DefaultAsrSettingsRepository
+import com.ohmytv.core.asr.HttpURLConnectionAsrTransport
+import com.ohmytv.core.asr.TencentAsrClient
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.cache.DefaultTaskCache
 import com.ohmytv.core.cache.FileTaskCacheStore
@@ -132,11 +139,21 @@ object TvAgentRuntime {
                 return
             }
             // 存储层是多份档案；旧单份配置键在仓库构造时清理，不做迁移。
-            val profiles = buildProfileRepository(appContext)
+            // 档案与语音识别配置共用同一个 SharedPreferences 文件，键名互相独立。
+            val prefs = appContext.getSharedPreferences(
+                EncryptedProfileRepository.PREFS_NAME,
+                Context.MODE_PRIVATE,
+            )
+            val profiles = buildProfileRepository(prefs)
             profileRepositoryRef = profiles
             // 现有设置页和配置接口继续读写当前生效档案。
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
+            // 语音识别是单份配置，用独立 Keystore 别名加密，重置时不影响 LLM 档案。
+            val asrRepository = DefaultAsrSettingsRepository(
+                store = SharedPreferencesAsrStore(prefs),
+                cipher = AndroidKeystoreSettingsCipher(ASR_KEY_ALIAS),
+            )
             // 插件注册表是目标应用身份检测的唯一入口：命中即激活，未命中显式降级为无目标应用。
             val target = buildTargetConfig(appContext)
             val currentConfig = target.config
@@ -167,6 +184,7 @@ object TvAgentRuntime {
                 config = currentConfig,
                 profiles = profiles,
                 settingsRepository = repository,
+                asrSettingsRepository = asrRepository,
                 deviceGateway = gateways.composite,
                 searchGateway = playback.searchGateway,
                 playbackOrchestrator = playback.orchestrator,
@@ -226,14 +244,9 @@ object TvAgentRuntime {
 
     /** 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。 */
     /** 存储层是多份加密档案；旧单份配置键在仓库构造时清理，不做迁移。 */
-    private fun buildProfileRepository(appContext: Context): ProfileRepository =
+    private fun buildProfileRepository(prefs: SharedPreferences): ProfileRepository =
         EncryptedProfileRepository(
-            store = SharedPreferencesProfileStore(
-                appContext.getSharedPreferences(
-                    EncryptedProfileRepository.PREFS_NAME,
-                    Context.MODE_PRIVATE,
-                ),
-            ),
+            store = SharedPreferencesProfileStore(prefs),
             cipher = AndroidKeystoreSettingsCipher(),
         )
 
@@ -366,6 +379,7 @@ object TvAgentRuntime {
         config: TvAgentConfig,
         profiles: ProfileRepository,
         settingsRepository: SettingsRepository,
+        asrSettingsRepository: AsrSettingsRepository,
         deviceGateway: DeviceGateway,
         searchGateway: RemoteThenUiSearchGateway,
         playbackOrchestrator: PlaybackOrchestratorPort?,
@@ -384,6 +398,12 @@ object TvAgentRuntime {
         taskCache = taskCache,
         targetAppVersion = activePlugin?.versionName,
         settingsRepository = settingsRepository,
+        asrSettingsRepository = asrSettingsRepository,
+        // 每次识别前重新读取配置，网页端修改密钥后立即生效；签名与传输都在 core 内部完成。
+        asrClient = TencentAsrClient(
+            credentials = { asrSettingsRepository.loadAsrConfig() },
+            transport = HttpURLConnectionAsrTransport(),
+        ),
         profileRepository = profiles,
         statusProvider = statusProvider,
         accessibilityEnabler = accessibilityEnabler,
