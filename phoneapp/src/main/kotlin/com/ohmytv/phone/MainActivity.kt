@@ -337,7 +337,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val PREFS_NAME = "ohmytv_phone"
+        // 应用改名后使用 cue_phone；这是未发布应用的私有 prefs，无需迁移。
+        const val PREFS_NAME = "cue_phone"
         const val KEY_URL = "tv_url"
         const val TICK_INTERVAL_MS = 100L
         const val CODE_ASR_NOT_CONFIGURED = "ASR_NOT_CONFIGURED"

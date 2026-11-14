@@ -24,7 +24,7 @@ sealed interface AsrUploadResult {
 class AsrUploader {
 
     fun upload(baseUrl: String, audio: ByteArray): AsrUploadResult {
-        val boundary = "OhMyTV" + System.nanoTime().toString(16)
+val boundary = "Cue" + System.nanoTime().toString(16)
         val connection = (URL("$baseUrl/api/asr").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true

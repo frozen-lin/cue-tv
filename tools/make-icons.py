@@ -125,7 +125,7 @@ def make_banner() -> Image.Image:
     title_font = ImageFont.truetype(FONT_BOLD, 44 * scale)
     subtitle_font = ImageFont.truetype(FONT_CJK, 14 * scale)
     draw.text((120 * scale, 92 * scale), "Cue", font=title_font, fill=INK, anchor="ls")
-    draw.text((122 * scale, 117 * scale), "电视语音控制", font=subtitle_font, fill=MUTED, anchor="ls")
+    draw.text((122 * scale, 117 * scale), "电视语音代理", font=subtitle_font, fill=MUTED, anchor="ls")
     draw.rounded_rectangle(
         [122 * scale, 127 * scale, 152 * scale, 130 * scale],
         radius=1.5 * scale,
