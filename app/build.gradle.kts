@@ -72,6 +72,8 @@ tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport")
         "**/TvAgentService*",
         "**/BootCompletedReceiver*",
         "**/accessibility/TvAccessibilityService*",
+        // 装配根只做 wiring，依赖 Context/PackageManager/系统服务，属于胶水层。
+        "**/TvAgentRuntime*",
     )
     classDirectories.setFrom(
         files(
