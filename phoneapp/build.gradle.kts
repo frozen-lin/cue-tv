@@ -38,6 +38,5 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.zxing.android.embedded)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.android)
     implementation(project(":core"))
 }

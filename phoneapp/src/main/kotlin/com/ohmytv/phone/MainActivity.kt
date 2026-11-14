@@ -14,6 +14,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
@@ -222,11 +223,11 @@ class MainActivity : AppCompatActivity() {
                 val now = SystemClock.elapsedRealtime()
                 val ticked = stateMachine.tick(recordingState, now - lastTickAt)
                 lastTickAt = now
+                recordingState = ticked
                 if (ticked.phase != RecordingPhase.RECORDING) {
                     finishRecording()
                     break
                 }
-                recordingState = ticked
                 updateVoiceUi()
             }
         }
@@ -280,12 +281,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRecognizeFailure(result: AsrUploadResult.Failure?) {
-        val message = if (result?.code == CODE_ASR_NOT_CONFIGURED) {
-            getString(R.string.voice_asr_not_configured)
-        } else {
-            getString(R.string.voice_failed)
+        if (result?.code == CODE_ASR_NOT_CONFIGURED) {
+            // 未配置时重试没有意义，仍用提示引导用户去网页端配置。
+            Toast.makeText(this, R.string.voice_asr_not_configured, Toast.LENGTH_LONG).show()
+            return
         }
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        AlertDialog.Builder(this)
+            .setMessage(R.string.voice_failed)
+            .setPositiveButton(R.string.voice_retry) { dialog, _ ->
+                dialog.dismiss()
+                startRecording()
+            }
+            .setNegativeButton(R.string.voice_cancel) { dialog, _ -> dialog.dismiss() }
+            .show()
     }
 
     private fun updateVoiceUi() {
