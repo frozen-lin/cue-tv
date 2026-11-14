@@ -7,7 +7,14 @@
     <string name="manual_url_hint">或粘贴配对地址</string>
     <string name="connect">连接</string>
     <string name="voice_button_desc">语音输入</string>
-    <string name="voice_unavailable">当前手机不支持系统语音识别，请使用输入法语音输入</string>
+    <string name="voice_recording">录音中</string>
+    <string name="voice_recognizing">识别中</string>
+    <string name="voice_success">识别成功</string>
+    <string name="voice_failed">识别失败，请重试</string>
+    <string name="voice_too_short">说话时间太短，请重说一次</string>
+    <string name="voice_asr_not_configured">请先在网页端配置 ASR，也可使用输入法语音键</string>
+    <string name="voice_record_failed">录音初始化失败，请重试</string>
+    <string name="voice_permission_denied">没有麦克风权限，无法录音</string>
     <string name="url_invalid">请输入有效的配对地址</string>
     <string name="url_saved">已保存配对地址</string>
 </resources>

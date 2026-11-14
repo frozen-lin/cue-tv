@@ -1,9 +1,9 @@
 package com.ohmytv.phone
 
-import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -18,16 +18,27 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.ohmytv.core.asr.RecordingPhase
+import com.ohmytv.core.asr.RecordingState
+import com.ohmytv.core.asr.RecordingStateMachine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
  * 手机遥控端。
  *
  * 用 WebView 加载电视端的现有网页，额外提供一个原生语音按钮：
- * 调用系统语音识别（ACTION_RECOGNIZE_SPEECH），把识别文字通过
+ * 按住录音、松手后原生 POST 到 TV 端 `/api/asr`，把识别文字通过
  * window.ohMyTVSetInput 注入网页输入框，由网页按原有逻辑发送。
  *
- * 未安装本 App 时，网页输入框可直接使用输入法语音输入。
+ * 未配置 ASR key 时提示改用输入法语音键；未安装本 App 时，网页输入框可直接使用输入法语音输入。
  */
 class MainActivity : AppCompatActivity() {
 
@@ -37,8 +48,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlInput: EditText
 
     private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
+    private val recorder = PcmAudioRecorder()
+    private val asrUploader = AsrUploader()
+    private val stateMachine = RecordingStateMachine()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     private var pageLoaded = false
     private var pendingText: String? = null
+    private var recordingState = RecordingState()
+    private var lastTickAt = 0L
+    private var tickJob: Job? = null
 
     private val webViewClient = object : WebViewClient() {
         override fun onPageFinished(view: WebView?, url: String?) {
@@ -57,26 +76,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val voiceLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            return@registerForActivityResult
-        }
-        val texts = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
-        val text = texts?.firstOrNull { it.isNotBlank() }
-        if (!text.isNullOrBlank()) {
-            injectText(text)
-        }
-    }
-
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            launchVoiceIntent()
+            startRecording()
         } else {
-            Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.voice_permission_denied, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -91,7 +97,19 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         findViewById<Button>(R.id.scan_button).setOnClickListener { startScan() }
         findViewById<Button>(R.id.connect_button).setOnClickListener { connectManually() }
-        voiceButton.setOnClickListener { startVoiceInput() }
+        voiceButton.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    beginVoice()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    endVoice()
+                    true
+                }
+                else -> false
+            }
+        }
 
         val savedUrl = prefs.getString(KEY_URL, null)
         if (savedUrl.isNullOrBlank()) {
@@ -108,6 +126,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             super.onBackPressed()
         }
+    }
+
+    override fun onDestroy() {
+        tickJob?.cancel()
+        scope.cancel()
+        recorder.stop()
+        super.onDestroy()
     }
 
     private fun setupWebView() {
@@ -160,7 +185,7 @@ class MainActivity : AppCompatActivity() {
         voiceButton.visibility = View.VISIBLE
     }
 
-    private fun startVoiceInput() {
+    private fun beginVoice() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             android.Manifest.permission.RECORD_AUDIO,
@@ -169,23 +194,129 @@ class MainActivity : AppCompatActivity() {
             permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
             return
         }
-        launchVoiceIntent()
+        startRecording()
     }
 
-    private fun launchVoiceIntent() {
-        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说话")
-        }
-        if (intent.resolveActivity(packageManager) == null) {
-            Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+    private fun startRecording() {
+        val next = stateMachine.start(recordingState)
+        if (next.phase != RecordingPhase.RECORDING) {
             return
         }
-        voiceLauncher.launch(intent)
+        recordingState = next
+        lastTickAt = SystemClock.elapsedRealtime()
+        try {
+            recorder.start()
+        } catch (error: Exception) {
+            recordingState = RecordingState()
+            updateVoiceUi()
+            Toast.makeText(this, R.string.voice_record_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        updateVoiceUi()
+        tickJob = scope.launch {
+            while (recordingState.phase == RecordingPhase.RECORDING) {
+                delay(TICK_INTERVAL_MS)
+                if (recordingState.phase != RecordingPhase.RECORDING) {
+                    break
+                }
+                val now = SystemClock.elapsedRealtime()
+                val ticked = stateMachine.tick(recordingState, now - lastTickAt)
+                lastTickAt = now
+                if (ticked.phase != RecordingPhase.RECORDING) {
+                    finishRecording()
+                    break
+                }
+                recordingState = ticked
+                updateVoiceUi()
+            }
+        }
+    }
+
+    private fun endVoice() {
+        if (recordingState.phase != RecordingPhase.RECORDING) {
+            return
+        }
+        finishRecording()
+    }
+
+    private fun finishRecording() {
+        if (recordingState.phase != RecordingPhase.RECORDING) {
+            return
+        }
+        val next = stateMachine.stop(recordingState)
+        recordingState = next
+        val audio = recorder.stop()
+        updateVoiceUi()
+        when (next.phase) {
+            RecordingPhase.TOO_SHORT ->
+                Toast.makeText(this, R.string.voice_too_short, Toast.LENGTH_SHORT).show()
+            RecordingPhase.RECOGNIZING -> uploadRecording(audio)
+            else -> Unit
+        }
+    }
+
+    private fun uploadRecording(audio: ByteArray) {
+        val baseUrl = apiBaseUrl()
+        if (baseUrl.isBlank()) {
+            showRecognizeFailure(null)
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { asrUploader.upload(baseUrl, audio) }
+                    .getOrElse { AsrUploadResult.Failure(code = null, message = it.message ?: "") }
+            }
+            val successText = (result as? AsrUploadResult.Success)?.text?.takeIf { it.isNotBlank() }
+            if (successText != null) {
+                recordingState = stateMachine.recognizeDone(recordingState, ok = true)
+                updateVoiceUi()
+                injectText(successText)
+            } else {
+                recordingState = stateMachine.recognizeDone(recordingState, ok = false)
+                updateVoiceUi()
+                showRecognizeFailure(result as? AsrUploadResult.Failure)
+            }
+        }
+    }
+
+    private fun showRecognizeFailure(result: AsrUploadResult.Failure?) {
+        val message = if (result?.code == CODE_ASR_NOT_CONFIGURED) {
+            getString(R.string.voice_asr_not_configured)
+        } else {
+            getString(R.string.voice_failed)
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun updateVoiceUi() {
+        val textRes = when (recordingState.phase) {
+            RecordingPhase.IDLE -> R.string.voice_button_desc
+            RecordingPhase.RECORDING -> R.string.voice_recording
+            RecordingPhase.RECOGNIZING -> R.string.voice_recognizing
+            RecordingPhase.SUCCESS -> R.string.voice_success
+            RecordingPhase.FAILED -> R.string.voice_failed
+            RecordingPhase.TOO_SHORT -> R.string.voice_too_short
+        }
+        voiceButton.contentDescription = getString(textRes)
+        val background = if (recordingState.phase == RecordingPhase.RECORDING) {
+            R.drawable.bg_voice_button_recording
+        } else {
+            R.drawable.bg_voice_button
+        }
+        voiceButton.setBackgroundResource(background)
+    }
+
+    /** 从已保存的配对地址推导 API 基址，去掉路径与查询参数。 */
+    private fun apiBaseUrl(): String {
+        val saved = prefs.getString(KEY_URL, null) ?: return ""
+        val schemeEnd = saved.indexOf("://")
+        if (schemeEnd < 0) {
+            return saved.trimEnd('/')
+        }
+        val authorityStart = schemeEnd + 3
+        val pathStart = saved.indexOf('/', authorityStart)
+        val end = if (pathStart < 0) saved.length else pathStart
+        return saved.substring(0, end)
     }
 
     private fun injectText(text: String) {
@@ -200,5 +331,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val PREFS_NAME = "ohmytv_phone"
         const val KEY_URL = "tv_url"
+        const val TICK_INTERVAL_MS = 100L
+        const val CODE_ASR_NOT_CONFIGURED = "ASR_NOT_CONFIGURED"
     }
 }
