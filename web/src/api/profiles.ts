@@ -5,9 +5,9 @@ import type {
   ModelCatalogResult,
   ProfileDraft,
 } from './types'
-import { classifyHttpError } from '../lib/protocol'
+import { requestJson } from './http'
 import { connectionResultFromCatalog } from '../lib/model-catalog'
-import { HttpStatusError, type Fetcher } from './status'
+import { type Fetcher } from './status'
 
 /** 服务端档案摘要，不包含 API Key 明文。 */
 export interface ProfileSummaryDto {
@@ -40,51 +40,6 @@ export interface ModelCatalogResponseDto {
 export interface MappedProfileList {
   profiles: LlmProfile[]
   activeProfileId: string | null
-}
-
-interface RequestOptions {
-  method?: string
-  body?: unknown
-}
-
-/**
- * 统一请求封装：同源 Cookie、JSON 请求体、认证/权限/限流错误映射。
- * 网络异常和响应格式错误都转换为可读的中文提示。
- */
-async function requestJson<T>(
-  fetcher: Fetcher,
-  path: string,
-  options: RequestOptions = {},
-): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  let body: string | undefined
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-    body = JSON.stringify(options.body)
-  }
-
-  let response: Response
-  try {
-    response = await fetcher(path, {
-      method: options.method ?? 'GET',
-      credentials: 'same-origin',
-      headers,
-      body,
-    })
-  } catch {
-    throw new HttpStatusError('无法连接电视，请检查网络后重试', 0)
-  }
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new HttpStatusError(classifyHttpError(response.status, text), response.status)
-  }
-
-  try {
-    return (await response.json()) as T
-  } catch {
-    throw new HttpStatusError('配置响应格式错误', response.status)
-  }
 }
 
 /** 服务端摘要映射为界面模型；activeProfileId 是生效档案的唯一来源。 */
