@@ -30,6 +30,8 @@ import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
 import com.ohmytv.core.asr.AsrSettingsRepository
 import com.ohmytv.core.asr.DefaultAsrSettingsRepository
+import com.ohmytv.core.asr.HttpURLConnectionAsrTransport
+import com.ohmytv.core.asr.TencentAsrClient
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.cache.DefaultTaskCache
 import com.ohmytv.core.cache.FileTaskCacheStore
@@ -397,6 +399,11 @@ object TvAgentRuntime {
         targetAppVersion = activePlugin?.versionName,
         settingsRepository = settingsRepository,
         asrSettingsRepository = asrSettingsRepository,
+        // 每次识别前重新读取配置，网页端修改密钥后立即生效；签名与传输都在 core 内部完成。
+        asrClient = TencentAsrClient(
+            credentials = { asrSettingsRepository.loadAsrConfig() },
+            transport = HttpURLConnectionAsrTransport(),
+        ),
         profileRepository = profiles,
         statusProvider = statusProvider,
         accessibilityEnabler = accessibilityEnabler,
