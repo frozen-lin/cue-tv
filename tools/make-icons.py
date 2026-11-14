@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 ohMyTv 的电视横幅与各密度启动图标。
+"""生成 Cue 的电视横幅与各密度启动图标。
 
 横幅用于 Android TV 桌面（Leanback banner，320x180）。
 图标使用各密度 PNG 而非自适应图标 XML：部分 TV 桌面只读取传统
@@ -124,7 +124,7 @@ def make_banner() -> Image.Image:
 
     title_font = ImageFont.truetype(FONT_BOLD, 44 * scale)
     subtitle_font = ImageFont.truetype(FONT_CJK, 14 * scale)
-    draw.text((120 * scale, 92 * scale), "ohMyTV", font=title_font, fill=INK, anchor="ls")
+    draw.text((120 * scale, 92 * scale), "Cue", font=title_font, fill=INK, anchor="ls")
     draw.text((122 * scale, 117 * scale), "电视语音控制", font=subtitle_font, fill=MUTED, anchor="ls")
     draw.rounded_rectangle(
         [122 * scale, 127 * scale, 152 * scale, 130 * scale],

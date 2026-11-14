@@ -2,6 +2,12 @@
 
 本项目在 Android TV 上把用户的自然语言意图转化为对第三方 App 的操作。以下是本项目特有的术语。
 
+## 产品
+
+**Cue**：
+本项目的产品名，完整写法为 `Cue · 电视语音代理（TV Voice Agent）`；仓库与项目名为 `cue-tv`。
+_Avoid_: ohMyTV, oh-my-tv-agent（指产品名时）
+
 ## 交互
 
 **语音代理（Agent）**：

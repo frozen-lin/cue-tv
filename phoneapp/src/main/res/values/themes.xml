@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.OhMyTVPhone" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.CuePhone" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="colorPrimary">#1F6FEB</item>
         <item name="colorPrimaryDark">#0D1117</item>
         <item name="android:statusBarColor">#0D1117</item>

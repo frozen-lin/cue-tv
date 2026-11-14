@@ -6,7 +6,7 @@
  * 未安装 App 时该函数不会被调用，网页行为不变。
  */
 
-export const SET_INPUT_EVENT = 'ohmytv:set-input'
+export const SET_INPUT_EVENT = 'cue:set-input'
 
 /** 桥接所需的宿主能力，浏览器里就是 window。 */
 export interface VoiceBridgeHost {

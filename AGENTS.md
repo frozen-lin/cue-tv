@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-oh-my-tv-agent（应用名 ohMyTV）是运行在 Android TV 上的语音代理。TV 端 App 内嵌 Ktor 服务器并显示二维码；手机扫码后通过局域网网页完成配对、任务输入、设备控制、模型配置和日志查看。Agent 循环、LLM 调用、界面观测和设备操作全部在 TV 端完成，手机只负责输入与展示（ADR-0002）。
+cue-tv（产品名 Cue，完整写法 Cue · 电视语音代理（TV Voice Agent））是运行在 Android TV 上的语音代理。TV 端 App 内嵌 Ktor 服务器并显示二维码；手机扫码后通过局域网网页完成配对、任务输入、设备控制、模型配置和日志查看。Agent 循环、LLM 调用、界面观测和设备操作全部在 TV 端完成，手机只负责输入与展示（ADR-0002）。
 
 目标应用是「影视仓」（TVBox 魔改分支），包名在运行时检测，默认 `com.huawei.himovceie`。
 

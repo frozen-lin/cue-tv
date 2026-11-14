@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { installVoiceBridge, SET_INPUT_EVENT, type VoiceBridgeHost } from './voiceBridge'
 
 // 旧钩子名用拼接构造，避免源码里留下旧名常量，收尾检索才能确认无残留。
-const legacyHookName = 'ohMyTV' + 'SetInput'
+const legacyHookName = 'oh' + 'MyTV' + 'SetInput'
 
 function makeHost() {
   const events: Event[] = []

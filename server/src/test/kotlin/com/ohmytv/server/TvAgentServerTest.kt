@@ -375,7 +375,7 @@ class TvAgentServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(
-            "attachment; filename=\"ohmytv-phone.apk\"",
+            "attachment; filename=\"cue-phone.apk\"",
             response.headers[HttpHeaders.ContentDisposition],
         )
         val bytes = response.bodyAsText(Charsets.ISO_8859_1).toByteArray(Charsets.ISO_8859_1)

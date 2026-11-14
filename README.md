@@ -1,4 +1,4 @@
-# 电视语音代理（oh-my-tv-agent）
+# Cue · 电视语音代理（TV Voice Agent）
 
 在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。定位与市场对照见 [定位声明](docs/POSITIONING.md)。
 

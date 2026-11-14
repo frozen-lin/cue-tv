@@ -103,7 +103,7 @@ private fun Route.installPhoneAppRoute(controller: TvAgentController) {
         val bytes = stream.use { it.readBytes() }
         call.response.header(
             HttpHeaders.ContentDisposition,
-            "attachment; filename=\"ohmytv-phone.apk\"",
+            "attachment; filename=\"cue-phone.apk\"",
         )
         call.respondBytes(bytes, ContentType.Application.OctetStream, HttpStatusCode.OK)
     }

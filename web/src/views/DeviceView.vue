@@ -254,7 +254,7 @@ function nodeIndent(node: UiNodeDto): string {
       </p>
       <a
         href="/app.apk"
-        download="ohmytv-phone.apk"
+        download="cue-phone.apk"
         class="mt-3 flex h-11 items-center justify-center rounded-control border border-control text-[13px] text-muted hover:text-ink"
       >
         下载手机 App
