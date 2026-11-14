@@ -198,7 +198,7 @@ export function buildRuntimeItems(status: RuntimeStatusDto): RuntimeItem[] {
     },
     {
       id: 'target',
-      label: '影视仓',
+      label: '目标应用',
       value: status.targetAppDetected
         ? `${status.targetAppPackageName ?? '未知应用'} · ${status.targetAppVersion ?? '版本未知'}`
         : '未检测到',
