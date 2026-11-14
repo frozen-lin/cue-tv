@@ -12,6 +12,8 @@ import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.Screenshot
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
+import com.ohmytv.core.playback.PlaybackDependencies
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.core.search.SearchErrorCode
 import com.ohmytv.core.search.SearchOutcome
@@ -786,6 +788,20 @@ class PlaybackOrchestratorTest {
 
         assertTrue(device.actions.isEmpty())
         assertEquals(0, search.calls)
+    }
+
+    @Test
+    fun `插件工厂返回影视仓播放编排端口`() {
+        val port = TvBoxPlugin().playbackOrchestratorPort(
+            PlaybackDependencies(
+                device = PlaybackScriptedGateway(),
+                searchGateway = null,
+                clock = FastClock(),
+                targetPackageName = "com.huawei.himovceie",
+            ),
+        )
+
+        assertTrue(port is PlaybackOrchestrator)
     }
 
     private fun successSearch(): SearchOutcome = SearchOutcome(

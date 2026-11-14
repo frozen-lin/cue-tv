@@ -42,6 +42,7 @@ class AndroidRuntimeStatusProviderTest {
         assertTrue(status.targetAppDetected)
         assertEquals("com.huawei.himovceie", status.targetAppPackageName)
         assertEquals("5.0.46", status.targetAppVersion)
+        assertEquals("影视仓", status.targetAppDisplayName)
         assertEquals("com.huawei.himovceie", status.targetAppActivePackageName)
         assertEquals("192.168.1.9", status.tvIp)
         assertTrue(status.accessibilityEnabled)
@@ -65,6 +66,7 @@ class AndroidRuntimeStatusProviderTest {
 
         assertFalse(status.targetAppDetected)
         assertNull(status.targetAppPackageName)
+        assertNull(status.targetAppDisplayName)
         assertNull(status.targetAppActivePackageName)
         assertFalse(status.agentAvailable)
         assertEquals("idle", status.taskState)

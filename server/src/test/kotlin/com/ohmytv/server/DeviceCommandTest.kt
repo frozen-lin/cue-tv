@@ -1,5 +1,6 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.device.Bounds
 import com.ohmytv.core.device.DeviceCapabilities
 import com.ohmytv.core.device.DeviceChannel
@@ -10,6 +11,8 @@ import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.ScreenSize
 import com.ohmytv.core.device.Screenshot
+import com.ohmytv.core.device.SensitiveFieldRegistry
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.device.SwipeDirection
 import com.ohmytv.core.device.UiNode
@@ -28,6 +31,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.close
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -36,6 +41,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DeviceCommandTest {
+
+    @BeforeTest
+    fun installPluginSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(
+            SensitiveFieldRegistry.of(TvBoxPlugin().sensitiveFields),
+        )
+    }
+
+    @AfterTest
+    fun resetSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+    }
 
     @Test
     fun `网页包含电视控制面板与设备状态入口`() = testApplication {

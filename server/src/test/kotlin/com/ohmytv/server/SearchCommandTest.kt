@@ -162,6 +162,7 @@ class SearchCommandTest {
         assertFalse(result.success)
         assertEquals("INTERNAL_ERROR", result.errorCode)
         assertTrue(result.suggestion.orEmpty().isNotEmpty())
+        assertTrue(result.suggestion.orEmpty().contains("影视仓"))
         ws.close()
     }
 

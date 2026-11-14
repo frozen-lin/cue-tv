@@ -68,7 +68,10 @@ internal class WebSocketConnectionHandler(
 ) {
     private val connectionId = UUID.randomUUID().toString()
     private val deviceCommands = DeviceCommandHandler(controller.deviceGateway, config)
-    private val searchCommands = SearchCommandHandler(controller.searchGateway) { keyword, outcome ->
+    private val searchCommands = SearchCommandHandler(
+        gateway = controller.searchGateway,
+        targetAppName = controller.activeAppPlugin?.displayName,
+    ) { keyword, outcome ->
         controller.rememberSearch(keyword, outcome)
     }
     private val playbackCommands = PlaybackCommandHandler(
@@ -455,8 +458,11 @@ internal class WebSocketConnectionHandler(
      */
     private suspend fun confirmDirectActionIfDangerous(message: ClientMessage.Device): Boolean {
         val call = message.toAgentToolCall()
-        val danger = DangerousActionClassifier.classify(call, deviceCommands.lastObservation)
-            ?: return true
+        val danger = DangerousActionClassifier.classify(
+            call,
+            deviceCommands.lastObservation,
+            controller.activeAppPlugin?.dangerousSemantics.orEmpty(),
+        ) ?: return true
         val request = AgentConfirmationRequest(
             id = UUID.randomUUID().toString(),
             action = SensitiveTextRedactor.redact(danger.action) ?: danger.action,

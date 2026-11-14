@@ -1,9 +1,13 @@
 package com.ohmytv.core.apps.tvbox
 
+import com.ohmytv.core.apps.PluginCapability
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.device.SensitiveFieldRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TvBoxPluginTest {
 
@@ -27,5 +31,22 @@ class TvBoxPluginTest {
         }
 
         assertNull(plugin.searchPort)
+        assertEquals(emptyList(), plugin.capabilities)
+        assertNull(plugin.icon)
+    }
+
+    @Test
+    fun `敏感字段、能力与图标由插件自持`() {
+        val plugin = TvBoxPlugin()
+
+        val registry = SensitiveFieldRegistry.of(plugin.sensitiveFields)
+        assertTrue(registry.matchesResourceId("com.huawei.himovceie:id/tvPlayUrl"))
+        assertFalse(registry.matchesResourceId("com.huawei.himovceie:id/tvName"))
+        assertTrue(registry.redactBareFields("tvPlayUrl=secret").contains("[已隐藏]"))
+        assertEquals(
+            listOf("search", "playback", "switchSource", "launchApp"),
+            plugin.capabilities.map { it.id },
+        )
+        assertEquals("tv", plugin.icon)
     }
 }

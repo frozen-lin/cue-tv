@@ -1,6 +1,9 @@
 package com.ohmytv.core.device
 
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.protocol.DeviceLimits
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,6 +12,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UiAutomatorDumpParserTest {
+
+    @BeforeTest
+    fun installPluginSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(
+            SensitiveFieldRegistry.of(TvBoxPlugin().sensitiveFields),
+        )
+    }
+
+    @AfterTest
+    fun resetSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+    }
 
     @Test
     fun `解析节点路径 bounds 与交互属性`() {

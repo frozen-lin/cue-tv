@@ -1,5 +1,7 @@
 package com.ohmytv.core.device
 
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -7,6 +9,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SensitiveTextRedactorTest {
+
+    private val fieldRegistry = SensitiveFieldRegistry(
+        resourceIdPatterns = listOf(Regex("(?i)tvPlayUrl")),
+        bareFieldPatterns = listOf(Regex("(?i)tvPlayUrl\\s*[=:：]?\\s*\\S*")),
+    )
+
+    @BeforeTest
+    fun installFieldRegistry() {
+        SensitiveTextRedactor.installFieldRegistry(fieldRegistry)
+    }
+
+    @AfterTest
+    fun resetFieldRegistry() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+    }
 
     @Test
     fun `空文本归一化为空`() {
@@ -92,6 +109,17 @@ class SensitiveTextRedactorTest {
         assertFalse(session!!.contains("SESSIONTOKENVALUE"))
         assertTrue(pairing.contains(SensitiveTextRedactor.MASK))
         assertTrue(session.contains(SensitiveTextRedactor.MASK))
+    }
+
+    @Test
+    fun `裸字段只在注入插件模式后隐藏`() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+        assertEquals("tvPlayUrl=secret-value", SensitiveTextRedactor.redact("tvPlayUrl=secret-value"))
+
+        SensitiveTextRedactor.installFieldRegistry(fieldRegistry)
+        val masked = SensitiveTextRedactor.redact("tvPlayUrl=secret-value")
+        assertFalse(masked!!.contains("tvPlayUrl"))
+        assertFalse(masked.contains("secret-value"))
     }
 
     @Test

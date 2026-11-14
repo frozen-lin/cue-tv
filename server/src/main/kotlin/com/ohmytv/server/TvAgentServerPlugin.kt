@@ -2,6 +2,7 @@ package com.ohmytv.server
 import com.ohmytv.server.support.RealClock
 import com.ohmytv.server.routes.installConfigRoutes
 import com.ohmytv.server.routes.installModelRoutes
+import com.ohmytv.server.routes.installPluginRoutes
 import com.ohmytv.server.routes.installProfileRoutes
 import com.ohmytv.server.support.NetworkAccess
 import com.ohmytv.server.support.WebAssets
@@ -55,6 +56,7 @@ fun Application.installTvAgent(
         installConfigRoutes(controller, config)
         installModelRoutes(controller, config)
         installProfileRoutes(controller, config)
+        installPluginRoutes(controller, config)
     }
 }
 

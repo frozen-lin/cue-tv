@@ -41,6 +41,7 @@ class AndroidRuntimeStatusProvider(
             accessibilityEnabled = accessibilityEnabledProvider(),
             targetAppDetected = activePlugin != null,
             targetAppPackageName = activePlugin?.packageName,
+            targetAppDisplayName = activePlugin?.plugin?.displayName,
             targetAppVersion = activePlugin?.versionName,
             targetAppActivePackageName = configuredTarget ?: activePlugin?.packageName,
             tvIp = lanIpProvider.currentIpv4(),

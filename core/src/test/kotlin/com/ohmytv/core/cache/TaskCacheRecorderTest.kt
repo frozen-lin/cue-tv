@@ -6,17 +6,34 @@ import com.ohmytv.core.agent.node
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.stringArg
 import com.ohmytv.core.agent.toolCall
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.ScreenSize
+import com.ohmytv.core.device.SensitiveFieldRegistry
+import com.ohmytv.core.device.SensitiveTextRedactor
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class TaskCacheRecorderTest {
+
+    @BeforeTest
+    fun installPluginSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(
+            SensitiveFieldRegistry.of(TvBoxPlugin().sensitiveFields),
+        )
+    }
+
+    @AfterTest
+    fun resetSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+    }
 
     private val screen = ScreenSize(1920, 1080)
     private val idle = MediaState(playbackState = PlaybackState.IDLE)

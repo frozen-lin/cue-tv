@@ -3,6 +3,9 @@ package com.ohmytv.core.apps
 import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
+import com.ohmytv.core.device.SensitiveFieldPatterns
+import com.ohmytv.core.playback.PlaybackDependencies
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 
 /**
  * 单个电视应用插件。
@@ -40,4 +43,33 @@ interface TvAppPlugin {
      * 插件只声明“什么是危险”，分类、签名与确认去重仍由通用层统一处理。
      */
     val dangerousSemantics: List<DangerousActionSemantics> get() = emptyList()
+
+    /**
+     * 插件专属敏感字段模式；默认空，字段级脱敏只保留通用层框架。
+     *
+     * 资源 ID 命中时整段文本不进入观测；裸字段名命中时连取值一起隐藏。
+     */
+    val sensitiveFields: SensitiveFieldPatterns get() = SensitiveFieldPatterns.EMPTY
+
+    /**
+     * 插件提供的确定性播放编排端口；返回 null 表示该插件无播放能力。
+     *
+     * 宿主把设备、搜索网关、时钟和目标包名打包成 [PlaybackDependencies]，
+     * 插件据此构造自己的实现，通用层不再写死具体编排器。
+     */
+    fun playbackOrchestratorPort(deps: PlaybackDependencies): PlaybackOrchestratorPort? = null
+
+    /** 插件对外声明的能力标识；网页按能力渲染插件区块。 */
+    val capabilities: List<PluginCapability> get() = emptyList()
+
+    /** 受控图标标识，例如 "tv"；为空时网页使用默认图标。 */
+    val icon: String? get() = null
+}
+
+/** 插件能力标识；字符串值是网页契约的一部分。 */
+enum class PluginCapability(val id: String) {
+    SEARCH("search"),
+    PLAYBACK("playback"),
+    SWITCH_SOURCE("switchSource"),
+    LAUNCH_APP("launchApp"),
 }

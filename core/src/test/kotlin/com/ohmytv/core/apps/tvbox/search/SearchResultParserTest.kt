@@ -1,11 +1,29 @@
 package com.ohmytv.core.apps.tvbox.search
 
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
+import com.ohmytv.core.device.SensitiveFieldRegistry
+import com.ohmytv.core.device.SensitiveTextRedactor
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SearchResultParserTest {
+
+    @BeforeTest
+    fun installPluginSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(
+            SensitiveFieldRegistry.of(TvBoxPlugin().sensitiveFields),
+        )
+    }
+
+    @AfterTest
+    fun resetSensitiveFields() {
+        SensitiveTextRedactor.installFieldRegistry(SensitiveFieldRegistry.EMPTY)
+    }
+
     @Test
     fun `解析真实影视仓汇总和卡片并忽略搜索词侧栏`() {
         val snapshot = SearchResultParser.parse(realTvboxObservation())

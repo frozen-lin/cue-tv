@@ -4,7 +4,12 @@ import com.ohmytv.core.agent.DangerousActionCategory
 import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
+import com.ohmytv.core.apps.PluginCapability
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.device.SensitiveFieldPatterns
+import com.ohmytv.core.playback.PlaybackDependencies
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
+import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.apps.tvbox.tools.PlayTool
 import com.ohmytv.core.apps.tvbox.tools.PlaybackActionTool
 import com.ohmytv.core.apps.tvbox.tools.PlaybackStartOperation
@@ -25,6 +30,18 @@ class TvBoxPlugin : TvAppPlugin {
     override val packageCandidates: List<String> = PACKAGE_CANDIDATES
 
     override val searchPort: Int? = SEARCH_PORT
+
+    override val icon: String = ICON
+
+    /**
+     * 影视仓能力声明：搜索、起播、换源；目标包名身份使通用 launch_app 可启动本应用。
+     */
+    override val capabilities: List<PluginCapability> = listOf(
+        PluginCapability.SEARCH,
+        PluginCapability.PLAYBACK,
+        PluginCapability.SWITCH_SOURCE,
+        PluginCapability.LAUNCH_APP,
+    )
 
     override val guide: String = """
         影视仓操作要点：
@@ -70,7 +87,26 @@ class TvBoxPlugin : TvAppPlugin {
         ),
     )
 
+    /**
+     * 影视仓播放地址字段名；通用脱敏器不再写死该字段。
+     */
+    override val sensitiveFields: SensitiveFieldPatterns = SensitiveFieldPatterns(
+        resourceIdPatterns = listOf(SENSITIVE_PLAY_URL_RESOURCE),
+        bareFieldPatterns = listOf(SENSITIVE_PLAY_URL_FIELD),
+    )
+
+    override fun playbackOrchestratorPort(deps: PlaybackDependencies): PlaybackOrchestratorPort =
+        PlaybackOrchestrator(
+            device = deps.device,
+            searchGateway = deps.searchGateway,
+            clock = deps.clock,
+            targetPackageName = deps.targetPackageName,
+        )
+
     companion object {
+        /** 受控图标标识；网页只按标识选内置图标，不接收原始 HTML。 */
+        const val ICON: String = "tv"
+
         /** 包名候选，按优先级排列；身份知识由插件自持，通用层不再重复。 */
         val PACKAGE_CANDIDATES: List<String> = listOf(
             "com.huawei.himovceie",
@@ -80,5 +116,8 @@ class TvBoxPlugin : TvAppPlugin {
 
         /** 影视仓远程搜索服务端口。 */
         const val SEARCH_PORT: Int = 9978
+
+        private val SENSITIVE_PLAY_URL_RESOURCE = Regex("(?i)tvPlayUrl")
+        private val SENSITIVE_PLAY_URL_FIELD = Regex("(?i)tvPlayUrl\\s*[=:：]?\\s*\\S*")
     }
 }

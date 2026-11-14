@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import java.util.logging.Level
 import java.util.logging.Logger
 
-/** 控制字符包括换行、制表符和 DEL，避免把控制序列带进影视仓搜索接口。 */
+/** 控制字符包括换行、制表符和 DEL，避免把控制序列带进搜索接口。 */
 private val CONTROL_CHARACTER_PATTERN = Regex("[\\u0000-\\u001F\\u007F]")
 
 private const val MAX_SEARCHES_PER_SECOND: Int = 1
@@ -24,6 +24,8 @@ private val logger: Logger = Logger.getLogger(SearchCommandHandler::class.java.n
  */
 internal class SearchCommandHandler(
     private val gateway: SearchGateway?,
+    /** 面向用户的目标应用名；为空时回退中性词“目标应用”。 */
+    private val targetAppName: String? = null,
     private val limiter: ConnectionCommandLimiter = ConnectionCommandLimiter(
         maxCommands = MAX_SEARCHES_PER_SECOND,
         windowMillis = 1_000L,
@@ -77,7 +79,7 @@ internal class SearchCommandHandler(
                 keyword = keyword,
                 errorCode = "INTERNAL_ERROR",
                 error = "搜索执行失败",
-                suggestion = "请稍后重试，或检查影视仓是否正常运行。",
+                suggestion = "请稍后重试，或检查${targetAppName ?: "目标应用"}是否正常运行。",
             )
         }
     }

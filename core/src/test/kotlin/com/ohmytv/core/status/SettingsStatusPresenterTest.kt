@@ -92,6 +92,33 @@ class SettingsStatusPresenterTest {
     }
 
     @Test
+    fun `激活插件显示名替代中性目标应用标签`() {
+        val items = SettingsStatusPresenter.present(
+            RuntimeStatus(
+                targetAppDetected = true,
+                targetAppDisplayName = "影视仓",
+                targetAppPackageName = "com.huawei.himovceie",
+                targetAppVersion = "5.0.46",
+            ),
+        )
+
+        val target = item(items, "影视仓")
+        assertEquals(StatusLevel.OK, target.level)
+        assertTrue(target.value.contains("5.0.46"))
+    }
+
+    @Test
+    fun `未检测到插件时提示使用显示名`() {
+        val items = SettingsStatusPresenter.present(
+            RuntimeStatus(targetAppDisplayName = "影视仓"),
+        )
+
+        val target = item(items, "影视仓")
+        assertEquals(StatusLevel.ERROR, target.level)
+        assertTrue(target.value.contains("未检测到影视仓"))
+    }
+
+    @Test
     fun `任务状态展示运行详情`() {
         val items = SettingsStatusPresenter.present(
             RuntimeStatus(taskState = "running", taskDetail = "第 3 步：observe"),

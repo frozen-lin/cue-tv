@@ -6,6 +6,8 @@ data class RuntimeStatus(
     val accessibilityEnabled: Boolean = false,
     val targetAppDetected: Boolean = false,
     val targetAppPackageName: String? = null,
+    /** 激活插件的显示名；未激活时为空，展示层回退“目标应用”。 */
+    val targetAppDisplayName: String? = null,
     val targetAppVersion: String? = null,
     /** 当前 Agent/控制层实际使用的目标包名，可能因启动时检测结果而不同。 */
     val targetAppActivePackageName: String? = null,
@@ -61,7 +63,7 @@ object SettingsStatusPresenter {
             },
             level = if (status.accessibilityEnabled) StatusLevel.OK else StatusLevel.WARN,
         ),
-        StatusItem("目标应用", targetAppValue(status), targetAppLevel(status)),
+        StatusItem(targetAppLabel(status), targetAppValue(status), targetAppLevel(status)),
         StatusItem("电视 IP", status.tvIp ?: "未获取到局域网 IP，请检查网络连接", ipLevel(status)),
         StatusItem("LLM 配置", llmValue(status), llmLevel(status)),
         StatusItem(
@@ -110,13 +112,16 @@ object SettingsStatusPresenter {
         else -> StatusLevel.OK
     }
 
+    private fun targetAppLabel(status: RuntimeStatus): String =
+        status.targetAppDisplayName?.takeIf { it.isNotBlank() } ?: "目标应用"
+
     private fun targetAppValue(status: RuntimeStatus): String {
         if (!status.targetAppDetected) {
             val active = status.targetAppActivePackageName
                 ?.takeIf { it.isNotBlank() }
                 ?.let { "\n当前回退控制目标：$it" }
                 .orEmpty()
-            return "未检测到目标应用，请确认已安装后重新检测$active"
+            return "未检测到${targetAppLabel(status)}，请确认已安装后重新检测$active"
         }
         val packageName = status.targetAppPackageName ?: "未知包名"
         val version = status.targetAppVersion?.takeIf { it.isNotBlank() } ?: "版本未知"

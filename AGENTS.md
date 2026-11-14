@@ -185,7 +185,7 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
 - 协议字段或消息类型：`protocol/.../Protocol.kt`、服务端处理器、`web/src/api/protocol.ts`、`web/e2e/fake-server.ts`。
 - 配置档案接口字段：`server/.../routes/ProfileRoutes.kt`、`web/src/api/profiles.ts`、`web/e2e/fake-server.ts`。
 - 设备动作：`DeviceActionNames`、`server/.../commands/DeviceCommandHandler.kt`、`web/src/lib/actions.ts` 及相关测试。
-- 通用 Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册，并按需更新 `AgentPrompts` 及相关测试。`AgentToolSchema` 由注册表自动生成，无需手工同步。
+- 通用 Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册（通用定义放 `commonSpecs`），并按需更新 `AgentPrompts` 及相关测试。工具 Schema 由 `AgentToolCatalog.specsFor(context)` 按激活插件生成，没有静态全局注册表。
 - 应用专属工具：在 `core/.../apps/<id>/` 下实现 `TvAppPlugin`，在 `AppPluginRegistry`（运行时装配处）注册；插件工具自动进入激活时的 Schema 与执行注册表，无需改通用层。
 - 新增 Android 平台能力：先在 `core` 定义接口，再在 `app` 实现，最后在 `TvAgentRuntime` 装配。
 

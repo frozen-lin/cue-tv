@@ -20,8 +20,8 @@ import com.ohmytv.agent.shizuku.ShizukuShellRunner
 import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
-import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.apps.tvbox.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
@@ -33,12 +33,16 @@ import com.ohmytv.core.cache.TaskCacheMatcher
 import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.ScreenSize
+import com.ohmytv.core.device.SensitiveFieldPatterns
+import com.ohmytv.core.device.SensitiveFieldRegistry
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.net.LanIpProvider
 import com.ohmytv.core.net.NetworkAddress
 import com.ohmytv.core.playback.PlaybackDependencies
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.settings.LlmProfileSummary
 import com.ohmytv.core.settings.LlmSettings
@@ -140,11 +144,22 @@ object TvAgentRuntime {
             val target = buildTargetConfig(appContext)
             val currentConfig = target.config
             configRef = currentConfig
+            // 字段级脱敏模式由激活插件贡献，进程内只需安装一次。
+            SensitiveTextRedactor.installFieldRegistry(
+                SensitiveFieldRegistry.of(
+                    target.activePlugin?.plugin?.sensitiveFields
+                        ?: SensitiveFieldPatterns.EMPTY,
+                ),
+            )
 
             val monitor = ShizukuStatusMonitor(appContext)
             monitor.start()
             val gateways = buildDeviceGateways(appContext, currentConfig, monitor)
-            val playback = buildSearchAndPlayback(currentConfig, gateways.composite)
+            val playback = buildSearchAndPlayback(
+                currentConfig,
+                gateways.composite,
+                target.activePlugin?.plugin,
+            )
             val statusProvider = buildStatusProvider(repository, monitor)
             statusProviderRef = statusProvider
             val auditLogger = FileAuditLogger(
@@ -301,6 +316,7 @@ object TvAgentRuntime {
     private fun buildSearchAndPlayback(
         config: TvAgentConfig,
         device: DeviceGateway,
+        activePlugin: TvAppPlugin?,
     ): SearchAndPlayback {
         val searchGateway = RemoteThenUiSearchGateway(
             transport = HttpUrlConnectionSearchTransport(),
@@ -317,12 +333,8 @@ object TvAgentRuntime {
             clock = RealClock(),
             targetPackageName = config.targetPackageName,
         )
-        val orchestrator = PlaybackOrchestrator(
-            device = dependencies.device,
-            searchGateway = dependencies.searchGateway,
-            clock = dependencies.clock,
-            targetPackageName = dependencies.targetPackageName,
-        )
+        // 播放编排端口由激活插件提供；未激活或插件无播放能力时为 null。
+        val orchestrator = activePlugin?.playbackOrchestratorPort(dependencies)
         return SearchAndPlayback(
             searchGateway = searchGateway,
             orchestrator = orchestrator,
@@ -363,7 +375,7 @@ object TvAgentRuntime {
         settingsRepository: SettingsRepository,
         deviceGateway: DeviceGateway,
         searchGateway: RemoteThenUiSearchGateway,
-        playbackOrchestrator: PlaybackOrchestrator,
+        playbackOrchestrator: PlaybackOrchestratorPort?,
         statusProvider: RuntimeStatusProvider,
         accessibilityEnabler: SettingsAccessibilityEnabler,
         taskCache: TaskCache?,
@@ -480,9 +492,9 @@ object TvAgentRuntime {
         val accessibilityEnabler: SettingsAccessibilityEnabler,
     )
 
-    /** 搜索网关与播放编排的配对结果。 */
+    /** 搜索网关与播放编排端口的配对结果。 */
     private data class SearchAndPlayback(
         val searchGateway: RemoteThenUiSearchGateway,
-        val orchestrator: PlaybackOrchestrator,
+        val orchestrator: PlaybackOrchestratorPort?,
     )
 }
