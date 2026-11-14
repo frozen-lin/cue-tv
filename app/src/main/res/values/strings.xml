@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ohMyTV</string>
+    <string name="app_name">Cue</string>
     <string name="pair_scan_hint">用手机扫描二维码，无需安装 App</string>
     <string name="address_unknown">未获取到局域网 IP，请检查网络连接</string>
     <string name="address_unavailable">访问地址：不可用</string>
@@ -17,9 +17,9 @@
     <string name="shizuku_activation_format">激活命令：\nadb connect %1$s:5555\nadb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh</string>
     <string name="last_text_none">最近收到：暂无</string>
     <string name="last_text_format">最近收到：%1$s</string>
-    <string name="notification_channel_name">ohMyTV 服务</string>
+    <string name="notification_channel_name">Cue 服务</string>
     <string name="notification_channel_description">在局域网内提供手机配对与文字控制服务</string>
-    <string name="notification_title">ohMyTV</string>
+    <string name="notification_title">Cue</string>
     <string name="notification_text">局域网服务运行中，等待手机连接</string>
     <string name="notification_text_boot">电视已重启，请在设置页重新激活 Shizuku</string>
     <string name="settings_open">设置与自检</string>
@@ -48,6 +48,6 @@
     <string name="settings_test_failed">测试失败</string>
     <string name="settings_incomplete">base_url、API Key 和模型都不能为空</string>
     <string name="settings_invalid_url">base_url 必须以 http:// 或 https:// 开头</string>
-    <string name="accessibility_service_label">ohMyTV 无障碍控制</string>
+    <string name="accessibility_service_label">Cue 无障碍控制</string>
     <string name="accessibility_service_description">读取当前界面的节点树，并按已配对手机的指令点击节点、返回和回到主页。界面文本只会发送给已配对的手机，不会上传到互联网。不会记录键盘输入。</string>
 </resources>

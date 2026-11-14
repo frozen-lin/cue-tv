@@ -29,7 +29,7 @@ class AccessibilityDeviceGatewayTest {
 
         assertEquals(DeviceChannel.NONE, status.channel)
         assertFalse(status.available)
-        assertTrue(status.activationHint?.contains("无障碍") == true)
+        assertTrue(status.activationHint?.contains("Cue 无障碍控制") == true)
     }
 
     @Test

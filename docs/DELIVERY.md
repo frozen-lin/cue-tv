@@ -24,7 +24,7 @@ adb connect <TV_IP>:5555
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-安装后启动“ohMyTV”：
+安装后启动“Cue”：
 
 1. App 启动前台服务，显示二维码和访问地址，例如 `http://<TV_IP>:8080/?pair=<一次性令牌>`。
 2. 如果地址显示“不可用”，检查电视网络连接和 Wi-Fi 状态。
@@ -54,12 +54,12 @@ adb shell settings put secure enabled_accessibility_services com.ohmytv.agent/co
 adb shell settings put secure accessibility_enabled 1
 ```
 
-验证：`adb shell dumpsys accessibility` 的 `Bound services` 中出现 `label=ohMyTV 无障碍控制`。
+验证：`adb shell dumpsys accessibility` 的 `Bound services` 中出现 `label=Cue 无障碍控制`。
 关闭：`adb shell settings put secure accessibility_enabled 0`。
 
 未授权 WRITE_SECURE_SETTINGS 时，手机页面的按钮会回退到 Shizuku 通道执行同样的写入；Shizuku 也不可用时返回具体引导。
 
-其他固件若有 UI 入口，路径为电视“设置” -> “无障碍” -> “ohMyTV 无障碍控制” -> 启用；App 内不要依赖 `ACTION_ACCESSIBILITY_SETTINGS` 跳转（该固件无法解析，会 `ActivityNotFoundException`）。
+其他固件若有 UI 入口，路径为电视“设置” -> “无障碍” -> “Cue 无障碍控制” -> 启用；App 内不要依赖 `ACTION_ACCESSIBILITY_SETTINGS` 跳转（该固件无法解析，会 `ActivityNotFoundException`）。
 
 启用后 App 可以：
 

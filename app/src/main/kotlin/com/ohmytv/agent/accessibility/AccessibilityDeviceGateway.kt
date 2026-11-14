@@ -23,7 +23,7 @@ private const val MAX_ANCESTOR_DEPTH = 8
 
 internal const val ACCESSIBILITY_DISABLED_MESSAGE = "无障碍服务未启用"
 internal const val ACCESSIBILITY_ACTIVATION_HINT =
-    "在电视上打开 设置 > 无障碍 > ohMyTV 无障碍控制，开启服务后回到本页重试。"
+    "在电视上打开 设置 > 无障碍 > Cue 无障碍控制，开启服务后回到本页重试。"
 
 /**
  * 纯无障碍控制通道。
