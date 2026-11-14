@@ -1,25 +1,36 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.asr.AsrConfig
+import com.ohmytv.core.asr.AsrErrorCode
+import com.ohmytv.core.asr.AsrException
+import com.ohmytv.core.asr.AsrRequest
+import com.ohmytv.core.asr.AsrResult
 import com.ohmytv.core.asr.AsrSettingsRepository
 import com.ohmytv.core.asr.AsrSnapshot
 import com.ohmytv.core.asr.AsrStore
 import com.ohmytv.core.asr.DefaultAsrSettingsRepository
 import com.ohmytv.core.settings.ProfileCipher
+import com.ohmytv.testkit.FakeAsrClient
 import com.ohmytv.server.routes.AsrWriteRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.PartData
 import io.ktor.http.contentType
+import io.ktor.http.headers
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.core.ByteReadPacket
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -213,6 +224,147 @@ class AsrRoutesTest {
         assertTrue(response.bodyAsText().contains("保存失败"))
     }
 
+    @Test
+    fun `POST 音频返回识别文字并记录请求`() = testApplication {
+        val asr = FakeAsrClient().apply { enqueue(AsrResult("搜索庆余年")) }
+        val controller = startAgent(asrClient = asr)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+        val audio = ByteArray(3_200) { (it % 256).toByte() }
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(audio))
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("搜索庆余年", json["text"]!!.jsonPrimitive.content)
+        assertEquals(listOf(AsrRequest(audio)), asr.requests)
+    }
+
+    @Test
+    fun `未认证提交音频返回 401`() = testApplication {
+        startAgent(asrClient = FakeAsrClient())
+
+        val response = pairingClient().post("/api/asr") {
+            setBody(asrBody(ByteArray(1_600)))
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `未注入 AsrClient 返回 503 未配置`() = testApplication {
+        val controller = startAgent()
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(1_600)))
+        }
+
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+        val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("ASR_NOT_CONFIGURED", json["code"]!!.jsonPrimitive.content)
+        assertTrue(response.bodyAsText().contains("未配置"))
+    }
+
+    @Test
+    fun `音频超过 30 秒返回 413`() = testApplication {
+        val controller = startAgent(asrClient = FakeAsrClient())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(960_001)))
+        }
+
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+        assertTrue(response.bodyAsText().contains("30 秒"))
+    }
+
+    @Test
+    fun `请求体超过 Content-Length 上限返回 413`() = testApplication {
+        val controller = startAgent(asrClient = FakeAsrClient())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(1_300_000)))
+        }
+
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+        assertTrue(response.bodyAsText().contains("请求体过大"))
+    }
+
+    @Test
+    fun `缺少音频分片返回 400`() = testApplication {
+        val controller = startAgent(asrClient = FakeAsrClient())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(MultiPartFormDataContent(formData { append("note", "hello") }))
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("缺少音频"))
+    }
+
+    @Test
+    fun `非 multipart 请求返回 415`() = testApplication {
+        val controller = startAgent(asrClient = FakeAsrClient())
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }
+
+        assertEquals(HttpStatusCode.UnsupportedMediaType, response.status)
+    }
+
+    @Test
+    fun `AsrClient 未配置密钥返回 503 且不泄露密钥`() = testApplication {
+        val asr = FakeAsrClient().apply {
+            failWith(AsrErrorCode.NOT_CONFIGURED, "未配置语音识别，请在网页端填写腾讯云密钥")
+        }
+        val controller = startAgent(asrClient = asr)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(1_600)))
+        }
+
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+        val body = response.bodyAsText()
+        assertFalse(body.contains(secretId))
+        assertFalse(body.contains(secretKey))
+        val json = Json.parseToJsonElement(body).jsonObject
+        assertEquals("ASR_NOT_CONFIGURED", json["code"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `AsrClient 超时返回 504`() = testApplication {
+        val asr = FakeAsrClient().apply { failWith(AsrErrorCode.TIMEOUT) }
+        val controller = startAgent(asrClient = asr)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(1_600)))
+        }
+
+        assertEquals(HttpStatusCode.GatewayTimeout, response.status)
+    }
+
+    @Test
+    fun `AsrClient 限流返回 429`() = testApplication {
+        val asr = FakeAsrClient().apply { failWith(AsrErrorCode.RATE_LIMITED) }
+        val controller = startAgent(asrClient = asr)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = authorizedClient(cookie).post("/api/asr") {
+            setBody(asrBody(ByteArray(1_600)))
+        }
+
+        assertEquals(HttpStatusCode.TooManyRequests, response.status)
+    }
+
     private fun newRepository(): DefaultAsrSettingsRepository =
         DefaultAsrSettingsRepository(InMemoryAsrStore(), ReversingProfileCipher())
 
@@ -228,6 +380,22 @@ class AsrRoutesTest {
         contentType(ContentType.Application.Json)
         setBody(body)
     }
+
+    private fun asrBody(audio: ByteArray): MultiPartFormDataContent = MultiPartFormDataContent(
+        listOf(
+            PartData.FileItem(
+                provider = { ByteReadPacket(audio) },
+                dispose = {},
+                partHeaders = headers {
+                    append(
+                        HttpHeaders.ContentDisposition,
+                        "form-data; name=\"audio\"; filename=\"audio.pcm\"",
+                    )
+                    append(HttpHeaders.ContentType, "application/octet-stream")
+                },
+            ),
+        ),
+    )
 
     private class InMemoryAsrStore : AsrStore {
         private var snapshot: AsrSnapshot = AsrSnapshot()

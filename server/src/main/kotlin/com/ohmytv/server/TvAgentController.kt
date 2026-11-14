@@ -6,6 +6,7 @@ import com.ohmytv.server.support.UnauthenticatedConnectionLimiter
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrSettingsRepository
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.NoopAuditLogger
@@ -125,6 +126,8 @@ class TvAgentController(
     val profileRepository: ProfileRepository? = null,
     /** 单份语音识别配置仓库；为 null 时 /api/asr 返回 503。 */
     val asrSettingsRepository: AsrSettingsRepository? = null,
+    /** 语音识别客户端；为 null 时 POST /api/asr 返回 503。 */
+    val asrClient: AsrClient? = null,
     /** 模型目录服务；测试可注入假实现。 */
     modelCatalog: ModelCatalogGateway? = null,
     /** Android 层提供的 Shizuku、无障碍、包名和网络状态。 */
