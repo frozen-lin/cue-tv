@@ -1,0 +1,268 @@
+{
+    "client": {
+        "answer": {
+            "type": "answer",
+            "id": "question-1",
+            "answer": "第一季"
+        },
+        "auth": {
+            "type": "auth",
+            "session": "tv-session-0123456789"
+        },
+        "cancel": {
+            "type": "cancel"
+        },
+        "confirm": {
+            "type": "confirm",
+            "id": "confirm-1",
+            "approved": true
+        },
+        "device": {
+            "type": "device",
+            "action": "set_text",
+            "nodeId": "0.2.1",
+            "packageName": "com.fongmi.android.tv",
+            "key": "title",
+            "text": "庆余年",
+            "submit": true,
+            "expectedText": "搜索",
+            "expectedResourceId": "search_input",
+            "expectedBounds": {
+                "left": 10,
+                "top": 20,
+                "right": 300,
+                "bottom": 80
+            },
+            "x": 100,
+            "y": 200,
+            "count": 2,
+            "direction": "up",
+            "durationMs": 500,
+            "reason": "搜索"
+        },
+        "play": {
+            "type": "play",
+            "keyword": "庆余年",
+            "cardNodeId": "0.1.2",
+            "cardTitle": "庆余年",
+            "cardSource": "天堂影院",
+            "episode": 3,
+            "fullscreen": false
+        },
+        "playback_action": {
+            "type": "playback_action",
+            "action": "volume_up"
+        },
+        "search": {
+            "type": "search",
+            "keyword": "庆余年"
+        },
+        "text": {
+            "type": "text",
+            "text": "播放庆余年"
+        }
+    },
+    "server": {
+        "action_result": {
+            "type": "action_result",
+            "action": "tap",
+            "success": true,
+            "error": null
+        },
+        "agent_step": {
+            "type": "agent_step",
+            "step": 2,
+            "thought": "需要打开详情页",
+            "tool": "device_tap",
+            "summary": "点击详情卡片",
+            "outcome": "A",
+            "mediaState": {
+                "playbackState": "playing",
+                "positionMs": null,
+                "durationMs": null,
+                "volume": null
+            },
+            "path": "slow_path",
+            "cacheStatus": "slow_path"
+        },
+        "confirm_request": {
+            "type": "confirm_request",
+            "id": "confirm-1",
+            "action": "安装应用",
+            "reason": "危险动作需要用户确认"
+        },
+        "confirm_result": {
+            "type": "confirm_result",
+            "id": "confirm-1",
+            "result": "approved",
+            "approved": true,
+            "action": "安装应用"
+        },
+        "device_status": {
+            "type": "device_status",
+            "status": {
+                "channel": "accessibility",
+                "available": true,
+                "capabilities": {
+                    "observe": true,
+                    "tap": true,
+                    "setText": true,
+                    "pressKey": true,
+                    "launchApp": true,
+                    "screenshot": true,
+                    "mediaState": true,
+                    "dumpUi": true,
+                    "swipe": true
+                },
+                "message": "无障碍已连接",
+                "activationHint": "无需激活",
+                "targetPackageName": "com.fongmi.android.tv",
+                "shizukuState": "ready",
+                "screenWidth": 1920,
+                "screenHeight": 1080
+            }
+        },
+        "error": {
+            "type": "error",
+            "message": "LLM 未配置",
+            "code": "LLM_NOT_CONFIGURED"
+        },
+        "media_state": {
+            "type": "media_state",
+            "mediaState": {
+                "playbackState": "playing",
+                "positionMs": 12000,
+                "durationMs": 3600000,
+                "volume": 80
+            }
+        },
+        "observation": {
+            "type": "observation",
+            "observation": {
+                "packageName": "com.fongmi.android.tv",
+                "nodes": [
+                    {
+                        "nodeId": "0",
+                        "depth": 0,
+                        "text": null,
+                        "contentDescription": null,
+                        "resourceId": null,
+                        "className": "android.widget.FrameLayout",
+                        "bounds": {
+                            "left": 0,
+                            "top": 0,
+                            "right": 1920,
+                            "bottom": 1080
+                        },
+                        "clickable": false,
+                        "focused": false
+                    },
+                    {
+                        "nodeId": "0.1",
+                        "depth": 1,
+                        "text": "庆余年",
+                        "contentDescription": null,
+                        "resourceId": "title",
+                        "className": "android.widget.TextView",
+                        "bounds": {
+                            "left": 1,
+                            "top": 2,
+                            "right": 3,
+                            "bottom": 4
+                        },
+                        "clickable": true,
+                        "focused": true
+                    }
+                ],
+                "timestampMs": 1700000000000,
+                "truncated": false,
+                "error": null
+            }
+        },
+        "playback_state": {
+            "type": "playback_state",
+            "state": {
+                "step": "playing",
+                "success": true,
+                "message": null,
+                "title": "庆余年",
+                "source": "天堂影院",
+                "episode": 3,
+                "fullscreen": true,
+                "mediaState": {
+                    "playbackState": "playing",
+                    "positionMs": 12000,
+                    "durationMs": 3600000,
+                    "volume": 80
+                },
+                "errorCode": null,
+                "error": null,
+                "suggestion": null,
+                "fastForwardSupported": null,
+                "attemptedSources": [
+                    {
+                        "source": "天空影院",
+                        "success": false,
+                        "skipped": true,
+                        "reason": "BLACK_SCREEN",
+                        "message": "黑屏"
+                    }
+                ],
+                "finalSource": "天堂影院"
+            }
+        },
+        "question_request": {
+            "type": "question_request",
+            "id": "question-1",
+            "question": "看哪一季？",
+            "defaultValue": "第一季"
+        },
+        "screenshot": {
+            "type": "screenshot",
+            "screenshot": {
+                "mimeType": "image/png",
+                "dataBase64": "aGVsbG8=",
+                "isBlack": false,
+                "reason": "verify_playback",
+                "error": null
+            }
+        },
+        "search_result": {
+            "type": "search_result",
+            "result": {
+                "success": true,
+                "keyword": "庆余年",
+                "resultCount": 2,
+                "totalSources": 3,
+                "cards": [
+                    {
+                        "title": "庆余年",
+                        "source": "天堂影院",
+                        "note": "更新至第 30 集",
+                        "nodeId": "0.1.2"
+                    }
+                ],
+                "fallbackUsed": false,
+                "source": "remote",
+                "errorCode": null,
+                "error": null,
+                "suggestion": null
+            }
+        },
+        "state": {
+            "type": "state",
+            "state": "running",
+            "detail": "正在搜索"
+        },
+        "task_done": {
+            "type": "task_done",
+            "summary": "已开始播放《庆余年》第 3 集"
+        },
+        "task_status": {
+            "type": "task_status",
+            "state": "playback",
+            "detail": "正在起播",
+            "updatedAtMillis": 1700000000000
+        }
+    }
+}

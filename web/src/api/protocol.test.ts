@@ -21,4 +21,9 @@ describe('parseServerMessage', () => {
     expect(parseServerMessage('[]')).toBeNull()
     expect(parseServerMessage('"text"')).toBeNull()
   })
+
+  it('拒绝未知 type，避免坏消息进入后续分支', () => {
+    expect(parseServerMessage('{"type":"unknown_type","foo":1}')).toBeNull()
+    expect(parseServerMessage('{"type":"STATE","state":"connected"}')).toBeNull()
+  })
 })

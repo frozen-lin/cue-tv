@@ -216,6 +216,23 @@ export type ClientMessage =
   | ClientAnswerMessage
   | ClientCancelMessage
 
+/**
+ * 已知客户端消息 type 集合，与 protocol 模块的 golden fixture 对应。
+ * auth 由 httpOnly 会话 Cookie 替代，不在网页发送范围内。
+ */
+export const CLIENT_MESSAGE_TYPES = [
+  'text',
+  'search',
+  'play',
+  'playback_action',
+  'device',
+  'confirm',
+  'answer',
+  'cancel',
+] as const
+
+export type ClientMessageTypeName = (typeof CLIENT_MESSAGE_TYPES)[number]
+
 interface ServerMessageBase {
   type: string
 }
@@ -332,9 +349,34 @@ export type ServerMessage =
   | ServerSearchResultMessage
   | ServerPlaybackStateMessage
 
+/** 已知服务端消息 type 集合，与 protocol 模块的 golden fixture 对应。 */
+export const SERVER_MESSAGE_TYPES = [
+  'state',
+  'confirm_request',
+  'question_request',
+  'confirm_result',
+  'task_done',
+  'task_status',
+  'error',
+  'agent_step',
+  'device_status',
+  'observation',
+  'action_result',
+  'screenshot',
+  'media_state',
+  'search_result',
+  'playback_state',
+] as const
+
+export type ServerMessageTypeName = (typeof SERVER_MESSAGE_TYPES)[number]
+
+function isServerMessageTypeName(value: string): value is ServerMessageTypeName {
+  return (SERVER_MESSAGE_TYPES as readonly string[]).includes(value)
+}
+
 /**
- * 解析服务端文本帧。无法解析或缺少 type 时返回 null，
- * 避免一条坏消息打断整个连接。
+ * 解析服务端文本帧。无法解析、缺少 type 或 type 未知时返回 null，
+ * 避免未知类型的坏消息进入后续处理分支。
  */
 export function parseServerMessage(raw: string): ServerMessage | null {
   try {
@@ -343,7 +385,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       return null
     }
     const type = (parsed as { type?: unknown }).type
-    if (typeof type !== 'string' || type.length === 0) {
+    if (typeof type !== 'string' || !isServerMessageTypeName(type)) {
       return null
     }
     return parsed as ServerMessage

@@ -152,9 +152,16 @@ export function handleServerMessage(message: ServerMessage): void {
       }
       break
     }
-    default:
+    default: {
+      assertNeverServerMessage(message)
       break
+    }
   }
+}
+
+/** 编译期穷尽性检查：新增 ServerMessage 成员时必须在此处处理。 */
+function assertNeverServerMessage(message: never): void {
+  throw new Error(`未处理的服务端消息：${JSON.stringify(message)}`)
 }
 
 function handleStateMessage(state: string, detail: string): void {

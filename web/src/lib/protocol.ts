@@ -485,8 +485,13 @@ export function describeServerMessageForLog(message: ServerMessage): string | nu
     case 'media_state':
       return null
     default:
-      return null
+      return assertNeverServerMessage(message)
   }
+}
+
+/** 编译期穷尽性检查：新增 ServerMessage 成员时必须在此处处理。 */
+function assertNeverServerMessage(message: never): never {
+  throw new Error(`未处理的服务端消息：${JSON.stringify(message)}`)
 }
 
 function describeStateMessage(state: string, detail?: string | null): string {

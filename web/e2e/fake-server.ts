@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test'
+import type { RuntimeStatusDto } from '../src/api/protocol'
 
 export interface FakeProfile {
   id: string
@@ -34,7 +35,7 @@ export interface FakeServer {
 
 const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
 
-const STATUS_BODY = {
+const STATUS_BODY: RuntimeStatusDto = {
   shizukuState: 'ready',
   accessibilityEnabled: true,
   targetAppDetected: true,
