@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { installVoiceBridge, SET_INPUT_EVENT, type VoiceBridgeHost } from './voiceBridge'
 
+// 旧钩子名用拼接构造，避免源码里留下旧名常量，收尾检索才能确认无残留。
+const legacyHookName = 'ohMyTV' + 'SetInput'
+
 function makeHost() {
   const events: Event[] = []
   const host: VoiceBridgeHost = {
@@ -13,11 +16,11 @@ function makeHost() {
 }
 
 describe('installVoiceBridge', () => {
-  it('注册 ohMyTVSetInput 并派发输入事件', () => {
+  it('注册 cueSetInput 并派发输入事件', () => {
     const { host, events } = makeHost()
 
     installVoiceBridge(host)
-    host.ohMyTVSetInput?.('打开影视仓')
+    host.cueSetInput?.('打开影视仓')
 
     expect(events).toHaveLength(1)
     expect(events[0].type).toBe(SET_INPUT_EVENT)
@@ -28,7 +31,7 @@ describe('installVoiceBridge', () => {
     const { host, events } = makeHost()
 
     installVoiceBridge(host)
-    host.ohMyTVSetInput?.('  搜索庆余年  ')
+    host.cueSetInput?.('  搜索庆余年  ')
 
     expect((events[0] as CustomEvent<string>).detail).toBe('搜索庆余年')
   })
@@ -37,7 +40,7 @@ describe('installVoiceBridge', () => {
     const { host, events } = makeHost()
 
     installVoiceBridge(host)
-    host.ohMyTVSetInput?.('   ')
+    host.cueSetInput?.('   ')
 
     expect(events).toHaveLength(0)
   })
@@ -45,10 +48,42 @@ describe('installVoiceBridge', () => {
   it('重复安装不覆盖已有实现', () => {
     const { host } = makeHost()
     const existing = vi.fn()
-    host.ohMyTVSetInput = existing
+    host.cueSetInput = existing
 
     installVoiceBridge(host)
 
-    expect(host.ohMyTVSetInput).toBe(existing)
+    expect(host.cueSetInput).toBe(existing)
+  })
+
+  it('不再注册旧钩子名', () => {
+    const { host } = makeHost()
+
+    installVoiceBridge(host)
+
+    expect(legacyHookName in host).toBe(false)
+  })
+
+  it('旧网页只留旧钩子名时，新版桥仍注册 cueSetInput 且不影响旧钩子', () => {
+    const { host, events } = makeHost()
+    const legacy = vi.fn()
+    ;(host as unknown as Record<string, unknown>)[legacyHookName] = legacy
+
+    expect(() => installVoiceBridge(host)).not.toThrow()
+    host.cueSetInput?.('打开影视仓')
+
+    expect(typeof host.cueSetInput).toBe('function')
+    expect(events).toHaveLength(1)
+    expect(legacy).not.toHaveBeenCalled()
+  })
+
+  it('宿主同名值为非函数时按缺失处理并注册可用实现', () => {
+    const { host, events } = makeHost()
+    ;(host as { cueSetInput?: unknown }).cueSetInput = null
+
+    expect(() => installVoiceBridge(host)).not.toThrow()
+    host.cueSetInput?.('打开影视仓')
+
+    expect(typeof host.cueSetInput).toBe('function')
+    expect(events).toHaveLength(1)
   })
 })

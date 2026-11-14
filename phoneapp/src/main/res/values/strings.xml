@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ohMyTV</string>
+    <string name="app_name">Cue</string>
     <string name="pairing_title">配对电视</string>
     <string name="pairing_hint">扫描电视屏幕上的二维码完成配对</string>
     <string name="scan_qr">扫码配对</string>

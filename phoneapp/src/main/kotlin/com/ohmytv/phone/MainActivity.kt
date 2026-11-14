@@ -37,7 +37,7 @@ import org.json.JSONObject
  *
  * 用 WebView 加载电视端的现有网页，额外提供一个原生语音按钮：
  * 按住录音、松手后原生 POST 到 TV 端 `/api/asr`，把识别文字通过
- * window.ohMyTVSetInput 注入网页输入框，由网页按原有逻辑发送。
+ * window.cueSetInput 注入网页输入框，由网页按原有逻辑发送。
  *
  * 未配置 ASR key 时提示改用输入法语音键；未安装本 App 时，网页输入框可直接使用输入法语音输入。
  */
@@ -332,7 +332,7 @@ class MainActivity : AppCompatActivity() {
             pendingText = text
             return
         }
-        val js = "window.ohMyTVSetInput && window.ohMyTVSetInput(${JSONObject.quote(text)})"
+        val js = "window.cueSetInput && window.cueSetInput(${JSONObject.quote(text)})"
         webView.evaluateJavascript(js, null)
     }
 
