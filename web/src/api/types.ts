@@ -51,6 +51,18 @@ export interface ProfileDraft {
   model: string
 }
 
+export interface AsrConfig {
+  provider: string
+  hasSecretId: boolean
+  hasSecretKey: boolean
+}
+
+export interface AsrDraft {
+  provider: string
+  secretId: string
+  secretKey: string
+}
+
 export interface ModelCatalogInput {
   /** 已保存档案 ID；非空时服务端使用档案中的端点和 Key。 */
   profileId?: string | null

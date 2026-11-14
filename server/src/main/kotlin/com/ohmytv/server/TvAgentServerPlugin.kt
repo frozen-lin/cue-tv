@@ -1,5 +1,6 @@
 package com.ohmytv.server
 import com.ohmytv.server.support.RealClock
+import com.ohmytv.server.routes.installAsrRoutes
 import com.ohmytv.server.routes.installConfigRoutes
 import com.ohmytv.server.routes.installModelRoutes
 import com.ohmytv.server.routes.installPluginRoutes
@@ -55,6 +56,7 @@ fun Application.installTvAgent(
         installWebSocketRoute(controller, config)
         installConfigRoutes(controller, config)
         installModelRoutes(controller, config)
+        installAsrRoutes(controller, config)
         installProfileRoutes(controller, config)
         installPluginRoutes(controller, config)
     }
