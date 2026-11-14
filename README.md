@@ -1,6 +1,6 @@
 # 电视语音代理（oh-my-tv-agent）
 
-在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。
+在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。定位与市场对照见 [定位声明](docs/POSITIONING.md)。
 
 ## 模块结构
 
@@ -130,6 +130,7 @@ npm run e2e
 ## 文档
 
 - 术语：`GLOSSARY.md`
+- 定位声明：`docs/POSITIONING.md`
 - 架构决策：`docs/adr/`
 - 交付与故障排查：`docs/DELIVERY.md`
 - 覆盖率：`docs/COVERAGE.md`
@@ -137,3 +138,9 @@ npm run e2e
 - 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`
 
 规格与工单以本地 Markdown 文件存放在 `.scratch/` 下，流程见 `docs/agents/issue-tracker.md`。
+
+## 特别鸣谢
+
+- [Mobile-Agent](https://github.com/X-PLUG/MobileAgent)（阿里通义实验室 mPLUG 团队）：多智能体 GUI 操作的设计范式——规划、进度管理、反思与记忆——深刻影响了本项目的 Agent 循环与 Reflector 设计。
+- [肉包 Roubao](https://github.com/Turbo1123/roubao)（开源 AI 手机自动化助手）：用 Kotlin 重写 MobileAgent 框架、以 Shizuku 获取系统级权限，完整验证了「设备本地执行 Agent」这条技术路线；本项目的 TV 端形态由此而来。
+- [Shizuku](https://github.com/RikkaApps/Shizuku)（RikkaApps）：让普通应用无需 Root 获得 ADB 级权限，本项目的方向键、截图与媒体状态等系统能力都建立在它之上；本项目固定使用 13.1.0 版本（之后的版本将 `newProcess` 改为私有）。

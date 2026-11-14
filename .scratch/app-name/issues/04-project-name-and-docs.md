@@ -10,3 +10,4 @@
 - [ ] 术语表条目格式与既有条目一致，不含实现细节
 - [ ] 旧名检索仅剩 `.scratch/app-name/` 与历史工单 13
 - [ ] README 标题使用完整写法
+- [ ] `docs/POSITIONING.md` 与 README 的定位描述同步更新
