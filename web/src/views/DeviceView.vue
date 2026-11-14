@@ -49,7 +49,7 @@ const {
 } = useApp()
 
 const diagnostics = [
-  { id: 'launch', label: '启动影视仓', icon: Play, capability: 'launchApp' },
+  { id: 'launch', label: '启动目标应用', icon: Play, capability: 'launchApp' },
   { id: 'observe', label: '读取界面', icon: Eye, capability: 'observe' },
   { id: 'screenshot', label: '截图', icon: Camera, capability: 'screenshot' },
   { id: 'dump', label: 'UI dump', icon: ListTree, capability: 'dumpUi' },

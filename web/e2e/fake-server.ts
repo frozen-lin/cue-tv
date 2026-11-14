@@ -26,6 +26,10 @@ export interface FakeServerOptions {
   /** 让档案写入请求返回指定状态码，用于验证 401/403/429 提示。 */
   saveStatus?: number
   saveError?: string
+  /** 覆盖 /api/plugin 响应；默认激活 tvbox 插件。 */
+  pluginResponse?: () => Record<string, unknown>
+  /** /api/plugin 的 HTTP 状态码，用于模拟接口尚未部署。 */
+  pluginStatus?: number
 }
 
 export interface FakeServer {
@@ -52,6 +56,17 @@ const STATUS_BODY: RuntimeStatusDto = {
   taskDetail: null,
   serverRunning: true,
   updatedAtMillis: 1,
+}
+
+/** 激活插件能力声明，与后端契约一致。 */
+const ACTIVE_PLUGIN = {
+  active: true,
+  plugin: {
+    id: 'tvbox',
+    displayName: '影视仓',
+    icon: 'tv',
+    capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
+  },
 }
 
 export function sampleProfile(overrides: Partial<FakeProfile> = {}): FakeProfile {
@@ -98,6 +113,11 @@ export async function installFakeServer(
 
     if (path === '/api/status' && method === 'GET') {
       return json(route, STATUS_BODY)
+    }
+
+    if (path === '/api/plugin' && method === 'GET') {
+      const body = options.pluginResponse?.() ?? ACTIVE_PLUGIN
+      return json(route, body, options.pluginStatus ?? 200)
     }
 
     if (path === '/api/accessibility/enable' && method === 'POST') {

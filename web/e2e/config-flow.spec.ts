@@ -351,12 +351,12 @@ test('Tab 切换后保留控制页未提交的输入', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '控制' })).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: '主导航' })
-  await page.getByLabel('对电视说').fill('打开影视仓搜索庆余年')
+  await page.getByLabel('对电视说').fill('搜索庆余年并播放')
   await nav.getByRole('button', { name: '设备', exact: true }).click()
   await expect(page.getByRole('heading', { name: '设备' })).toBeVisible()
 
   await nav.getByRole('button', { name: '控制', exact: true }).click()
-  await expect(page.getByLabel('对电视说')).toHaveValue('打开影视仓搜索庆余年')
+  await expect(page.getByLabel('对电视说')).toHaveValue('搜索庆余年并播放')
 })
 
 test('自定义端点创建档案', async ({ page }) => {

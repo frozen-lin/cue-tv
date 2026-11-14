@@ -32,7 +32,7 @@ export const ACTION_LABELS: Record<string, string> = {
   volup: '音量加',
   voldown: '音量减',
   fastforward: '快进',
-  launch: '启动影视仓',
+  launch: '启动目标应用',
   observe: '读取界面',
   screenshot: '截取电视画面',
   dump: '读取界面节点树',

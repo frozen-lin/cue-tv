@@ -9,6 +9,7 @@ import {
 } from '../../lib/protocol'
 import { refreshDeviceStatus, scheduleObservation } from './actions'
 import type { ClientStateSnapshot } from './client'
+import { refreshPluginStatus } from './plugin'
 import {
   refreshRuntimeStatus,
   startRuntimePolling,
@@ -47,6 +48,8 @@ export function handleConnectionState(snapshot: ClientStateSnapshot): void {
 
   if (snapshot.phase === 'connected') {
     void refreshRuntimeStatus()
+    // 重连可能落到另一台电视，插件能力声明需重新拉取。
+    void refreshPluginStatus()
     void refreshDeviceStatus()
     startRuntimePolling()
     return
