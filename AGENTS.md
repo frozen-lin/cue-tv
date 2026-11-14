@@ -197,7 +197,7 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
 - 不要在日志、审计、协议消息中写入密钥、令牌、播放地址等敏感信息。
 - 前端构建产物、`local.properties`、`docs/phase0-artifacts/`、`.scratch/tv-verify/` 不纳入版本控制。
 - MIUI TV 拒绝第三方应用启动前台服务；当前通过透明、不可触摸的画中画窗口保活，相关限制见 `docs/DELIVERY.md`。
-- 不提供 HTTPS、公网访问、多用户、多电视、TTS 或自动支付/登录。手机原生 App 仅作为可选的 WebView 壳（`phoneapp` 模块）提供语音按钮，不重写界面、不新增服务端接口。
+- 不提供 HTTPS、公网访问、多用户、多电视、TTS 或自动支付/登录。手机原生 App 仅作为可选的 WebView 壳（`phoneapp` 模块）提供语音按钮，不重写界面、不新增服务端接口。唯一例外：为语音识别新增 `/api/asr` 音频上传端点（见 ADR-0004）。
 
 ## 代码风格与提交
 
