@@ -139,6 +139,9 @@ class DefaultTaskCache(
         }
         val stale = staleEntries.first()
         return when {
+            stale.pluginId != environment.pluginId ->
+                "目标应用插件已变化"
+
             stale.targetAppVersion != environment.targetAppVersion ->
                 "目标应用版本已变化"
 

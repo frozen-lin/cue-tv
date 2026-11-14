@@ -54,7 +54,9 @@ object UiFingerprint {
         screenSize: ScreenSize?,
         targetPackageName: String?,
         targetAppVersion: String?,
+        pluginId: String? = null,
     ): TaskCacheEnvironment = TaskCacheEnvironment(
+        pluginId = pluginId,
         targetPackageName = targetPackageName ?: observation.packageName,
         targetAppVersion = targetAppVersion,
         uiFingerprint = compute(observation, screenSize),

@@ -58,7 +58,7 @@ class UiFingerprintTest {
     }
 
     @Test
-    fun `环境包含包名版本和屏幕信息`() {
+    fun `环境包含插件包名版本和屏幕信息`() {
         val page = observation(node("0.0", text = "首页", resourceId = "id/home"))
 
         val environment = UiFingerprint.environment(
@@ -66,12 +66,35 @@ class UiFingerprintTest {
             screenSize = screen,
             targetPackageName = "com.huawei.himovceie",
             targetAppVersion = "5.0.46",
+            pluginId = "tvbox",
         )
 
+        assertEquals("tvbox", environment.pluginId)
         assertEquals("com.huawei.himovceie", environment.targetPackageName)
         assertEquals("5.0.46", environment.targetAppVersion)
         assertEquals(1920, environment.screenWidth)
         assertEquals(1080, environment.screenHeight)
         assertTrue(environment.uiFingerprint!!.isNotBlank())
+    }
+
+    @Test
+    fun `插件 id 不同时环境不匹配`() {
+        val page = observation(node("0.0", text = "首页", resourceId = "id/home"))
+
+        val tvbox = UiFingerprint.environment(
+            observation = page,
+            screenSize = screen,
+            targetPackageName = "com.huawei.himovceie",
+            targetAppVersion = "5.0.46",
+            pluginId = "tvbox",
+        )
+        val otherPlugin = tvbox.copy(pluginId = "iqiyi")
+        val noPlugin = tvbox.copy(pluginId = null)
+
+        assertTrue(tvbox.matches(tvbox))
+        assertTrue(!tvbox.matches(otherPlugin))
+        // 旧缓存没有插件 id，新增插件 id 后必须自动失效。
+        assertTrue(!tvbox.matches(noPlugin))
+        assertTrue(!noPlugin.matches(tvbox))
     }
 }
