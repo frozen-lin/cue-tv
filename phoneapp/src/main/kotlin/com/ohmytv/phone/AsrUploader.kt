@@ -46,7 +46,7 @@ class AsrUploader {
     private fun cookieFor(baseUrl: String): String {
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
-        return cookieManager.getCookie(baseUrl).orEmpty()
+        return cookieManager.getCookie("$baseUrl/").orEmpty()
     }
 
     private fun writeMultipart(output: OutputStream, boundary: String, audio: ByteArray) {
