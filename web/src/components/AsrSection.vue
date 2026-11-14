@@ -74,6 +74,8 @@ async function submit() {
       <span>SecretKey：{{ config.hasSecretKey ? '已保存' : '未填写' }}</span>
     </div>
 
+    <p class="mt-2 text-[12px] text-faint">录音经电视转发至腾讯云识别，请知悉隐私路径。</p>
+
     <p v-if="error" class="mt-2 text-[12px] text-negative">{{ error }}</p>
 
     <div class="mt-3 space-y-3">
