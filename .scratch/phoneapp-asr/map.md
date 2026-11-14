@@ -24,6 +24,10 @@
 - [手机 App 录音交互](issues/05-prototype-phone-recording.md)：按住说话（方案 A）；原生 AudioRecord 采集 PCM、原生 HTTP POST /api/asr（Cookie 从 CookieManager 读）；30 秒上限、0.3 秒最短；原型在 .scratch/phoneapp-asr/proto/。
 - [ADR-0004 修订](issues/06-task-adr-0004-revision.md)：ADR-0004 改写为「可配置 ASR（BYOK、腾讯云、TV 端中转）为主路径、输入法兜底」；AGENTS.md 明确 /api/asr 为「不新增服务端接口」的唯一例外。
 
+- [网页配置 ASR key](issues/07-web-config-asr.md)：已实现。core AsrConfig/DefaultAsrSettingsRepository（ProfileCipher 独立别名加密），server GET/PUT /api/asr，web 配置区块；合并提交 a2ed1f4。
+- [TV 端 ASR 识别](issues/08-tv-asr-recognition.md)：已实现。core TencentAsrClient（TC3-HMAC-SHA256 + 可注入 HttpTransport），server POST /api/asr multipart 全链路，testkit FakeAsrClient；合并提交 f1e7367。
+- [手机录音上传注入](issues/09-phone-recording-upload.md)：已实现。core RecordingStateMachine/AsrLimits，phoneapp PcmAudioRecorder/AsrUploader/MainActivity 按住录音与失败重试；提交 9fe1706..3bc0b50。
+
 ## Not yet specified
 
 - 具体 ASR HTTP/SDK 集成代码细节（依赖选型与接口设计）
