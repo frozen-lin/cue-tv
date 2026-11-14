@@ -188,7 +188,7 @@ class SearchCommandTest {
 
         assertEquals(HttpStatusCode.OK, page.status)
         val body = webBundle()
-        assertTrue(body.contains("直接搜索影视仓"))
+        assertTrue(body.contains("例如：搜索庆余年并播放第一集"))
         assertTrue(body.contains("搜索结果"))
         assertTrue(body.contains("maxlength"))
         assertTrue(body.contains("100"))

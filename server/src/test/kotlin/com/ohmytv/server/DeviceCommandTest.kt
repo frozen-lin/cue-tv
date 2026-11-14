@@ -65,7 +65,7 @@ class DeviceCommandTest {
         assertTrue(body.contains("设备"))
         assertTrue(body.contains("遥控"))
         assertTrue(body.contains("运行状态"))
-        assertTrue(body.contains("启动影视仓"))
+        assertTrue(body.contains("启动目标应用"))
     }
 
     @Test
