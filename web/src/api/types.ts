@@ -1,5 +1,23 @@
 export type TabId = 'control' | 'device' | 'config' | 'log'
 
+/**
+ * 插件特性能力标识，与后端 /api/plugin 的 capabilities 字符串枚举一致。
+ * 后端可能新增取值，前端遇到未知值直接忽略，不报错。
+ */
+export type PluginCapability = 'search' | 'playback' | 'switchSource' | 'launchApp'
+
+const PLUGIN_CAPABILITIES: readonly PluginCapability[] = [
+  'search',
+  'playback',
+  'switchSource',
+  'launchApp',
+]
+
+/** 判断字符串是否为已支持的插件能力；未知能力一律按未支持处理。 */
+export function isPluginCapability(value: string): value is PluginCapability {
+  return (PLUGIN_CAPABILITIES as readonly string[]).includes(value)
+}
+
 export type ProviderGroup = 'domestic' | 'local' | 'custom'
 
 export interface ProviderPreset {

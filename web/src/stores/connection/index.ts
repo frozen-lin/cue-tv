@@ -16,6 +16,14 @@ import {
 } from './actions'
 import { startClient, stopClient } from './client'
 import { handleConnectionState, handleServerMessage } from './messages'
+import {
+  activePlugin,
+  pluginCapabilities,
+  pluginError,
+  pluginLoading,
+  pluginStatus,
+  refreshPluginStatus,
+} from './plugin'
 import { refreshRuntimeStatus, stopRuntimePolling } from './runtime'
 import {
   actionNotice,
@@ -59,6 +67,8 @@ function start(): void {
     onMessage: handleServerMessage,
     onStateChange: handleConnectionState,
   })
+  // 插件能力是纯 HTTP 拉取，不依赖 WebSocket：断线重连后仍需刷新。
+  void refreshPluginStatus()
   if (!unloadBound && typeof window !== 'undefined') {
     window.addEventListener('beforeunload', stop)
     unloadBound = true
@@ -103,6 +113,11 @@ export function useConnection() {
     accessibilityNotice,
     confirmRequest,
     questionRequest,
+    pluginStatus,
+    activePlugin,
+    pluginCapabilities,
+    pluginLoading,
+    pluginError,
     start,
     stop,
     sendTask,
@@ -120,5 +135,6 @@ export function useConnection() {
     refreshDeviceStatus,
     requestAccessibilityEnable,
     refreshRuntimeStatus,
+    refreshPluginStatus,
   }
 }
