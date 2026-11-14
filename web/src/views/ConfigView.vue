@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Plus } from 'lucide-vue-next'
+import AsrSection from '../components/AsrSection.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import ProviderGrid from './ProviderGrid.vue'
@@ -190,6 +191,8 @@ async function confirmDelete() {
         />
       </div>
     </template>
+
+    <AsrSection />
 
     <ProviderGrid
       v-if="view === 'providers'"
