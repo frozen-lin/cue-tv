@@ -27,6 +27,7 @@ import com.ohmytv.core.device.ShizukuDeviceGateway
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.net.LanIpProvider
+import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
@@ -40,7 +41,6 @@ import com.ohmytv.core.settings.LlmTestResult
 import com.ohmytv.core.settings.ProfileBackedSettingsRepository
 import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
-import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.vision.VisionClient
@@ -65,7 +65,6 @@ import java.io.File
 object TvAgentRuntime {
     private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
     private const val CACHE_FILE_NAME: String = "task-cache.json"
-    private val DEFAULT_TARGET_PACKAGE: String = TargetAppDetector.DEFAULT_CANDIDATES.first()
 
     private val lock = Any()
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -84,6 +83,10 @@ object TvAgentRuntime {
 
     @Volatile
     private var profileRepositoryRef: ProfileRepository? = null
+
+    /** 初始化时检测到的激活插件；状态层直接复用，避免每次快照重复查询。 */
+    @Volatile
+    private var activePluginRef: ActiveAppPlugin? = null
 
     @Volatile
     private var statusProviderRef: RuntimeStatusProvider? = null
@@ -141,22 +144,14 @@ object TvAgentRuntime {
             // 现有设置页和配置接口继续读写当前生效档案。
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
-            // 运行时发现影视仓包名和版本；检测失败回退默认包，状态页会提示。
-            // 插件注册表检测激活插件：命中即激活，未命中退化为纯通用 Agent。
+            // 插件注册表是目标应用身份检测的唯一入口：命中即激活，未命中显式降级为无目标应用。
             val pluginRegistry = AppPluginRegistry(listOf(TvBoxPlugin()))
             val activePlugin = runCatching {
                 pluginRegistry.detectActive(AndroidAppPackageProvider(appContext.packageManager))
             }.getOrNull()
-            val detection = runCatching {
-                TargetAppDetector.detect(
-                    AndroidAppPackageProvider(appContext.packageManager),
-                )
-            }.getOrNull()
-            val targetPackageName = activePlugin?.packageName
-                ?: detection
-                    ?.takeIf { it.detected }
-                    ?.packageName
-                ?: DEFAULT_TARGET_PACKAGE
+            activePluginRef = activePlugin
+            val targetPackageName = activePlugin?.packageName.orEmpty()
+            val remoteSearchPort = activePlugin?.plugin?.searchPort ?: 0
             // 包名检测只做 PackageManager 查询；Keystore 解密仍放到 IO，避免主线程 ANR。
             val currentConfig = TvAgentConfig(
                 extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
@@ -165,6 +160,7 @@ object TvAgentRuntime {
                     emptySet()
                 },
                 targetPackageName = targetPackageName,
+                remoteSearchPort = remoteSearchPort,
                 protectedPackageName = appContext.packageName,
             )
             configRef = currentConfig
@@ -207,7 +203,7 @@ object TvAgentRuntime {
             )
             val searchGateway = RemoteThenUiSearchGateway(
                 transport = HttpUrlConnectionSearchTransport(),
-                baseUrlProvider = DefaultSearchBaseUrlProvider(currentConfig.remoteSearchPort) {
+                baseUrlProvider = DefaultSearchBaseUrlProvider(activePlugin?.plugin?.searchPort) {
                     NetworkAddress.findLanIpv4()
                 },
                 // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
@@ -221,7 +217,8 @@ object TvAgentRuntime {
                 targetPackageName = currentConfig.targetPackageName,
             )
             val statusProvider = AndroidRuntimeStatusProvider(
-                context = appContext,
+                detectionProvider = { activePluginRef },
+                accessibilityEnabledProvider = { TvAccessibilityService.current() != null },
                 settingsRepository = repository,
                 controllerProvider = { controllerRef },
                 shizukuStateProvider = { monitor.state.value },
@@ -253,7 +250,7 @@ object TvAgentRuntime {
                 searchGateway = searchGateway,
                 playbackOrchestrator = playbackOrchestrator,
                 taskCache = taskCache,
-                targetAppVersion = detection?.versionName ?: targetAppVersion(appContext),
+                targetAppVersion = activePlugin?.versionName,
                 settingsRepository = repository,
                 profileRepository = profiles,
                 statusProvider = statusProvider,
@@ -381,12 +378,6 @@ object TvAgentRuntime {
     }
 
     fun isServerRunning(): Boolean = synchronized(lock) { server != null }
-
-    /** 目标应用版本用于缓存失效；读取失败时返回 null，缓存不做版本约束。 */
-    @Suppress("DEPRECATION")
-    private fun targetAppVersion(context: Context): String? = runCatching {
-        context.packageManager.getPackageInfo(config.targetPackageName, 0).versionName
-    }.getOrNull()
 
     private fun displaySize(context: Context): ScreenSize {
         val metrics = context.resources.displayMetrics

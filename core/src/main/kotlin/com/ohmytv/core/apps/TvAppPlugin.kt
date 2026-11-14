@@ -20,6 +20,13 @@ interface TvAppPlugin {
     /** 包名候选，按优先级排列；命中任一即视为该应用已安装。 */
     val packageCandidates: List<String>
 
+    /**
+     * 远程搜索服务端口；null 表示该应用不提供远程搜索能力。
+     *
+     * 端口属于应用身份知识，由插件自持，通用层与配置层不再写死。
+     */
+    val searchPort: Int? get() = null
+
     /** 应用操作知识，模型通过 app_guide 工具按需加载；为空表示无专属知识。 */
     val guide: String? get() = null
 

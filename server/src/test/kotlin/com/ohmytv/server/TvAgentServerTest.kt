@@ -402,7 +402,11 @@ internal fun ApplicationTestBuilder.startAgent(
     llmConfigTester: LlmConfigTester? = null,
     localConfirmationGate: com.ohmytv.core.agent.AgentConfirmationGate? = null,
     auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
-    config: TvAgentConfig = TvAgentConfig(authTimeoutMillis = authTimeoutMillis),
+    config: TvAgentConfig = TvAgentConfig(
+        authTimeoutMillis = authTimeoutMillis,
+        // 模拟生产装配：目标包名由激活插件注入，不再使用写死默认值。
+        targetPackageName = "com.huawei.himovceie",
+    ),
 ): TvAgentController {
     val controller = TvAgentController(
         clock = clock,

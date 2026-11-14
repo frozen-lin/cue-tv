@@ -61,7 +61,7 @@ object SettingsStatusPresenter {
             },
             level = if (status.accessibilityEnabled) StatusLevel.OK else StatusLevel.WARN,
         ),
-        StatusItem("影视仓", targetAppValue(status), targetAppLevel(status)),
+        StatusItem("目标应用", targetAppValue(status), targetAppLevel(status)),
         StatusItem("电视 IP", status.tvIp ?: "未获取到局域网 IP，请检查网络连接", ipLevel(status)),
         StatusItem("LLM 配置", llmValue(status), llmLevel(status)),
         StatusItem(
@@ -116,7 +116,7 @@ object SettingsStatusPresenter {
                 ?.takeIf { it.isNotBlank() }
                 ?.let { "\n当前回退控制目标：$it" }
                 .orEmpty()
-            return "未检测到影视仓，请确认已安装后重新检测$active"
+            return "未检测到目标应用，请确认已安装后重新检测$active"
         }
         val packageName = status.targetAppPackageName ?: "未知包名"
         val version = status.targetAppVersion?.takeIf { it.isNotBlank() } ?: "版本未知"

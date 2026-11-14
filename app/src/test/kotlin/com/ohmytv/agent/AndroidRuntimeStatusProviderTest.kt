@@ -1,9 +1,9 @@
 package com.ohmytv.agent
 
+import com.ohmytv.core.apps.ActiveAppPlugin
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.LanIpProvider
-import com.ohmytv.core.settings.AppPackageProvider
-import com.ohmytv.core.settings.InstalledApp
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
@@ -19,21 +19,19 @@ import kotlin.test.assertTrue
 
 class AndroidRuntimeStatusProviderTest {
 
-    private val installed = mapOf(
-        "com.huawei.himovceie" to InstalledApp(
-            packageName = "com.huawei.himovceie",
-            versionName = "5.0.46",
-            versionCode = 50046L,
-        ),
+    private val activePlugin = ActiveAppPlugin(
+        plugin = TvBoxPlugin(),
+        packageName = "com.huawei.himovceie",
+        versionName = "5.0.46",
     )
 
     @Test
-    fun `汇总包名版本网络与任务状态`() {
+    fun `汇总检测包名版本网络与任务状态`() {
         val clock = FakeClock()
         val controller = controller(clock)
         controller.updateTaskStatus("running", "第 2 步")
         val provider = provider(
-            packages = installed,
+            activePlugin = activePlugin,
             controller = controller,
             settings = LlmSettings("https://api.example.com/v1", "secret-key", "model-a"),
             clock = clock,
@@ -56,9 +54,9 @@ class AndroidRuntimeStatusProviderTest {
     }
 
     @Test
-    fun `检测不到影视仓时标记未检测到`() {
+    fun `未激活插件时标记未检测到`() {
         val provider = provider(
-            packages = emptyMap(),
+            activePlugin = null,
             controller = null,
             settings = null,
         )
@@ -76,9 +74,7 @@ class AndroidRuntimeStatusProviderTest {
     fun `控制器读取失败时仍返回基础状态`() {
         val clock = FakeClock()
         val provider = AndroidRuntimeStatusProvider(
-            packageProvider = object : AppPackageProvider {
-                override fun installedApp(packageName: String): InstalledApp? = null
-            },
+            detectionProvider = { null },
             accessibilityEnabledProvider = { false },
             settingsRepository = InMemorySettingsRepository(null),
             controllerProvider = { error("控制器尚未初始化") },
@@ -100,6 +96,24 @@ class AndroidRuntimeStatusProviderTest {
         assertEquals("idle", status.taskState)
     }
 
+    @Test
+    fun `检测结果变化时快照跟随注入值`() {
+        var current: ActiveAppPlugin? = null
+        val provider = provider(
+            activePlugin = null,
+            controller = null,
+            settings = null,
+            detectionProvider = { current },
+        )
+
+        assertFalse(provider.snapshot().targetAppDetected)
+
+        // 宿主重新检测后只需更新注入来源，快照立即可读到新结果。
+        current = activePlugin
+        assertTrue(provider.snapshot().targetAppDetected)
+        assertEquals("com.huawei.himovceie", provider.snapshot().targetAppPackageName)
+    }
+
     private fun controller(clock: FakeClock): TvAgentController = TvAgentController(
         clock = clock,
         config = TvAgentConfig(targetPackageName = "com.huawei.himovceie"),
@@ -108,14 +122,13 @@ class AndroidRuntimeStatusProviderTest {
     )
 
     private fun provider(
-        packages: Map<String, InstalledApp>,
+        activePlugin: ActiveAppPlugin?,
         controller: TvAgentController?,
         settings: LlmSettings?,
         clock: FakeClock = FakeClock(),
+        detectionProvider: () -> ActiveAppPlugin? = { activePlugin },
     ): AndroidRuntimeStatusProvider = AndroidRuntimeStatusProvider(
-        packageProvider = object : AppPackageProvider {
-            override fun installedApp(packageName: String): InstalledApp? = packages[packageName]
-        },
+        detectionProvider = detectionProvider,
         accessibilityEnabledProvider = { true },
         settingsRepository = InMemorySettingsRepository(settings),
         controllerProvider = { controller },

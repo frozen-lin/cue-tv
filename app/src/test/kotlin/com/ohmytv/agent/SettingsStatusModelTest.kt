@@ -28,10 +28,10 @@ class SettingsStatusModelTest {
         )
 
         val labels = items.map { it.label }
-        assertTrue(labels.containsAll(listOf("Shizuku", "无障碍", "影视仓", "电视 IP", "LLM 配置", "Agent", "服务", "当前任务")))
+        assertTrue(labels.containsAll(listOf("Shizuku", "无障碍", "目标应用", "电视 IP", "LLM 配置", "Agent", "服务", "当前任务")))
         assertEquals(StatusLevel.OK, items.first { it.label == "Shizuku" }.level)
-        assertEquals(StatusLevel.OK, items.first { it.label == "影视仓" }.level)
-        assertTrue(items.first { it.label == "影视仓" }.value.contains("5.0.46"))
+        assertEquals(StatusLevel.OK, items.first { it.label == "目标应用" }.level)
+        assertTrue(items.first { it.label == "目标应用" }.value.contains("5.0.46"))
     }
 
     @Test
