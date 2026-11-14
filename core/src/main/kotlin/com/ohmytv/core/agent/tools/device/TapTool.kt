@@ -36,8 +36,9 @@ internal class TapTool(
                 expectedText = node.displayText(),
                 expectedResourceId = node.resourceId,
                 expectedBounds = node.bounds,
+                expectedObservation = observation,
             )
-            return actionResult(NAME, result.success, result.error ?: "已点击节点 ${node.nodeId}")
+            return actionResult(NAME, result.success, result.error ?: result.reason ?: "已点击节点 ${node.nodeId}")
         }
 
         val x = arguments.intOrNull("x")
@@ -53,8 +54,8 @@ internal class TapTool(
         // 坐标必须命中当前观测中的节点，否则无法做危险操作分类，直接拒绝。
         observation.flattenNodes().firstOrNull { it.bounds.containsPoint(x, y) }
             ?: return failure(NAME, "无法定位坐标对应节点，请使用 nodeId")
-        val result = device.tap(x = x, y = y)
-        return actionResult(NAME, result.success, result.error ?: "已点击坐标 ($x, $y)")
+        val result = device.tap(x = x, y = y, expectedObservation = observation)
+        return actionResult(NAME, result.success, result.error ?: result.reason ?: "已点击坐标 ($x, $y)")
     }
 
     companion object {

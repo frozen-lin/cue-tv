@@ -482,6 +482,7 @@ internal class PlaybackScriptedGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         synchronized(recorded) {
             recorded += PlaybackDeviceAction.Tap(nodeId, expectedText)

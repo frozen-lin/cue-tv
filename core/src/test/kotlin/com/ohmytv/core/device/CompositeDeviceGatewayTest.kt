@@ -19,6 +19,7 @@ class CompositeDeviceGatewayTest {
             setText = true,
             pressKey = true,
             launchApp = true,
+            swipe = true,
         ),
         message = "无障碍通道已就绪",
     )
@@ -348,6 +349,49 @@ class CompositeDeviceGatewayTest {
     }
 
     @Test
+    fun `点击使用调用方提供的观测快照校验并路由`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = nodeObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+        val snapshot = nodeObservation.copy(source = DeviceChannel.ACCESSIBILITY)
+
+        val result = composite.tap(nodeId = "0.0", expectedObservation = snapshot)
+
+        assertTrue(result.success)
+        assertTrue(accessibility.calls.contains("tap:0.0"))
+        assertTrue(shizuku.calls.isEmpty())
+    }
+
+    @Test
+    fun `调用方快照缺少节点时拒绝点击`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus, observation = nodeObservation)
+        val composite = composite(shizuku, accessibility, { ShizukuState.NOT_RUNNING })
+
+        val result = composite.tap(
+            nodeId = "0.9",
+            expectedObservation = nodeObservation.copy(source = DeviceChannel.ACCESSIBILITY),
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("过期"))
+        assertTrue(accessibility.calls.none { it.startsWith("tap") })
+    }
+
+    @Test
+    fun `不支持的动作返回结构化原因`() = runBlocking {
+        val shizuku = FakeGateway(shizukuReadyStatus)
+        val accessibility = FakeGateway(accessibilityStatus.copy(available = false))
+        val composite = composite(shizuku, accessibility, { ShizukuState.READY })
+
+        val result = composite.setText("0.0", "庆余年", submit = false)
+
+        assertFalse(result.success)
+        assertTrue(result.unsupported)
+        assertNotNull(result.reason)
+    }
+
+    @Test
     fun `文本输入始终优先无障碍通道`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
         val accessibility = FakeGateway(accessibilityStatus, observation = editableObservation)
@@ -607,6 +651,7 @@ class CompositeDeviceGatewayTest {
             expectedText: String?,
             expectedResourceId: String?,
             expectedBounds: Bounds?,
+            expectedObservation: Observation?,
         ): ActionResult {
             calls += if (nodeId != null) "tap:$nodeId" else "tap:$x,$y"
             return ActionResult(success = true)

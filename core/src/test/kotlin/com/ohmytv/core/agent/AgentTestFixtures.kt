@@ -151,6 +151,7 @@ class StubDevice(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         actions += "tap:${nodeId ?: "$x,$y"}"
         return actionResult

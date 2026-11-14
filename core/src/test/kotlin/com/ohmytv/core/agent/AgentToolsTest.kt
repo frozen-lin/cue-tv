@@ -29,6 +29,7 @@ class AgentToolsTest {
         runner: RecordingPlaybackRunner = RecordingPlaybackRunner(),
         vision: VisionClient? = null,
         questionGate: AgentQuestionGate = UnavailableQuestionGate,
+        lastPlayback: () -> PlaybackResult? = { null },
     ): AgentTools = AgentTools(
         device = device,
         search = search,
@@ -39,6 +40,7 @@ class AgentToolsTest {
         vision = vision,
         questionGate = questionGate,
         activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+        lastPlayback = lastPlayback,
     )
 
     @Test
@@ -326,11 +328,13 @@ class AgentToolsTest {
                 episode = 2,
             ),
         )
-        val toolset = tools(runner = runner)
-        toolset.execute(
+        var lastPlayback: PlaybackResult? = null
+        val toolset = tools(runner = runner, lastPlayback = { lastPlayback })
+        val playResult = toolset.execute(
             toolCall("play", arguments("keyword" to stringArg("庆余年"), "episode" to intArg(2))),
             page,
         )
+        lastPlayback = playResult.playback
 
         val result = toolset.execute(toolCall("finish"), page)
         val terminal = assertIs<AgentTerminal.Finish>(result.terminal)

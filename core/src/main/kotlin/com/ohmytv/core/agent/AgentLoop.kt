@@ -20,6 +20,7 @@ import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmException
+import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.time.Clock
@@ -162,6 +163,8 @@ class AgentLoop(
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
+        // 最近一次起播结果由本循环持有，工具结果回传后更新，finish 通过 context lambda 读取。
+        var lastPlayback: PlaybackResult? = null
         val tools = AgentTools(
             device = device,
             search = search,
@@ -173,6 +176,7 @@ class AgentLoop(
             vision = visionClient,
             questionGate = questionGate,
             activePlugin = activePlugin,
+            lastPlayback = { lastPlayback },
         )
 
         // 第一步不强制观测：桌面等窗口可能读不到 UI 树，先让 LLM 用任务、
@@ -519,6 +523,7 @@ class AgentLoop(
             ) {
                 tools.execute(call, observation ?: Observation())
             } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
+            result.playback?.let { lastPlayback = it }
             auditLogger.log(
                 AuditEvent(
                     timestampMs = clock.nowMillis(),
