@@ -137,6 +137,7 @@ class ShizukuDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         readyError()?.let { return failure(it) }
         if (isProtected(lastObservedPackage)) {
@@ -167,8 +168,12 @@ class ShizukuDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
-    ): ActionResult =
-        failure("Shizuku 通道不支持文本输入，请启用无障碍服务")
+    ): ActionResult = ActionResult(
+        success = false,
+        error = "Shizuku 通道不支持文本输入，请启用无障碍服务",
+        unsupported = true,
+        reason = "text_input_requires_accessibility",
+    )
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult {
         readyError()?.let { return failure(it) }

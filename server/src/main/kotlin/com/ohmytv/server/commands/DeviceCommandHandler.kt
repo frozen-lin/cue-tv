@@ -287,7 +287,11 @@ internal class DeviceCommandHandler(
     }
 
     private fun com.ohmytv.core.device.ActionResult.toMessage(action: String): ServerMessage =
-        ServerMessage.ActionResult(action = action, success = success, error = error)
+        ServerMessage.ActionResult(
+            action = action,
+            success = success,
+            error = error ?: reason,
+        )
 
     private fun failure(action: String, message: String): ServerMessage =
         ServerMessage.ActionResult(action = action, success = false, error = message)

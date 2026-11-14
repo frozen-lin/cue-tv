@@ -32,6 +32,8 @@ class AgentTools(
     questionGate: AgentQuestionGate = UnavailableQuestionGate,
     /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
     activePlugin: TvAppPlugin? = null,
+    /** 读取 AgentLoop 当前持有的最近一次起播结果。 */
+    lastPlayback: () -> com.ohmytv.core.playback.PlaybackResult? = { null },
 ) {
     private val context = AgentToolContext(
         device = device,
@@ -44,6 +46,7 @@ class AgentTools(
         vision = vision,
         questionGate = questionGate,
         activePlugin = activePlugin,
+        lastPlayback = lastPlayback,
     )
 
     private val registry = AgentToolRegistry.create(context)

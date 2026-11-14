@@ -74,6 +74,7 @@ internal class SequencedObservationGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult = ActionResult(success = true)
 
     override suspend fun setText(
@@ -150,6 +151,7 @@ internal class FallbackDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         recorded += RecordedAction.Tap(nodeId)
         if (nodeId in failTapNodeIds) {

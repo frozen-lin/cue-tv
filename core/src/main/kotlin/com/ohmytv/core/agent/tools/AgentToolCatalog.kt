@@ -39,7 +39,7 @@ object AgentToolCatalog {
         AgentToolDefinition(MediaStateTool.SPEC) { MediaStateTool(it.device) },
         AgentToolDefinition(AskUserTool.SPEC) { AskUserTool(it.questionGate) },
         AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.activePlugin) },
-        AgentToolDefinition(FinishTool.SPEC) { FinishTool { it.lastPlayback } },
+        AgentToolDefinition(FinishTool.SPEC) { FinishTool(it.lastPlayback) },
         AgentToolDefinition(FailTool.SPEC) { FailTool() },
     )
 

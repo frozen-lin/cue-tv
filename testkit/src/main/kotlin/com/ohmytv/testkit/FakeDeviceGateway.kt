@@ -24,6 +24,7 @@ sealed interface DeviceAction {
         val expectedText: String? = null,
         val expectedResourceId: String? = null,
         val expectedBounds: Bounds? = null,
+        val expectedObservation: Observation? = null,
     ) : DeviceAction
 
     data class SetText(val nodeId: String, val text: String, val submit: Boolean) : DeviceAction
@@ -90,8 +91,17 @@ class FakeDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult = record(
-        DeviceAction.Tap(nodeId, x, y, expectedText, expectedResourceId, expectedBounds),
+        DeviceAction.Tap(
+            nodeId,
+            x,
+            y,
+            expectedText,
+            expectedResourceId,
+            expectedBounds,
+            expectedObservation,
+        ),
     )
 
     override suspend fun setText(

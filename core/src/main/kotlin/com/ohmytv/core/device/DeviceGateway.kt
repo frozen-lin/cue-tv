@@ -30,6 +30,8 @@ data class Observation(
     val truncated: Boolean = false,
     /** 读取失败时的结构化错误；为空表示读取成功。 */
     val error: String? = null,
+    /** 产生该快照的通道；点击时用于校验来源，默认未知。 */
+    val source: DeviceChannel? = null,
 )
 
 /** 截图结果。部分视频源使用 Surface 渲染时只能得到黑屏。 */
@@ -79,6 +81,10 @@ enum class SwipeDirection {
 data class ActionResult(
     val success: Boolean,
     val error: String? = null,
+    /** 当前通道不支持该动作；与执行失败区分，便于提示开启对应通道。 */
+    val unsupported: Boolean = false,
+    /** 不支持时的结构化原因，例如需要无障碍服务。 */
+    val reason: String? = null,
 )
 
 /** 屏幕尺寸，单位为像素。 */
@@ -119,6 +125,8 @@ data class DeviceStatus(
     val shizukuState: ShizukuState? = null,
     /** 已知屏幕尺寸，供坐标校验使用。 */
     val screenSize: ScreenSize? = null,
+    /** 无障碍通道是否可用；组合网关据此在 Shizuku 主通道下仍优先无障碍。 */
+    val accessibilityAvailable: Boolean = false,
 )
 
 /**
@@ -140,7 +148,8 @@ interface DeviceGateway {
     suspend fun dumpUi(reason: String? = null): Observation = observe()
 
     /**
-     * 点击节点。期望值来自上一次观测，用于在动态界面中拒绝过期节点路径。
+     * 点击节点。期望值来自调用方提供的观测快照，用于在动态界面中拒绝过期节点路径。
+     * [expectedObservation] 为空时由实现自行回退最近一次观测。
      */
     suspend fun tap(
         nodeId: String? = null,
@@ -149,6 +158,7 @@ interface DeviceGateway {
         expectedText: String? = null,
         expectedResourceId: String? = null,
         expectedBounds: Bounds? = null,
+        expectedObservation: Observation? = null,
     ): ActionResult
 
     /**

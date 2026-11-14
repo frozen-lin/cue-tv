@@ -3,9 +3,9 @@ package com.ohmytv.core.device
 /**
  * 组合 Shizuku 与无障碍通道。
  *
- * 路由规则：
+ * 路由规则从 [status] 的 `DeviceCapabilities` 与 `accessibilityAvailable` 派生：
  * - 观测优先使用无障碍通道，失败时回退 Shizuku 的 UI dump；
- * - 点击必须路由到最近一次观测的来源通道，跨通道旧 nodeId 直接拒绝；
+ * - 点击使用调用方提供的观测快照校验 nodeId，并路由到快照的来源通道；
  * - 文本输入、返回/主页、启动应用、滑动和坐标点击优先无障碍通道；
  * - 方向键、截图和媒体状态由 Shizuku 承担；
  * - 通道不可用时降级，并给出明确的激活引导。
@@ -19,9 +19,6 @@ class CompositeDeviceGateway(
 ) : DeviceGateway {
 
     @Volatile
-    private var lastObservationChannel: DeviceChannel? = null
-
-    @Volatile
     private var lastObservedPackage: String? = null
 
     @Volatile
@@ -31,17 +28,18 @@ class CompositeDeviceGateway(
         val state = shizukuStateProvider()
         val shizukuStatus = runCatching { shizuku.status() }.getOrNull()
         val accessibilityStatus = runCatching { accessibility.status() }.getOrNull()
-        val shizukuReady = state.isReady() && shizukuStatus?.available == true
+        val shizukuAvailable = state.isReady() && shizukuStatus?.available == true
+        val accessibilityAvailable = accessibilityStatus?.available == true
 
-        if (shizukuReady) {
-            val textInputAvailable = accessibilityStatus?.available == true
+        if (shizukuAvailable) {
             return DeviceStatus(
                 channel = DeviceChannel.SHIZUKU,
                 available = true,
+                accessibilityAvailable = accessibilityAvailable,
                 capabilities = DeviceCapabilities(
                     observe = true,
                     tap = true,
-                    setText = textInputAvailable,
+                    setText = accessibilityAvailable,
                     pressKey = true,
                     launchApp = true,
                     screenshot = true,
@@ -49,7 +47,7 @@ class CompositeDeviceGateway(
                     dumpUi = true,
                     swipe = true,
                 ),
-                message = if (textInputAvailable) {
+                message = if (accessibilityAvailable) {
                     "Shizuku 通道已就绪，观测与文本输入优先使用无障碍通道"
                 } else {
                     "Shizuku 通道已就绪；无障碍未启用，暂不支持文本输入"
@@ -59,11 +57,12 @@ class CompositeDeviceGateway(
             )
         }
 
-        if (accessibilityStatus?.available == true) {
-            val capabilities = accessibilityStatus.capabilities
+        if (accessibilityAvailable) {
+            val capabilities = accessibilityStatus?.capabilities ?: DeviceCapabilities()
             return DeviceStatus(
                 channel = DeviceChannel.ACCESSIBILITY,
                 available = true,
+                accessibilityAvailable = true,
                 capabilities = DeviceCapabilities(
                     observe = capabilities.observe,
                     tap = capabilities.tap,
@@ -77,15 +76,16 @@ class CompositeDeviceGateway(
                 ),
                 message = "Shizuku 未就绪（${ShizukuGuidance.label(state)}），已降级为无障碍通道",
                 activationHint = ShizukuGuidance.activationHint(state)
-                    ?: accessibilityStatus.activationHint,
+                    ?: accessibilityStatus?.activationHint,
                 shizukuState = state,
-                screenSize = accessibilityStatus.screenSize ?: shizukuStatus?.screenSize,
+                screenSize = accessibilityStatus?.screenSize ?: shizukuStatus?.screenSize,
             )
         }
 
         return DeviceStatus(
             channel = DeviceChannel.NONE,
             available = false,
+            accessibilityAvailable = false,
             message = "没有可用的控制通道",
             activationHint = buildString {
                 ShizukuGuidance.activationHint(state)?.let(::append)
@@ -102,10 +102,11 @@ class CompositeDeviceGateway(
     }
 
     override suspend fun launchApp(packageName: String): ActionResult =
-        if (accessibilityReady()) {
-            accessibility.launchApp(packageName)
-        } else {
-            shizuku.launchApp(packageName)
+        when (route(RoutedAction.LAUNCH_APP)) {
+            DeviceChannel.ACCESSIBILITY -> accessibility.launchApp(packageName)
+            DeviceChannel.SHIZUKU -> shizuku.launchApp(packageName)
+            DeviceChannel.NONE -> failure("启动应用需要无障碍或 Shizuku 通道", unsupported = true)
+            null -> failure("启动应用需要无障碍或 Shizuku 通道", unsupported = true)
         }
 
     override suspend fun observe(): Observation = observeWithFallback(dump = false)
@@ -119,13 +120,17 @@ class CompositeDeviceGateway(
      * 受保护界面直接返回错误，不触发回退。
      */
     private suspend fun observeWithFallback(dump: Boolean, reason: String? = null): Observation {
-        if (accessibilityReady()) {
+        val status = status()
+        val accessibilityUsable = status.accessibilityAvailable && status.capabilities.observe
+        val shizukuUsable = status.channel == DeviceChannel.SHIZUKU && status.capabilities.observe
+
+        if (accessibilityUsable) {
             val observation = if (dump) accessibility.dumpUi(reason) else accessibility.observe()
             val usable = observation.error == null && (!dump || !observation.truncated)
             if (usable || isProtected(observation.packageName)) {
                 return finishObservation(useShizuku = false, observation)
             }
-            if (shizukuReady()) {
+            if (shizukuUsable) {
                 val fallback = if (dump) shizuku.dumpUi(reason) else shizuku.observe()
                 if (fallback.error == null) {
                     return finishObservation(useShizuku = true, fallback)
@@ -140,7 +145,7 @@ class CompositeDeviceGateway(
             }
             return finishObservation(useShizuku = false, observation)
         }
-        if (shizukuReady()) {
+        if (shizukuUsable) {
             val observation = if (dump) shizuku.dumpUi(reason) else shizuku.observe()
             return finishObservation(useShizuku = true, observation)
         }
@@ -150,14 +155,17 @@ class CompositeDeviceGateway(
 
     private fun finishObservation(useShizuku: Boolean, observation: Observation): Observation {
         val guarded = guardObservation(observation)
-        rememberObservationSource(useShizuku, guarded.error == null)
-        lastObservation = guarded.takeIf { it.error == null }
-        return guarded
+        // 来源写入快照，点击时用它校验并路由，不再依赖单独的通道字段。
+        val sourced = if (guarded.error == null) {
+            guarded.copy(
+                source = if (useShizuku) DeviceChannel.SHIZUKU else DeviceChannel.ACCESSIBILITY,
+            )
+        } else {
+            guarded
+        }
+        lastObservation = sourced.takeIf { it.error == null }
+        return sourced
     }
-
-    private fun accessibilityReady(): Boolean = runCatching {
-        accessibility.status().let { it.available && it.capabilities.observe }
-    }.getOrDefault(false)
 
     override suspend fun tap(
         nodeId: String?,
@@ -166,14 +174,15 @@ class CompositeDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         protectedFailure()?.let { return it }
         if (nodeId == null) {
             if (x == null || y == null) {
                 return failure("需要节点 ID 或坐标")
             }
-            return when {
-                accessibilityReady() -> accessibility.tap(
+            return when (route(RoutedAction.TAP_COORDINATE)) {
+                DeviceChannel.ACCESSIBILITY -> accessibility.tap(
                     nodeId = null,
                     x = x,
                     y = y,
@@ -182,7 +191,7 @@ class CompositeDeviceGateway(
                     expectedBounds = expectedBounds,
                 )
 
-                shizukuReady() -> shizuku.tap(
+                DeviceChannel.SHIZUKU -> shizuku.tap(
                     nodeId = null,
                     x = x,
                     y = y,
@@ -191,30 +200,31 @@ class CompositeDeviceGateway(
                     expectedBounds = expectedBounds,
                 )
 
-                else -> failure("坐标点击需要无障碍或 Shizuku 通道")
+                null -> failure("坐标点击需要无障碍或 Shizuku 通道", unsupported = true)
+                DeviceChannel.NONE -> failure("坐标点击需要无障碍或 Shizuku 通道", unsupported = true)
             }
         }
 
-        // nodeId 只对最近一次成功观测有效；跨通道或过期的路径不能交给任一通道盲点。
-        val observation = lastObservation
+        // nodeId 只对调用方提供的观测快照有效；未提供时回退最近一次观测（直控兼容）。
+        val observation = expectedObservation ?: lastObservation
             ?: return failure("请先读取界面后再点击")
         if (observation.flattenNodes().none { it.nodeId == nodeId }) {
             return failure("节点已过期，请重新读取界面")
         }
-
-        return when (lastObservationChannel) {
-            null -> failure("请先读取界面后再点击")
-            DeviceChannel.SHIZUKU -> {
-                if (shizukuReady()) {
-                    shizuku.tap(nodeId, null, null, expectedText, expectedResourceId, expectedBounds)
+        val source = observation.source
+            ?: return failure("请先读取界面后再点击")
+        return when (source) {
+            DeviceChannel.ACCESSIBILITY -> {
+                if (status().accessibilityAvailable) {
+                    accessibility.tap(nodeId, null, null, expectedText, expectedResourceId, expectedBounds)
                 } else {
                     failure("界面来源通道已不可用，请重新读取界面")
                 }
             }
 
-            DeviceChannel.ACCESSIBILITY -> {
-                if (accessibility.status().available) {
-                    accessibility.tap(nodeId, null, null, expectedText, expectedResourceId, expectedBounds)
+            DeviceChannel.SHIZUKU -> {
+                if (status().channel == DeviceChannel.SHIZUKU) {
+                    shizuku.tap(nodeId, null, null, expectedText, expectedResourceId, expectedBounds)
                 } else {
                     failure("界面来源通道已不可用，请重新读取界面")
                 }
@@ -233,8 +243,9 @@ class CompositeDeviceGateway(
         expectedBounds: Bounds?,
     ): ActionResult {
         protectedFailure()?.let { return it }
-        if (accessibility.status().available.not()) {
-            return failure("文本输入需要无障碍通道，请先启用无障碍服务")
+        val status = status()
+        if (!status.accessibilityAvailable || !status.capabilities.setText) {
+            return failure("文本输入需要无障碍通道，请先启用无障碍服务", unsupported = true)
         }
         // 节点路径可能来自 Shizuku 观测；写入前必须用无障碍通道重新观测并校验，
         // 避免把文本写到已变化的错误节点。
@@ -253,8 +264,8 @@ class CompositeDeviceGateway(
         }
         // submit=true 必须真正提交；没有可用按键通道时返回明确错误，不能静默成功。
         val submitResult = when {
-            shizukuReady() -> shizuku.pressKey(Key.DPAD_CENTER, 1)
-            accessibility.status().available -> accessibility.pressKey(Key.DPAD_CENTER, 1)
+            status.channel == DeviceChannel.SHIZUKU -> shizuku.pressKey(Key.DPAD_CENTER, 1)
+            status.accessibilityAvailable -> accessibility.pressKey(Key.DPAD_CENTER, 1)
             else -> ActionResult(success = false, error = "当前通道不支持确认键")
         }
         return if (submitResult.success) {
@@ -268,11 +279,15 @@ class CompositeDeviceGateway(
 
     override suspend fun pressKey(key: Key, count: Int): ActionResult {
         protectedFailure()?.let { return it }
+        val status = status()
+        if (!status.capabilities.pressKey) {
+            return failure("当前通道不支持按键", unsupported = true)
+        }
         // BACK/HOME 是无障碍原生全局动作，进程内执行，比 Shizuku 注入按键快。
-        if ((key == Key.BACK || key == Key.HOME) && accessibility.status().available) {
+        if ((key == Key.BACK || key == Key.HOME) && status.accessibilityAvailable) {
             return accessibility.pressKey(key, count)
         }
-        return if (shizukuReady()) {
+        return if (status.channel == DeviceChannel.SHIZUKU) {
             shizuku.pressKey(key, count)
         } else {
             accessibility.pressKey(key, count)
@@ -281,36 +296,61 @@ class CompositeDeviceGateway(
 
     override suspend fun swipe(direction: SwipeDirection, durationMs: Long): ActionResult {
         protectedFailure()?.let { return it }
-        return when {
-            accessibilityReady() -> accessibility.swipe(direction, durationMs)
-            shizukuReady() -> shizuku.swipe(direction, durationMs)
-            else -> failure("滑动需要无障碍或 Shizuku 通道")
+        return when (route(RoutedAction.SWIPE)) {
+            DeviceChannel.ACCESSIBILITY -> accessibility.swipe(direction, durationMs)
+            DeviceChannel.SHIZUKU -> shizuku.swipe(direction, durationMs)
+            DeviceChannel.NONE -> failure("滑动需要无障碍或 Shizuku 通道", unsupported = true)
+            null -> failure("滑动需要无障碍或 Shizuku 通道", unsupported = true)
         }
     }
 
     override suspend fun screenshot(reason: String): Screenshot {
         protectedFailure()?.let { return Screenshot(bytes = null, isBlack = true, error = it.error) }
-        return if (shizukuReady()) {
+        val status = status()
+        return if (status.channel == DeviceChannel.SHIZUKU && status.capabilities.screenshot) {
             shizuku.screenshot(reason)
         } else {
             Screenshot(bytes = null, isBlack = true, error = "截图需要 Shizuku 通道，请先激活 Shizuku")
         }
     }
 
-    override suspend fun mediaState(): MediaState =
-        if (shizukuReady()) {
+    override suspend fun mediaState(): MediaState {
+        val status = status()
+        return if (status.channel == DeviceChannel.SHIZUKU && status.capabilities.mediaState) {
             shizuku.mediaState()
         } else {
             MediaState(playbackState = PlaybackState.UNKNOWN)
         }
+    }
 
     override suspend fun waitFor(ms: Long) {
         shizuku.waitFor(ms)
     }
 
-    private fun shizukuReady(): Boolean =
-        shizukuStateProvider().isReady() &&
-            runCatching { shizuku.status().available }.getOrDefault(false)
+    /** 需要“无障碍优先、Shizuku 兜底”路由的动作。 */
+    private enum class RoutedAction {
+        LAUNCH_APP,
+        SWIPE,
+        TAP_COORDINATE,
+    }
+
+    /**
+     * 从 [status] 的能力位派生通道：能力不可用返回 null；
+     * 无障碍可用时优先无障碍，否则交给 Shizuku。
+     */
+    private fun route(action: RoutedAction): DeviceChannel? {
+        val status = status()
+        val capability = when (action) {
+            RoutedAction.LAUNCH_APP -> status.capabilities.launchApp
+            RoutedAction.SWIPE -> status.capabilities.swipe
+            RoutedAction.TAP_COORDINATE -> status.capabilities.tap
+        }
+        return when {
+            !capability -> null
+            status.accessibilityAvailable -> DeviceChannel.ACCESSIBILITY
+            else -> DeviceChannel.SHIZUKU
+        }
+    }
 
     /** 受保护界面不返回任何节点内容，只返回结构化错误。 */
     private fun guardObservation(observation: Observation): Observation {
@@ -386,15 +426,8 @@ class CompositeDeviceGateway(
         return overlap * 2 >= expectedArea
     }
 
-    private fun rememberObservationSource(useShizuku: Boolean, success: Boolean) {
-        lastObservationChannel = when {
-            !success -> null
-            useShizuku -> DeviceChannel.SHIZUKU
-            else -> DeviceChannel.ACCESSIBILITY
-        }
-    }
-
-    private fun failure(message: String): ActionResult = ActionResult(success = false, error = message)
+    private fun failure(message: String, unsupported: Boolean = false): ActionResult =
+        ActionResult(success = false, error = message, unsupported = unsupported, reason = message)
 
     private companion object {
         const val PROTECTED_MESSAGE: String =

@@ -49,6 +49,7 @@ internal class AccessibilityDeviceGateway(
         return DeviceStatus(
             channel = DeviceChannel.ACCESSIBILITY,
             available = true,
+            accessibilityAvailable = true,
             capabilities = DeviceCapabilities(
                 observe = true,
                 tap = true,
@@ -108,6 +109,7 @@ internal class AccessibilityDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult {
         val session = sessionProvider() ?: return disabled()
         if (nodeId.isNullOrBlank()) {
@@ -184,7 +186,12 @@ internal class AccessibilityDeviceGateway(
             } else if (node.performSetText(text)) {
                 // 无障碍通道不能注入确认键；提交必须由复合通道用 Shizuku 完成。
                 if (submit) {
-                    failure("已输入文本，但无障碍通道无法提交，请启用 Shizuku 通道后重试")
+                    ActionResult(
+                        success = false,
+                        error = "已输入文本，但无障碍通道无法提交，请启用 Shizuku 通道后重试",
+                        unsupported = true,
+                        reason = "submit_requires_shizuku",
+                    )
                 } else {
                     success()
                 }
@@ -209,7 +216,12 @@ internal class AccessibilityDeviceGateway(
         val action = when (key) {
             Key.BACK -> AccessibilityService.GLOBAL_ACTION_BACK
             Key.HOME -> AccessibilityService.GLOBAL_ACTION_HOME
-            else -> return failure("无障碍通道不支持按键 ${key.name}，需要 Shizuku 通道")
+            else -> return ActionResult(
+                success = false,
+                error = "无障碍通道不支持按键 ${key.name}，需要 Shizuku 通道",
+                unsupported = true,
+                reason = "key_requires_shizuku",
+            )
         }
         repeat(count) {
             if (!session.performGlobalAction(action)) {

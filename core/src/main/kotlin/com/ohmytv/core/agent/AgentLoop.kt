@@ -6,31 +6,23 @@ import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.apps.TvAppPlugin
-import com.ohmytv.core.cache.CachedStep
 import com.ohmytv.core.cache.NoOpTaskCache
 import com.ohmytv.core.cache.TaskCache
-import com.ohmytv.core.cache.TaskCacheEnvironment
-import com.ohmytv.core.cache.TaskCacheRecorder
-import com.ohmytv.core.cache.TaskIntent
 import com.ohmytv.core.cache.TaskIntentExtractor
 import com.ohmytv.core.cache.UiFingerprint
 import com.ohmytv.core.device.DeviceGateway
-import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
-import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmException
+import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
-import java.util.UUID
 
 /**
  * LLM Agent 慢路径主循环。
@@ -39,7 +31,8 @@ import java.util.UUID
  * -> 安全检查（危险动作走确认门）-> 执行 -> 再 observe -> Reflector
  * -> 更新状态/笔记 -> 检查 finish/fail -> 下一轮。
  *
- * 所有等待都有上限；取消后不再执行任何新动作。
+ * 所有等待都有上限；取消后不再执行任何新动作。执行状态集中在
+ * [AgentExecutionContext]，各段逻辑拆到独立 handler，便于单测与维护。
  */
 class AgentLoop(
     private val device: DeviceGateway,
@@ -64,19 +57,17 @@ class AgentLoop(
     /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
     private val activePlugin: TvAppPlugin? = null,
 ) {
-    private var executionPath: AgentExecutionPath = AgentExecutionPath.SLOW_PATH
-    private var taskStartLogged: Boolean = false
+    /** 当前任务的执行上下文；run 结束后清空，避免跨任务串状态。 */
+    private var executionContext: AgentExecutionContext? = null
 
     /** 对外入口：记录任务开始/结束和错误，内部循环见 [execute]。 */
     suspend fun run(task: AgentTask): AgentResult {
-        executionPath = AgentExecutionPath.SLOW_PATH
-        taskStartLogged = false
         var result: AgentResult? = null
+        var startLogged = false
         try {
             val executed = execute(task)
             result = executed
-            // 路径在缓存查找后才确定；这里补记早于缓存的开始事件。
-            logTaskStart(task)
+            startLogged = logTaskStart(task)
             if (!executed.success && executed.errorCode != null) {
                 auditLogger.log(
                     AuditEvent(
@@ -91,7 +82,9 @@ class AgentLoop(
             }
             return executed
         } finally {
-            logTaskStart(task)
+            if (!startLogged) {
+                logTaskStart(task)
+            }
             auditLogger.log(
                 AuditEvent(
                     timestampMs = clock.nowMillis(),
@@ -102,51 +95,49 @@ class AgentLoop(
                     detail = result?.errorCode?.name,
                 ),
             )
+            executionContext = null
         }
     }
 
-    /** 按实际执行路径记录一次任务开始，避免快路径被误标为慢路径。 */
-    private fun logTaskStart(task: AgentTask) {
-        if (taskStartLogged) {
-            return
-        }
-        taskStartLogged = true
-        auditLogger.log(
-            AuditEvent(
-                timestampMs = clock.nowMillis(),
-                path = currentAuditPath(),
-                type = AuditEventType.TASK_START,
-                detail = task.instruction,
-            ),
-        )
-    }
+    private fun currentAuditPath(): AuditPath =
+        executionContext?.currentAuditPath() ?: AuditPath.SLOW
 
-    private fun currentAuditPath(): AuditPath = when (executionPath) {
-        AgentExecutionPath.FAST_PATH_HIT -> AuditPath.FAST
-        AgentExecutionPath.FAST_PATH_FALLBACK,
-        AgentExecutionPath.SLOW_PATH,
-        -> AuditPath.SLOW
+    /** 记录任务开始；幂等，返回是否已调用过。 */
+    private fun logTaskStart(task: AgentTask): Boolean {
+        val context = executionContext
+        if (context == null) {
+            auditLogger.log(
+                AuditEvent(
+                    timestampMs = clock.nowMillis(),
+                    path = AuditPath.SLOW,
+                    type = AuditEventType.TASK_START,
+                    detail = task.instruction,
+                ),
+            )
+        } else {
+            context.logTaskStart()
+        }
+        return true
     }
 
     private suspend fun execute(task: AgentTask): AgentResult {
         val limits = task.limits
-        val steps = mutableListOf<AgentProgress>()
         if (task.instruction.isBlank()) {
-            return failure(AgentErrorCode.INVALID_REQUEST, "任务指令不能为空", steps)
+            return failure(AgentErrorCode.INVALID_REQUEST, "任务指令不能为空", emptyList())
         }
         if (task.instruction.length > MAX_INSTRUCTION_LENGTH) {
-            return failure(AgentErrorCode.INVALID_REQUEST, "任务指令过长", steps)
+            return failure(AgentErrorCode.INVALID_REQUEST, "任务指令过长", emptyList())
         }
         val status = runCatching { device.status() }.getOrNull()
         if (status == null || !status.available) {
             return failure(
                 AgentErrorCode.DEVICE_UNAVAILABLE,
                 status?.message ?: "没有可用的电视控制通道",
-                steps,
+                emptyList(),
             )
         }
         if (!status.capabilities.observe) {
-            return failure(AgentErrorCode.DEVICE_UNAVAILABLE, "当前控制通道不支持读取界面", steps)
+            return failure(AgentErrorCode.DEVICE_UNAVAILABLE, "当前控制通道不支持读取界面", emptyList())
         }
 
         val startedAt = if (task.startedAt > 0) task.startedAt else clock.nowMillis()
@@ -162,6 +153,8 @@ class AgentLoop(
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
+        // 最近一次起播结果由本循环持有，工具结果回传后更新，finish 通过 context lambda 读取。
+        var lastPlayback: PlaybackResult? = null
         val tools = AgentTools(
             device = device,
             search = search,
@@ -173,184 +166,80 @@ class AgentLoop(
             vision = visionClient,
             questionGate = questionGate,
             activePlugin = activePlugin,
+            lastPlayback = { lastPlayback },
         )
+        val popupCloser = PopupCloser(device)
+        val cacheEnabled = taskCache !== NoOpTaskCache
+
+        val context = AgentExecutionContext(
+            task = task,
+            limits = limits,
+            memory = memory,
+            device = device,
+            clock = clock,
+            deadline = deadline,
+            status = status,
+            taskCache = taskCache,
+            cacheEnabled = cacheEnabled,
+            taskIntent = if (cacheEnabled) {
+                TaskIntentExtractor.extract(task.instruction)
+            } else {
+                null
+            },
+            auditLogger = auditLogger,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+        )
+        executionContext = context
+        context.cacheable = cacheEnabled
 
         // 第一步不强制观测：桌面等窗口可能读不到 UI 树，先让 LLM 用任务、
         // 可启动应用和工具做决策。缓存指纹依赖观测，只有读取成功时才尝试快路径。
-        var observation: Observation? = null
-        var mediaState: MediaState? = null
-        var state = AgentState()
-        var pendingRecovery: AgentToolCall? = null
-        val popupCloser = PopupCloser(device)
-        var popupCloseCount = 0
-
-        executionPath = AgentExecutionPath.SLOW_PATH
-        val cacheEnabled = taskCache !== NoOpTaskCache
-        val taskIntent: TaskIntent? = if (cacheEnabled) {
-            TaskIntentExtractor.extract(task.instruction)
-        } else {
-            null
-        }
-        val environment: TaskCacheEnvironment? = if (cacheEnabled) {
-            val initial = safeObserve()
-            if (initial == null || initial.error != null) {
-                null
-            } else {
-                observation = initial
-                mediaState = safeMediaState()
-                state = memory.recordObservation(state, initial, mediaState)
-                UiFingerprint.environment(
+        if (cacheEnabled) {
+            val initial = context.safeObserve()
+            if (initial != null && initial.error == null) {
+                context.observation = initial
+                context.mediaState = context.safeMediaState()
+                context.state = memory.recordObservation(context.state, initial, context.mediaState)
+                context.environment = UiFingerprint.environment(
                     observation = initial,
                     screenSize = status.screenSize,
                     targetPackageName = targetPackageName ?: initial.packageName,
                     targetAppVersion = targetAppVersion,
                 )
             }
-        } else {
-            null
-        }
-        val trajectory = mutableListOf<CachedStep>()
-        var cacheable = cacheEnabled
-        var dangerousEncountered = false
-
-        val cacheObservation = observation
-        if (cacheEnabled && environment != null && cacheObservation != null) {
-            if (cancellationRequested()) {
-                return cancelled(steps)
-            }
-            when (
-                val attempt = tryReplayCachedTask(
-                    taskCache = taskCache,
-                    task = task,
-                    environment = environment,
-                    observation = cacheObservation,
-                    device = device,
-                    deadline = deadline,
-                    clock = clock,
-                    auditLogger = auditLogger,
-                    executeTool = { call, current -> tools.execute(call, current) },
-                    isActive = { !isCancelled() },
-                )
-            ) {
-                CacheAttempt.Miss -> Unit
-
-                is CacheAttempt.Hit -> {
-                    executionPath = AgentExecutionPath.FAST_PATH_HIT
-                    logTaskStart(task)
-                    attempt.steps.forEach { emit(steps, it) }
-                    return attempt.result
-                }
-
-                is CacheAttempt.Fallback -> {
-                    executionPath = AgentExecutionPath.FAST_PATH_FALLBACK
-                    logTaskStart(task)
-                    emit(
-                        steps,
-                        AgentProgress(
-                            step = 0,
-                            toolName = "cache",
-                            summary = redact("快路径回放失败，已回退慢路径：${attempt.reason}"),
-                            outcome = AgentOutcome.C,
-                            path = AgentExecutionPath.FAST_PATH_FALLBACK,
-                        ),
-                    )
-                    // 回放可能已经执行了部分动作，慢路径必须从当前真实界面继续，
-                    // 不能继续使用回放前的旧观测。
-                    val recovered = safeObserve()
-                    if (recovered == null || recovered.error != null) {
-                        return failure(
-                            AgentErrorCode.DEVICE_UNAVAILABLE,
-                            "快路径回退后无法读取电视界面",
-                            steps,
-                        )
-                    }
-                    observation = recovered
-                    mediaState = safeMediaState()
-                    state = memory.recordObservation(state, recovered, mediaState)
-                }
-            }
         }
 
-        logTaskStart(task)
+        AgentFastPath(context, tools).attempt()?.let { return it }
+
+        context.logTaskStart()
+
+        val guard = LoopGuard(context)
+        val popupCloseStep = PopupCloseStep(context, popupCloser)
+        val dangerGate = DangerGate(context, tools, confirmationGate)
+        val trajectoryRecorder = TrajectoryRecorder(context)
+        val terminalBuilder = TerminalBuilder(context)
+        val stepPostProcessor = StepPostProcessor(context, reflector, notetaker, tools)
 
         while (true) {
-            if (cancellationRequested()) {
-                return cancelled(steps)
-            }
-            if (clock.nowMillis() >= deadline) {
-                return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
-            }
-            if (state.step >= limits.maxSteps) {
-                return failure(AgentErrorCode.STEP_LIMIT, "任务已达到最大步数", steps)
-            }
-            if (state.consecutiveNoChange >= limits.maxConsecutiveNoChange) {
-                return failure(AgentErrorCode.NO_PROGRESS, "连续多次界面没有变化，任务已停止", steps)
-            }
-            if (state.consecutiveFailure >= limits.maxConsecutiveFailure) {
-                return failure(AgentErrorCode.REPEATED_FAILURE, "连续多次动作失败，任务已停止", steps)
-            }
+            guard.check()?.let { return it }
 
             // 广告、更新、评分弹窗只按白名单关闭，不需要危险操作确认。
-            val popupObservation = observation
-            if (popupObservation != null && popupCloseCount < MAX_POPUP_CLOSES) {
-                val popupResult = popupCloser.closeIfPresent(popupObservation)
-                if (popupResult.closed) {
-                    popupCloseCount += 1
-                    val afterPopup = popupResult.observation ?: safeObserve() ?: popupObservation
-                    state = memory.recordStep(
-                        state = state,
-                        record = AgentActionRecord(
-                            step = state.step + 1,
-                            toolName = "popup_close",
-                            argumentsSummary = popupResult.match?.signature.orEmpty(),
-                            resultSummary = popupResult.summary,
-                            success = true,
-                        ),
-                        outcome = AgentOutcome.A,
-                        errorDescription = null,
-                        summary = popupResult.summary,
-                        notes = state.importantNotes,
-                        noChange = false,
-                    )
-                    observation = afterPopup
-                    mediaState = safeMediaState()
-                    auditLogger.log(
-                        AuditEvent(
-                            timestampMs = clock.nowMillis(),
-                            path = currentAuditPath(),
-                            type = AuditEventType.POPUP_CLOSED,
-                            step = state.step,
-                            tool = "popup_close",
-                            resultSummary = popupResult.summary,
-                            success = true,
-                            detail = popupResult.match?.kind?.name,
-                        ),
-                    )
-                    emit(
-                        steps,
-                        AgentProgress(
-                            step = state.step,
-                            toolName = "popup_close",
-                            summary = redact(popupResult.summary),
-                            outcome = AgentOutcome.A,
-                            mediaState = mediaState,
-                        ),
-                    )
-                    continue
-                }
+            if (popupCloseStep.closeIfPending()) {
+                continue
             }
 
-            if (limits.plannerEnabled && (state.plan.isEmpty() || state.needsReplan)) {
+            if (limits.plannerEnabled && (context.state.plan.isEmpty() || context.state.needsReplan)) {
                 val plan = try {
-                    planner.plan(task, state, forceReplan = state.needsReplan)
+                    planner.plan(task, context.state, forceReplan = context.state.needsReplan)
                 } catch (error: LlmException) {
-                    return llmFailure(error, steps)
+                    return context.llmFailure(error)
                 } catch (error: TimeoutCancellationException) {
-                    return failure(AgentErrorCode.LLM_TIMEOUT, "LLM 规划超时", steps)
+                    return context.failure(AgentErrorCode.LLM_TIMEOUT, "LLM 规划超时")
                 } catch (error: CancellationException) {
                     throw error
                 }
-                state = state.copy(
+                context.state = context.state.copy(
                     plan = plan.plan,
                     completedPlan = plan.completed,
                     planThought = plan.thought,
@@ -358,17 +247,23 @@ class AgentLoop(
                 )
             }
 
+            val pendingRecovery = context.pendingRecovery
             val decision = if (pendingRecovery != null) {
-                val recovery = pendingRecovery
-                pendingRecovery = null
-                AgentDecision.ToolCall(recovery)
+                context.pendingRecovery = null
+                AgentDecision.ToolCall(pendingRecovery)
             } else {
                 try {
-                    executor.decide(task, state, observation, mediaState, tools.specs)
+                    executor.decide(
+                        task,
+                        context.state,
+                        context.observation,
+                        context.mediaState,
+                        tools.specs,
+                    )
                 } catch (error: LlmException) {
-                    return llmFailure(error, steps)
+                    return context.llmFailure(error)
                 } catch (error: TimeoutCancellationException) {
-                    return failure(AgentErrorCode.LLM_TIMEOUT, "LLM 决策超时", steps)
+                    return context.failure(AgentErrorCode.LLM_TIMEOUT, "LLM 决策超时")
                 } catch (error: CancellationException) {
                     throw error
                 }
@@ -377,10 +272,10 @@ class AgentLoop(
             val call = when (decision) {
                 is AgentDecision.ToolCall -> decision.call
                 is AgentDecision.Invalid -> {
-                    state = memory.recordStep(
-                        state = state,
+                    context.state = memory.recordStep(
+                        state = context.state,
                         record = AgentActionRecord(
-                            step = state.step + 1,
+                            step = context.state.step + 1,
                             toolName = "invalid",
                             argumentsSummary = "",
                             resultSummary = decision.reason,
@@ -389,27 +284,26 @@ class AgentLoop(
                         outcome = AgentOutcome.C,
                         errorDescription = decision.reason,
                         summary = decision.reason,
-                        notes = state.importantNotes,
+                        notes = context.state.importantNotes,
                         noChange = false,
                     )
-                    auditLogger.log(
+                    context.auditLogger.log(
                         AuditEvent(
                             timestampMs = clock.nowMillis(),
-                            path = currentAuditPath(),
+                            path = context.currentAuditPath(),
                             type = AuditEventType.ERROR,
-                            step = state.step,
+                            step = context.state.step,
                             tool = "invalid",
                             resultSummary = decision.reason,
                             success = false,
                         ),
                     )
-                    emit(
-                        steps,
+                    context.emit(
                         AgentProgress(
-                            step = state.step,
+                            step = context.state.step,
                             thought = decision.thought,
                             toolName = "invalid",
-                            summary = redact(decision.reason),
+                            summary = context.redact(decision.reason),
                             outcome = AgentOutcome.C,
                         ),
                     )
@@ -417,379 +311,65 @@ class AgentLoop(
                 }
             }
 
-            if (cancellationRequested()) {
-                return cancelled(steps)
+            if (context.cancellationRequested()) {
+                return context.cancelled()
             }
 
             // tap 的 nodeId 和 set_text 必须基于当前界面；没有观测时先补一次再重新决策。
-            if (observation == null && needsObservation(call)) {
-                val observed = safeObserve()
-                if (observed == null) {
-                    return failure(AgentErrorCode.DEVICE_UNAVAILABLE, "无法读取电视界面", steps)
-                }
-                observation = observed
-                mediaState = safeMediaState()
-                state = memory.recordObservation(state, observed, mediaState)
+            if (context.observation == null && needsObservation(call)) {
+                val observed = context.safeObserve()
+                    ?: return context.failure(AgentErrorCode.DEVICE_UNAVAILABLE, "无法读取电视界面")
+                context.observation = observed
+                context.mediaState = context.safeMediaState()
+                context.state = memory.recordObservation(context.state, observed, context.mediaState)
                 continue
             }
 
-            val danger = DangerousActionClassifier.classify(call, observation)
-            if (danger != null) {
-                // 包含危险动作的轨迹永不写入缓存，即使本次获得确认。
-                dangerousEncountered = true
-                cacheable = false
-                val confirmationDecision = confirmDangerousAction(danger, state)
-                if (confirmationDecision != AgentConfirmationDecision.APPROVED) {
-                    val denial = if (confirmationDecision == AgentConfirmationDecision.TIMEOUT) {
-                        "危险操作确认超时，已拒绝：${danger.reason}"
-                    } else {
-                        "危险操作未获确认：${danger.reason}"
-                    }
-                    state = memory.recordStep(
-                        state = state,
-                        record = AgentActionRecord(
-                            step = state.step + 1,
-                            toolName = call.name,
-                            argumentsSummary = tools.argumentsSummary(call),
-                            resultSummary = denial,
-                            success = false,
-                        ),
-                        outcome = AgentOutcome.C,
-                        errorDescription = denial,
-                        summary = denial,
-                        notes = state.importantNotes,
-                        noChange = false,
-                        deniedActionSignatures = state.deniedActionSignatures + danger.signature,
-                    )
-                    auditLogger.log(
-                        AuditEvent(
-                            timestampMs = clock.nowMillis(),
-                            path = currentAuditPath(),
-                            type = AuditEventType.ACTION,
-                            step = state.step,
-                            tool = call.name,
-                            argumentsSummary = tools.argumentsSummary(call),
-                            resultSummary = denial,
-                            success = false,
-                            detail = confirmationDecision.name,
-                        ),
-                    )
-                    emit(
-                        steps,
-                        AgentProgress(
-                            step = state.step,
-                            thought = call.thought,
-                            toolName = call.name,
-                            summary = redact(denial),
-                            outcome = AgentOutcome.C,
-                            mediaState = mediaState,
-                        ),
-                    )
-                    continue
-                }
+            if (dangerGate.confirmIfDangerous(call)) {
+                continue
             }
-
-            if (cancellationRequested()) {
-                return cancelled(steps)
-            }
-
-            if (cacheable &&
-                !TaskCacheRecorder.isIgnored(call.name) &&
-                !TaskCacheRecorder.isTerminal(call.name)
-            ) {
-                val cachedStep = observation?.let { current ->
-                    TaskCacheRecorder.buildStep(
-                        call = call,
-                        observation = current,
-                        mediaState = mediaState,
-                        screenSize = status.screenSize,
-                        variables = taskIntent?.variables.orEmpty(),
-                    )
-                }
-                if (cachedStep == null) {
-                    // 含敏感参数、没有观测或无法安全定位的步骤不能进入缓存。
-                    cacheable = false
-                } else {
-                    trajectory += cachedStep
-                }
-            }
+            trajectoryRecorder.record(call)
 
             val result = withTimeoutOrNull(
                 (deadline - clock.nowMillis()).coerceAtLeast(1L),
             ) {
-                tools.execute(call, observation ?: Observation())
-            } ?: return failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时", steps)
-            auditLogger.log(
+                tools.execute(call, context.observation ?: Observation())
+            } ?: return context.failure(AgentErrorCode.TOTAL_TIMEOUT, "任务执行超时")
+            result.playback?.let { lastPlayback = it }
+            context.auditLogger.log(
                 AuditEvent(
                     timestampMs = clock.nowMillis(),
-                    path = currentAuditPath(),
+                    path = context.currentAuditPath(),
                     type = AuditEventType.ACTION,
-                    step = state.step + 1,
+                    step = context.state.step + 1,
                     tool = call.name,
                     argumentsSummary = tools.argumentsSummary(call),
                     resultSummary = result.summary,
                     success = result.success,
                 ),
             )
-            val terminal = result.terminal
-            if (terminal != null) {
-                return when (terminal) {
-                    is AgentTerminal.Finish -> {
-                        val outcome = if (terminal.success) AgentOutcome.A else AgentOutcome.C
-                        emit(
-                            steps,
-                            AgentProgress(
-                                step = state.step + 1,
-                                thought = call.thought,
-                                toolName = call.name,
-                                summary = terminal.summary,
-                                outcome = outcome,
-                                mediaState = terminal.mediaState,
-                            ),
-                        )
-                        if (terminal.success) {
-                            saveSuccessfulTrajectory(
-                                taskCache = taskCache,
-                                taskIntent = taskIntent,
-                                environment = environment,
-                                trajectory = trajectory,
-                                cacheable = cacheable,
-                                dangerousEncountered = dangerousEncountered,
-                                terminal = terminal,
-                                observation = observation ?: Observation(),
-                                mediaState = terminal.mediaState ?: mediaState,
-                                now = clock.nowMillis(),
-                            )
-                        }
-                        AgentResult(
-                            success = terminal.success,
-                            summary = terminal.summary,
-                            errorCode = if (terminal.success) null else AgentErrorCode.TOOL_FAILED,
-                            error = if (terminal.success) null else terminal.summary,
-                            steps = steps.toList(),
-                            title = terminal.title,
-                            source = terminal.source,
-                            episode = terminal.episode,
-                            playbackState = terminal.mediaState?.playbackState?.name?.lowercase(),
-                            path = executionPath,
-                        )
-                    }
 
-                    is AgentTerminal.Fail -> {
-                        emit(
-                            steps,
-                            AgentProgress(
-                                step = state.step + 1,
-                                thought = call.thought,
-                                toolName = call.name,
-                                summary = terminal.reason,
-                                outcome = AgentOutcome.C,
-                                mediaState = result.mediaState,
-                            ),
-                        )
-                        failure(terminal.errorCode, terminal.reason, steps)
-                    }
-                }
-            }
-
-            // 只打开应用时不需要界面结果，保持无观测让 LLM 直接决定是否结束。
-            val launchWithoutObservation = call.name == LAUNCH_APP_NAME &&
-                observation == null &&
-                result.observation == null
-            val after: Observation
-            val afterMedia: MediaState?
-            val reflection: AgentReflection
-            if (launchWithoutObservation) {
-                after = Observation()
-                afterMedia = result.mediaState
-                reflection = if (result.success) {
-                    AgentReflection(outcome = AgentOutcome.A)
-                } else {
-                    AgentReflection(
-                        outcome = AgentOutcome.C,
-                        errorDescription = result.summary,
-                    )
-                }
-            } else {
-                after = result.observation
-                    ?: safeObserve()
-                    ?: observation?.copy(error = "动作后读取界面失败")
-                    ?: Observation(error = "动作后读取界面失败")
-                afterMedia = result.mediaState ?: safeMediaState()
-                reflection = reflector.reflect(
-                    task = task,
-                    before = observation ?: Observation(),
-                    after = after,
-                    toolResult = result,
-                    beforeMediaState = mediaState,
-                    afterMediaState = afterMedia,
-                )
-            }
-            if (!result.success || reflection.outcome != AgentOutcome.A) {
-                // 只缓存每一步都成功且符合预期的干净轨迹。
-                cacheable = false
-            }
-            val notes = if (reflection.outcome == AgentOutcome.A && limits.notetakerEnabled) {
-                notetaker.take(task, state, after, result)
-            } else {
-                state.importantNotes
-            }
-            state = memory.recordStep(
-                state = state,
-                record = AgentActionRecord(
-                    step = state.step + 1,
-                    toolName = call.name,
-                    argumentsSummary = tools.argumentsSummary(call),
-                    resultSummary = result.summary,
-                    success = result.success,
-                ),
-                outcome = reflection.outcome,
-                errorDescription = reflection.errorDescription,
-                summary = result.summary,
-                notes = notes,
-                noChange = reflection.noChange,
-            )
-            if (!launchWithoutObservation) {
-                state = memory.recordObservation(state, after, afterMedia)
-                observation = after
-            }
-            mediaState = afterMedia
-            if (reflection.outcome == AgentOutcome.B && !isBackAction(call)) {
-                pendingRecovery = BACK_RECOVERY
-            }
-            emit(
-                steps,
-                AgentProgress(
-                    step = state.step,
-                    thought = call.thought,
-                    toolName = call.name,
-                    summary = result.summary,
-                    outcome = reflection.outcome,
-                    mediaState = afterMedia,
-                ),
-            )
+            terminalBuilder.build(call, result)?.let { return it }
+            stepPostProcessor.process(call, result)
         }
-    }
-
-    /** 危险动作确认；同一签名被拒绝后不再询问。 */
-    private suspend fun confirmDangerousAction(
-        danger: DangerousAction,
-        state: AgentState,
-    ): AgentConfirmationDecision {
-        if (danger.signature in state.deniedActionSignatures) {
-            return AgentConfirmationDecision.DENIED
-        }
-        val request = AgentConfirmationRequest(
-            id = UUID.randomUUID().toString(),
-            action = SensitiveTextRedactor.redact(danger.action) ?: danger.action,
-            reason = SensitiveTextRedactor.redact(danger.reason) ?: danger.reason,
-        )
-        auditLogger.log(
-            AuditEvent(
-                timestampMs = clock.nowMillis(),
-                path = currentAuditPath(),
-                type = AuditEventType.CONFIRM_REQUEST,
-                tool = danger.category.name,
-                resultSummary = request.reason,
-                confirmationId = request.id,
-            ),
-        )
-        val decision = try {
-            confirmationGate.requestDecision(request)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            AgentConfirmationDecision.DENIED
-        }
-        auditLogger.log(
-            AuditEvent(
-                timestampMs = clock.nowMillis(),
-                path = currentAuditPath(),
-                type = AuditEventType.CONFIRM_RESULT,
-                tool = danger.category.name,
-                resultSummary = request.action,
-                success = decision == AgentConfirmationDecision.APPROVED,
-                confirmationId = request.id,
-                detail = decision.name,
-            ),
-        )
-        return decision
-    }
-
-    private fun isBackAction(call: AgentToolCall): Boolean {
-        if (call.name != "press_key") {
-            return false
-        }
-        val key = (call.arguments["key"] as? kotlinx.serialization.json.JsonPrimitive)
-            ?.content
-        return key.equals("BACK", ignoreCase = true)
     }
 
     /** tap 的 nodeId 和 set_text 需要基于当前观测；坐标点击和滑动不需要。 */
     private fun needsObservation(call: AgentToolCall): Boolean = when (call.name) {
         "set_text" -> true
-        "tap" -> (call.arguments["nodeId"] as? kotlinx.serialization.json.JsonPrimitive)
+        "tap" -> (call.arguments["nodeId"] as? JsonPrimitive)
             ?.contentOrNull
             ?.isNotBlank() == true
         else -> false
     }
 
-    private suspend fun cancellationRequested(): Boolean {
-        if (isCancelled()) {
-            return true
-        }
-        currentCoroutineContext().ensureActive()
-        return false
-    }
-
-    private suspend fun safeObserve(): Observation? = try {
-        device.observe()
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
-        null
-    }
-
-    private suspend fun safeMediaState(): MediaState? = try {
-        device.mediaState()
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
-        null
-    }
-
-    private suspend fun emit(steps: MutableList<AgentProgress>, progress: AgentProgress) {
-        val withPath = progress.copy(
-            path = progress.path ?: executionPath,
-        )
-        steps += withPath
-        onProgress(withPath)
-    }
-
-    private fun llmFailure(error: LlmException, steps: List<AgentProgress>): AgentResult =
-        agentLlmFailure(error, steps, executionPath)
-
     private fun failure(
         code: AgentErrorCode,
         message: String,
         steps: List<AgentProgress>,
-    ): AgentResult = agentFailure(code, message, steps, executionPath)
-
-    private fun cancelled(steps: List<AgentProgress>): AgentResult =
-        agentCancelled(steps, executionPath)
-
-    private fun redact(text: String?): String? = redactAgentText(text)
+    ): AgentResult = agentFailure(code, message, steps, AgentExecutionPath.SLOW_PATH)
 
     private companion object {
         const val MAX_INSTRUCTION_LENGTH: Int = 1_000
-        const val MAX_POPUP_CLOSES: Int = 3
-        const val LAUNCH_APP_NAME: String = "launch_app"
-        val BACK_RECOVERY = AgentToolCall(
-            name = "press_key",
-            arguments = kotlinx.serialization.json.buildJsonObject {
-                put("key", "BACK")
-                put("count", 1)
-            },
-        )
     }
 }

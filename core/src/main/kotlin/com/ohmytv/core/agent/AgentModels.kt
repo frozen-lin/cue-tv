@@ -2,6 +2,7 @@ package com.ohmytv.core.agent
 
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.playback.PlaybackResult
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonObject
 
@@ -188,6 +189,8 @@ data class AgentToolResult(
     val observation: Observation? = null,
     val mediaState: MediaState? = null,
     val terminal: AgentTerminal? = null,
+    /** 本次工具产生的起播结果，由 AgentLoop 持有并供 finish 补全摘要。 */
+    val playback: PlaybackResult? = null,
 )
 
 /** finish / fail 工具的终止语义。 */

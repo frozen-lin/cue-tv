@@ -521,6 +521,35 @@ class AgentLoopTest {
         assertEquals(PlaybackState.PLAYING, result.steps.first().mediaState?.playbackState)
     }
 
+    @Test
+    fun `finish 未提供片名时用最近一次起播结果补全`() = runTest {
+        val runner = RecordingPlaybackRunner(
+            com.ohmytv.core.playback.PlaybackResult(
+                success = true,
+                step = com.ohmytv.core.playback.PlaybackStep.DONE,
+                title = "庆余年",
+                source = "玩偶哥哥",
+                episode = 3,
+                mediaState = MediaState(playbackState = PlaybackState.PLAYING),
+            ),
+        )
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage, detailPage)
+        val result = run(
+            device = device,
+            responses = listOf(
+                toolResponse("play", """{"keyword":"庆余年","episode":3}"""),
+                toolResponse("finish", """{"success":true}"""),
+            ),
+            playback = runner,
+        )
+
+        assertTrue(result.success)
+        assertEquals("庆余年", result.title)
+        assertEquals("玩偶哥哥", result.source)
+        assertEquals(3, result.episode)
+    }
+
     private suspend fun run(
         device: StubDevice,
         responses: List<LlmResponse>,

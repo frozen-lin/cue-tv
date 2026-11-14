@@ -82,8 +82,17 @@ class ScriptedDeviceGateway(
         expectedText: String?,
         expectedResourceId: String?,
         expectedBounds: Bounds?,
+        expectedObservation: Observation?,
     ): ActionResult = record(
-        DeviceAction.Tap(nodeId, x, y, expectedText, expectedResourceId, expectedBounds),
+        DeviceAction.Tap(
+            nodeId,
+            x,
+            y,
+            expectedText,
+            expectedResourceId,
+            expectedBounds,
+            expectedObservation,
+        ),
     )
 
     override suspend fun setText(

@@ -46,7 +46,7 @@ internal class SetTextTool(
             expectedResourceId = node.resourceId,
             expectedBounds = node.bounds,
         )
-        return actionResult(NAME, result.success, result.error ?: "已输入文本")
+        return actionResult(NAME, result.success, result.error ?: result.reason ?: "已输入文本")
     }
 
     companion object {
