@@ -4,9 +4,22 @@
 
 **Blocked by:** 01、02、03、04
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] 全部自动化测试与构建通过
+- [x] 全部自动化测试与构建通过
 - [ ] 真机：扫码配对与 WebSocket 文本回显正常
 - [ ] 真机：手机麦克风键语音输入正常
-- [ ] 验收结论写入 Comments
+- [x] 验收结论写入 Comments
+
+## Comments
+
+### 2026-11-14
+
+- 全量 JVM 回归（真实执行，未命中缓存）：`./gradlew test -PskipWebBuild=true --rerun-tasks`，BUILD SUCCESSFUL，170 个任务全部 executed；测试结果 137 个 XML、1272 个测试，0 失败 0 错误 0 跳过。
+- 前端：`cd web && npm test` 16 个测试文件、170 个测试全部通过；`cd web && npm run build`（vue-tsc 类型检查 + vite 生产构建）成功，产物 `server/src/main/resources/web/index.html` 的标题为 `<title>Cue</title>`。
+- APK：`./gradlew :app:assembleDebug :phoneapp:assembleDebug -PskipWebBuild=true`，BUILD SUCCESSFUL。
+  - TV 端 `app/build/outputs/apk/debug/app-debug.apk`（11747025 字节，约 11.2 MB）：`package: name='com.ohmytv.agent'`，`application-label:'Cue'`；资源表 `app_name=Cue`、`notification_title=Cue`、`notification_channel_name=Cue 服务`、`accessibility_service_label=Cue 无障碍控制`；minSdk 26、targetSdk 29。
+  - 手机端 `phoneapp/build/outputs/apk/debug/phoneapp-debug.apk`（4489266 字节，约 4.3 MB）：`package: name='com.ohmytv.phone'`，`application-label:'Cue'`；`MainActivity` 的 `android:theme` 解析为 `style/Theme.CuePhone`（另一 Activity 为 zxing 扫码主题）；minSdk 26、targetSdk 34。
+- 未执行的真机项：`adb devices` 为空，无 Android 设备连接，因此「扫码配对与 WebSocket 文本回显」与「手机麦克风键语音输入」两项无法运行；对应脚本 `tools/real-device-e2e.ps1 -TvIp <TV_IP> -PairingToken <TOKEN>` 需要真实电视 IP 与配对令牌，留待人工执行，本工单不伪造结果。
+- 收尾检索：`git grep -I -e "ohMyTV" -e "oh-my-tv-agent"` 的命中仅限 `.scratch/app-name/`（本工单目录）、历史工单 `.scratch/phoneapp-asr/issues/09-phone-recording-upload.md`、`.scratch/tv-voice-agent/issues/13-project-rename.md` 与 GLOSSARY 的 Avoid 条目，与工单 04 的结论一致。
+- 结论：可自动验证的回归项全部通过，未发现失败；真机项待人工，Status 置 `ready-for-human`。
