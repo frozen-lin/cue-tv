@@ -33,6 +33,21 @@
 
 （空：所有 fog 已 graduate 成工单并解决。）
 
+## 实施状态（2026-11-14）
+
+13 个工单已全部落地在分支 `refactor/system-design`（基于 `spec/tv-voice-agent`），按三个波次并行开发并逐波合并：
+
+- W1：01/10/13（身份真源、缓存环境键、状态检测）、06/07（AgentLoop 拆分、设备网关收窄）、08（协议契约）。
+- W2：03/04（工具能力标签、危险分类插件化）、02/09（播放端口抽象、装配拆分与纯逻辑下沉）。
+- W3：05/11（文案与敏感字段中性化、插件播放工厂）、12（web 插件能力分区与能力下发）。
+
+验证：`:core:test`、`:server:test`、`:app:testDebugUnitTest`、`:protocol:test` 全绿；`web` 的 `npm test`、`npm run build`、Playwright E2E 全绿；`:app:assembleDebug` 构建成功。覆盖率：core 90.3%、server 89.0%、app（排除胶水层与装配根）60.0%，见 `docs/COVERAGE.md`。
+
+实施期做出的两个偏差（需知晓）：
+
+1. `SensitiveFieldRegistry` 采用进程内单次安装（`SensitiveTextRedactor.installFieldRegistry`），因为 `AgentMemory/AgentPrompts` 等静态调用点由 `AgentLoop` 统一构造，无法逐一传参；运行期为单插件进程。
+2. app 覆盖率排除项新增 `TvAgentRuntime`（装配根只做 wiring，属胶水层），与工单 09「装配是纯 wiring」一致。
+
 ## Out of scope
 
 - 新增功能：TTS、多用户、多电视、公网访问、HTTPS、自动支付/登录（AGENTS.md 已排除）。
