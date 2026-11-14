@@ -16,10 +16,16 @@ data class TvAgentConfig(
     /** WebSocket 建立后等待认证消息的时限。 */
     val authTimeoutMillis: Long = 5_000L,
     val sessionCookieName: String = DEFAULT_SESSION_COOKIE_NAME,
-    /** 影视仓包名。Phase 0 已确认；工单 11 会改为运行时发现。 */
-    val targetPackageName: String = "com.huawei.himovceie",
-    /** 影视仓远程搜索服务端口。 */
-    val remoteSearchPort: Int = 9978,
+    /**
+     * 激活插件对应的目标包名。
+     * 默认空字符串表示未检测到目标应用，运行时由装配层从激活插件注入。
+     */
+    val targetPackageName: String = "",
+    /**
+     * 激活插件声明的远程搜索端口。
+     * 默认 0 表示未提供远程搜索能力，运行时由装配层从激活插件注入。
+     */
+    val remoteSearchPort: Int = 0,
     /** 额外允许启动的包名，例如调试用的假影视仓。 */
     val extraAllowedLaunchPackages: Set<String> = emptySet(),
     /**
@@ -47,12 +53,11 @@ data class TvAgentConfig(
 ) {
     init {
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
-        require(remoteSearchPort in 1..65535) { "搜索端口必须在 1..65535 之间" }
+        require(remoteSearchPort == 0 || remoteSearchPort in 1..65535) { "搜索端口必须在 1..65535 之间或为 0" }
         require(pairingTtlMillis > 0) { "配对令牌有效期必须大于 0" }
         require(sessionTtlMillis > 0) { "会话有效期必须大于 0" }
         require(authTimeoutMillis > 0) { "认证超时时间必须大于 0" }
         require(sessionCookieName.isNotBlank()) { "会话 Cookie 名称不能为空" }
-        require(targetPackageName.isNotBlank()) { "目标包名不能为空" }
         require(agentMaxSteps > 0) { "Agent 最大步数必须大于 0" }
         require(agentTimeoutMillis > 0) { "Agent 总超时必须大于 0" }
         require(agentLlmTimeoutMillis > 0) { "Agent LLM 超时必须大于 0" }
@@ -62,7 +67,8 @@ data class TvAgentConfig(
         require(agentQuestionTimeoutMillis > 0) { "提问超时必须大于 0" }
     }
 
-    /** 启动应用只允许目标包和显式白名单，避免变成任意应用启动器。 */
+    /** 启动应用只允许已检测到的目标包和显式白名单，避免变成任意应用启动器。 */
     fun isLaunchAllowed(packageName: String): Boolean =
-        packageName == targetPackageName || packageName in extraAllowedLaunchPackages
+        (targetPackageName.isNotBlank() && packageName == targetPackageName) ||
+            packageName in extraAllowedLaunchPackages
 }

@@ -225,6 +225,8 @@ data class ExpectedAnchor(
 /** 缓存失效判断所需的环境信息。 */
 @Serializable
 data class TaskCacheEnvironment(
+    /** 激活插件 id；未激活时为 null。旧缓存无此字段，会被新环境键判为失效。 */
+    val pluginId: String? = null,
     val targetPackageName: String? = null,
     val targetAppVersion: String? = null,
     val uiFingerprint: String? = null,
@@ -232,6 +234,9 @@ data class TaskCacheEnvironment(
     val screenHeight: Int? = null,
 ) {
     fun matches(other: TaskCacheEnvironment): Boolean {
+        if (pluginId != other.pluginId) {
+            return false
+        }
         if (targetPackageName != other.targetPackageName) {
             return false
         }
@@ -279,6 +284,7 @@ data class TaskCacheEntry(
     val normalizedIntent: String,
     val keywords: List<String> = emptyList(),
     val variables: Map<String, String> = emptyMap(),
+    val pluginId: String? = null,
     val targetPackageName: String,
     val targetAppVersion: String? = null,
     val uiFingerprint: String? = null,
@@ -293,6 +299,7 @@ data class TaskCacheEntry(
     val updatedAt: Long = 0L,
 ) {
     fun environment(): TaskCacheEnvironment = TaskCacheEnvironment(
+        pluginId = pluginId,
         targetPackageName = targetPackageName,
         targetAppVersion = targetAppVersion,
         uiFingerprint = uiFingerprint,

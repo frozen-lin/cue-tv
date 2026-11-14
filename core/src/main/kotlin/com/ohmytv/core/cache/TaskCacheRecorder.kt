@@ -87,6 +87,7 @@ object TaskCacheRecorder {
             normalizedIntent = taskIntent.skeleton,
             keywords = taskIntent.commandKeywords.toList(),
             variables = taskIntent.variables,
+            pluginId = environment.pluginId,
             targetPackageName = packageName,
             targetAppVersion = environment.targetAppVersion,
             uiFingerprint = environment.uiFingerprint,

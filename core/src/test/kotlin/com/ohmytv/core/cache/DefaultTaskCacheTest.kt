@@ -65,6 +65,30 @@ class DefaultTaskCacheTest {
         cache.invalidate("测试")
     }
 
+    @Test
+    fun `插件 id 变化时缓存不命中并自动失效`() {
+        val store = InMemoryTaskCacheStore()
+        store.save(entry("打开设置", "5.0.46", "fingerprint-a").copy(pluginId = "tvbox"))
+        val cache = DefaultTaskCache(store, TaskCacheMatcher(), TestClock())
+
+        val match = cache.lookup("打开设置", environment.copy(pluginId = "iqiyi"))
+
+        assertNull(match)
+        assertTrue(store.all().isEmpty())
+    }
+
+    @Test
+    fun `旧缓存缺少插件 id 时对新环境失效`() {
+        val store = InMemoryTaskCacheStore()
+        store.save(entry("打开设置", "5.0.46", "fingerprint-a"))
+        val cache = DefaultTaskCache(store, TaskCacheMatcher(), TestClock())
+
+        val match = cache.lookup("打开设置", environment.copy(pluginId = "tvbox"))
+
+        assertNull(match)
+        assertTrue(store.all().isEmpty())
+    }
+
     private fun entry(intent: String, version: String, fingerprint: String): TaskCacheEntry {
         val parsed = TaskIntentExtractor.extract(intent)
         return TaskCacheEntry(

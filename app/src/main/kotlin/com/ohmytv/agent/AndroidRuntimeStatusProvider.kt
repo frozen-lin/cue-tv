@@ -1,13 +1,10 @@
 package com.ohmytv.agent
 
-import android.content.Context
 import com.ohmytv.agent.accessibility.TvAccessibilityService
-import com.ohmytv.agent.settings.AndroidAppPackageProvider
+import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.LanIpProvider
-import com.ohmytv.core.settings.AppPackageProvider
 import com.ohmytv.core.settings.SettingsRepository
-import com.ohmytv.core.settings.TargetAppDetector
 import com.ohmytv.core.settings.llmConfigSummary
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
@@ -16,11 +13,12 @@ import com.ohmytv.server.TvAgentController
 /**
  * 把 Android 层的 Shizuku、无障碍、包名、网络和任务状态汇总为自检快照。
  *
- * 主构造器只依赖可替换的纯接口，便于 JVM 测试；Android 构造器负责绑定真实实现。
+ * 目标应用检测结果由宿主在初始化时注入 [detectionProvider]，快照直接读取，
+ * 避免每次轮询重复查询 PackageManager，也保证与运行时控制目标一致。
  * [controllerProvider] 延迟读取运行时单例，避免初始化顺序循环依赖。
  */
 class AndroidRuntimeStatusProvider(
-    private val packageProvider: AppPackageProvider,
+    private val detectionProvider: () -> ActiveAppPlugin?,
     private val accessibilityEnabledProvider: () -> Boolean,
     private val settingsRepository: SettingsRepository,
     private val controllerProvider: () -> TvAgentController?,
@@ -30,36 +28,21 @@ class AndroidRuntimeStatusProvider(
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : RuntimeStatusProvider {
 
-    constructor(
-        context: Context,
-        settingsRepository: SettingsRepository,
-        controllerProvider: () -> TvAgentController?,
-        shizukuStateProvider: () -> ShizukuState?,
-        lanIpProvider: LanIpProvider,
-        serverRunningProvider: () -> Boolean,
-    ) : this(
-        packageProvider = AndroidAppPackageProvider(context.packageManager),
-        accessibilityEnabledProvider = { TvAccessibilityService.current() != null },
-        settingsRepository = settingsRepository,
-        controllerProvider = controllerProvider,
-        shizukuStateProvider = shizukuStateProvider,
-        lanIpProvider = lanIpProvider,
-        serverRunningProvider = serverRunningProvider,
-    )
-
     override fun snapshot(): RuntimeStatus {
-        val detection = TargetAppDetector.detect(packageProvider)
+        val activePlugin = runCatching { detectionProvider() }.getOrNull()
         val summary = settingsRepository.llmConfigSummary()
         val controller = runCatching { controllerProvider() }.getOrNull()
         val shizuku = shizukuStateProvider()
         val task = controller?.taskStatus?.value
+        // 配置中的目标包来自同一检测结果；为空表示未检测到目标应用，显式降级。
+        val configuredTarget = controller?.config?.targetPackageName?.takeIf { it.isNotBlank() }
         return RuntimeStatus(
             shizukuState = shizuku?.name?.lowercase(),
             accessibilityEnabled = accessibilityEnabledProvider(),
-            targetAppDetected = detection.detected,
-            targetAppPackageName = detection.packageName,
-            targetAppVersion = detection.versionName,
-            targetAppActivePackageName = controller?.config?.targetPackageName,
+            targetAppDetected = activePlugin != null,
+            targetAppPackageName = activePlugin?.packageName,
+            targetAppVersion = activePlugin?.versionName,
+            targetAppActivePackageName = configuredTarget ?: activePlugin?.packageName,
             tvIp = lanIpProvider.currentIpv4(),
             llmConfigured = summary.configured,
             llmMaskedApiKey = summary.maskedApiKey,

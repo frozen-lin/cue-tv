@@ -18,7 +18,10 @@ import kotlin.test.assertTrue
 
 class AccessibilityDeviceGatewayTest {
 
-    private val config = TvAgentConfig(extraAllowedLaunchPackages = setOf("com.ohmytv.mockapp"))
+    private val config = TvAgentConfig(
+        targetPackageName = "com.huawei.himovceie",
+        extraAllowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+    )
 
     @Test
     fun `无障碍服务未连接时状态不可用并给出激活引导`() {

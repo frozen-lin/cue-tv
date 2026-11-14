@@ -18,7 +18,7 @@ class SearchBaseUrlProviderTest {
     fun `没有局域网地址时只使用回环地址`() {
         assertEquals(
             listOf("http://127.0.0.1:9978"),
-            DefaultSearchBaseUrlProvider(9978) { null }.baseUrls(),
+            DefaultSearchBaseUrlProvider(searchPort = 9978) { null }.baseUrls(),
         )
     }
 
@@ -26,14 +26,19 @@ class SearchBaseUrlProviderTest {
     fun `局域网地址与回环地址相同时避免重复`() {
         assertEquals(
             listOf("http://127.0.0.1:9978"),
-            DefaultSearchBaseUrlProvider(9978) { "127.0.0.1" }.baseUrls(),
+            DefaultSearchBaseUrlProvider(searchPort = 9978) { "127.0.0.1" }.baseUrls(),
         )
+    }
+
+    @Test
+    fun `插件未声明搜索端口时返回空列表`() {
+        assertEquals(emptyList(), DefaultSearchBaseUrlProvider(searchPort = null) { "10.0.0.8" }.baseUrls())
     }
 
     @Test
     fun `非法端口被拒绝`() {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
-            DefaultSearchBaseUrlProvider(0) { null }
+            DefaultSearchBaseUrlProvider(searchPort = 0) { null }
         }
     }
 }

@@ -8,7 +8,6 @@ import com.ohmytv.core.apps.tvbox.tools.PlaybackActionTool
 import com.ohmytv.core.apps.tvbox.tools.PlaybackStartOperation
 import com.ohmytv.core.apps.tvbox.tools.SearchTool
 import com.ohmytv.core.apps.tvbox.tools.SwitchSourceTool
-import com.ohmytv.core.settings.TargetAppDetector
 
 /**
  * 影视仓（TVBox 魔改分支）插件。
@@ -21,7 +20,9 @@ class TvBoxPlugin : TvAppPlugin {
 
     override val displayName: String = "影视仓"
 
-    override val packageCandidates: List<String> = TargetAppDetector.DEFAULT_CANDIDATES
+    override val packageCandidates: List<String> = PACKAGE_CANDIDATES
+
+    override val searchPort: Int? = SEARCH_PORT
 
     override val guide: String = """
         影视仓操作要点：
@@ -39,4 +40,16 @@ class TvBoxPlugin : TvAppPlugin {
         { AgentToolDefinition(PlaybackActionTool.SPEC) { PlaybackActionTool(it.device) } },
         { AgentToolDefinition(SwitchSourceTool.SPEC) { SwitchSourceTool(PlaybackStartOperation(it)) } },
     )
+
+    companion object {
+        /** 包名候选，按优先级排列；身份知识由插件自持，通用层不再重复。 */
+        val PACKAGE_CANDIDATES: List<String> = listOf(
+            "com.huawei.himovceie",
+            "com.github.tvbox.osc",
+            "com.fongmi.android.tv",
+        )
+
+        /** 影视仓远程搜索服务端口。 */
+        const val SEARCH_PORT: Int = 9978
+    }
 }

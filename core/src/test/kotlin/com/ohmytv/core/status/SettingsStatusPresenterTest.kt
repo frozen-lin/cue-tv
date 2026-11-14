@@ -25,10 +25,10 @@ class SettingsStatusPresenterTest {
 
         assertEquals(StatusLevel.OK, item(items, "Shizuku").level)
         assertEquals(StatusLevel.OK, item(items, "无障碍").level)
-        assertEquals(StatusLevel.OK, item(items, "影视仓").level)
+        assertEquals(StatusLevel.OK, item(items, "目标应用").level)
         assertEquals(StatusLevel.OK, item(items, "LLM 配置").level)
         assertEquals(StatusLevel.OK, item(items, "Agent").level)
-        assertTrue(item(items, "影视仓").value.contains("5.0.46"))
+        assertTrue(item(items, "目标应用").value.contains("5.0.46"))
         assertTrue(item(items, "LLM 配置").value.contains("sk-****1234"))
     }
 
@@ -49,8 +49,8 @@ class SettingsStatusPresenterTest {
         val items = SettingsStatusPresenter.present(RuntimeStatus())
 
         assertEquals(StatusLevel.WARN, item(items, "无障碍").level)
-        assertEquals(StatusLevel.ERROR, item(items, "影视仓").level)
-        assertTrue(item(items, "影视仓").value.contains("未检测到"))
+        assertEquals(StatusLevel.ERROR, item(items, "目标应用").level)
+        assertTrue(item(items, "目标应用").value.contains("未检测到"))
         assertEquals(StatusLevel.ERROR, item(items, "LLM 配置").level)
         assertTrue(item(items, "LLM 配置").value.contains("未配置"))
         assertEquals(StatusLevel.ERROR, item(items, "Agent").level)
@@ -68,7 +68,7 @@ class SettingsStatusPresenterTest {
             ),
         )
 
-        val target = item(items, "影视仓")
+        val target = item(items, "目标应用")
         assertEquals(StatusLevel.WARN, target.level)
         assertTrue(target.value.contains("com.github.tvbox.osc"))
         assertTrue(target.value.contains("com.huawei.himovceie"))
@@ -84,7 +84,7 @@ class SettingsStatusPresenterTest {
             ),
         )
 
-        val target = item(items, "影视仓")
+        val target = item(items, "目标应用")
         assertEquals(StatusLevel.ERROR, target.level)
         assertTrue(target.value.contains("未检测到"))
         assertTrue(target.value.contains("回退控制目标"))
