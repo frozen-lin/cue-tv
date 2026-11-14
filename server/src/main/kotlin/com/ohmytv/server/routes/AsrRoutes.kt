@@ -355,6 +355,7 @@ private fun readBoundedBytes(input: Input, maxBytes: Int): PartAudio {
     }
     return PartAudio.Content(output.toByteArray())
 }
+
 private suspend fun ApplicationCall.recognizeOrRespond(
     client: AsrClient,
     audio: ByteArray,
