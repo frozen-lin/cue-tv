@@ -41,7 +41,7 @@ class AgentLoop(
     private val search: SearchGateway? = null,
     private val playback: PlaybackRunner? = null,
     private val targetPackageName: String? = null,
-    private val allowedLaunchPackages: Set<String> = emptySet(),
+    private val deniedLaunchPackages: Set<String> = emptySet(),
     private val confirmationGate: AgentConfirmationGate = DenyAllConfirmationGate,
     private val isCancelled: () -> Boolean = { false },
     private val onProgress: suspend (AgentProgress) -> Unit = {},
@@ -148,7 +148,6 @@ class AgentLoop(
             llm,
             limits,
             targetPackageName,
-            allowedLaunchPackages,
             activePlugin?.displayName,
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
@@ -160,8 +159,7 @@ class AgentLoop(
             search = search,
             playback = playback,
             config = limits,
-            targetPackageName = targetPackageName,
-            allowedLaunchPackages = allowedLaunchPackages,
+            deniedLaunchPackages = deniedLaunchPackages,
             isActive = { !isCancelled() },
             vision = visionClient,
             questionGate = questionGate,
@@ -194,7 +192,7 @@ class AgentLoop(
         context.cacheable = cacheEnabled
 
         // 第一步不强制观测：桌面等窗口可能读不到 UI 树，先让 LLM 用任务、
-        // 可启动应用和工具做决策。缓存指纹依赖观测，只有读取成功时才尝试快路径。
+        // 目标应用和工具做决策。缓存指纹依赖观测，只有读取成功时才尝试快路径。
         if (cacheEnabled) {
             val initial = context.safeObserve()
             if (initial != null && initial.error == null) {

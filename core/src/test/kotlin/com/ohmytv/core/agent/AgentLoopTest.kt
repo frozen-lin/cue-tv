@@ -57,7 +57,7 @@ class AgentLoopTest {
         assertEquals(listOf("launch:com.huawei.himovceie"), device.actions)
         assertEquals(2, result.steps.size)
         val firstPrompt = llm.requests.first().messages.last().content.orEmpty()
-        assertTrue(firstPrompt.contains("### 可启动应用 ###"))
+        assertTrue(firstPrompt.contains("### 目标应用 ###"))
         assertTrue(firstPrompt.contains("影视仓：com.huawei.himovceie"))
         assertTrue(firstPrompt.contains("尚未读取界面"))
     }
@@ -76,7 +76,7 @@ class AgentLoopTest {
             llm = llm,
             clock = TestClock(),
             targetPackageName = "com.example.app",
-            allowedLaunchPackages = emptySet(),
+            deniedLaunchPackages = emptySet(),
         )
         val result = loop.run(task())
 
@@ -570,7 +570,7 @@ class AgentLoopTest {
             search = search,
             playback = playback,
             targetPackageName = "com.huawei.himovceie",
-            allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+            deniedLaunchPackages = emptySet(),
             confirmationGate = gate,
             isCancelled = isCancelled,
             onProgress = onProgress,

@@ -12,11 +12,10 @@ import com.ohmytv.core.device.Observation
 import com.ohmytv.core.llm.LlmTool
 import kotlinx.serialization.json.JsonObject
 
-/** 启动白名单内的应用。 */
+/** 启动应用；黑名单内的包名会被拒绝。 */
 internal class LaunchAppTool(
     private val device: DeviceGateway,
-    private val targetPackageName: String?,
-    private val allowedLaunchPackages: Set<String>,
+    private val deniedLaunchPackages: Set<String>,
 ) : AgentTool {
     override val name: String = NAME
     override val spec: LlmTool = SPEC
@@ -24,12 +23,8 @@ internal class LaunchAppTool(
     override suspend fun execute(arguments: JsonObject, observation: Observation): AgentToolResult {
         val packageName = arguments.stringOrNull("packageName")
             ?: return failure(NAME, "缺少包名")
-        val allowed = buildSet {
-            targetPackageName?.let { add(it) }
-            addAll(allowedLaunchPackages)
-        }
-        if (packageName !in allowed) {
-            return failure(NAME, "包名不在白名单内：$packageName")
+        if (packageName in deniedLaunchPackages) {
+            return failure(NAME, "包名在黑名单内：$packageName")
         }
         val result = device.launchApp(packageName)
         return actionResult(NAME, result.success, result.error ?: "已启动 $packageName")
@@ -40,7 +35,7 @@ internal class LaunchAppTool(
 
         val SPEC: LlmTool = agentToolSpec(
             name = NAME,
-            description = "启动白名单内的应用。",
+            description = "启动指定应用。",
             required = listOf("packageName"),
         ) {
             putString("packageName", "目标应用包名")

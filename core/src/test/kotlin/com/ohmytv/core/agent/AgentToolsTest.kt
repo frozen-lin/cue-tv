@@ -35,8 +35,7 @@ class AgentToolsTest {
         search = search,
         playback = runner,
         config = agentConfig(),
-        targetPackageName = "com.huawei.himovceie",
-        allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+        deniedLaunchPackages = emptySet(),
         vision = vision,
         questionGate = questionGate,
         activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
@@ -182,13 +181,16 @@ class AgentToolsTest {
     }
 
     @Test
-    fun `launch_app 只允许白名单包名`() = runTest {
+    fun `launch_app 拒绝黑名单包名`() = runTest {
         val device = StubDevice()
-        val disallowed = tools(device = device).execute(
+        val denied = AgentTools(
+            device = device,
+            deniedLaunchPackages = setOf("com.evil.app"),
+        ).execute(
             toolCall("launch_app", arguments("packageName" to stringArg("com.evil.app"))),
             page,
         )
-        assertFalse(disallowed.success)
+        assertFalse(denied.success)
         assertTrue(device.actions.isEmpty())
 
         val allowed = tools(device = device).execute(
@@ -521,19 +523,18 @@ class AgentToolsTest {
     }
 
     @Test
-    fun `launch_app 没有白名单时失败`() = runTest {
+    fun `launch_app 黑名单为空时允许任意包名`() = runTest {
         val device = StubDevice()
         val result = AgentTools(
             device = device,
-            targetPackageName = null,
-            allowedLaunchPackages = emptySet(),
+            deniedLaunchPackages = emptySet(),
         ).execute(
-            toolCall("launch_app", arguments("packageName" to stringArg("com.huawei.himovceie"))),
+            toolCall("launch_app", arguments("packageName" to stringArg("com.example.app"))),
             page,
         )
 
-        assertFalse(result.success)
-        assertTrue(device.actions.isEmpty())
+        assertTrue(result.success)
+        assertEquals(listOf("launch:com.example.app"), device.actions)
     }
 
     @Test

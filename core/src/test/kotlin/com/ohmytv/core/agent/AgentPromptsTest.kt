@@ -55,7 +55,7 @@ class AgentPromptsTest {
             targetAppName = "影视仓",
         )
 
-        assertTrue(prompt.contains("### 可启动应用 ###"))
+        assertTrue(prompt.contains("### 目标应用 ###"))
         assertTrue(prompt.contains("影视仓：com.huawei.himovceie"))
         assertTrue(prompt.contains("launch_app"))
         assertTrue(prompt.contains("观测失败且目标应用不在前台时"))
@@ -63,7 +63,7 @@ class AgentPromptsTest {
     }
 
     @Test
-    fun `未提供目标包名时不渲染可启动应用段落`() {
+    fun `未提供目标包名时不渲染目标应用段落`() {
         val prompt = AgentPrompts.executorPrompt(
             task = task(),
             state = AgentState(),
@@ -72,7 +72,7 @@ class AgentPromptsTest {
             tools = AgentToolCatalog.commonSpecs,
         )
 
-        assertFalse(prompt.contains("### 可启动应用 ###"))
+        assertFalse(prompt.contains("### 目标应用 ###"))
     }
 
     @Test
@@ -84,12 +84,11 @@ class AgentPromptsTest {
             mediaState = null,
             tools = AgentToolCatalog.commonSpecs,
             targetPackageName = "com.huawei.himovceie",
-            allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
         )
 
         assertTrue(prompt.contains("尚未读取界面"))
         assertTrue(prompt.contains("先调用 observe"))
-        assertTrue(prompt.contains("com.ohmytv.mockapp"))
+        assertFalse(prompt.contains("com.ohmytv.mockapp"))
     }
 
     @Test

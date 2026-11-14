@@ -144,7 +144,7 @@ class DeviceCommandTest {
     }
 
     @Test
-    fun `启动白名单应用并记录动作`() = testApplication {
+    fun `启动应用并记录动作`() = testApplication {
         val device = FakeDeviceGateway()
         val ws = connect(device)
 
@@ -164,9 +164,18 @@ class DeviceCommandTest {
     }
 
     @Test
-    fun `拒绝启动白名单外应用`() = testApplication {
+    fun `拒绝启动黑名单应用`() = testApplication {
         val device = FakeDeviceGateway()
-        val ws = connect(device)
+        val controller = startAgent(
+            deviceGateway = device,
+            config = TvAgentConfig(
+                targetPackageName = "com.huawei.himovceie",
+                deniedLaunchPackages = setOf("com.example.evil"),
+            ),
+        )
+        val cookie = pairingClient().pairAndGetCookie(controller)
+        val ws = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
 
         ws.sendClientMessage(
             ClientMessage.Device(
@@ -445,11 +454,14 @@ class DeviceCommandTest {
     }
 
     @Test
-    fun `调试构建允许启动额外白名单应用`() = testApplication {
+    fun `黑名单为空时允许启动任意应用`() = testApplication {
         val device = FakeDeviceGateway()
         val controller = startAgent(
             deviceGateway = device,
-            config = TvAgentConfig(extraAllowedLaunchPackages = setOf("com.ohmytv.mockapp")),
+            config = TvAgentConfig(
+                targetPackageName = "com.huawei.himovceie",
+                deniedLaunchPackages = emptySet(),
+            ),
         )
         val cookie = pairingClient().pairAndGetCookie(controller)
         val ws = websocketClient().openSession(cookie)

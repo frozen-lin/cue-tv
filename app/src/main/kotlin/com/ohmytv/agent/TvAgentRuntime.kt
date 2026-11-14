@@ -72,7 +72,6 @@ import java.io.File
  * 使用 generation 计数避免服务重建时旧的异步 stop 误停新服务器。
  */
 object TvAgentRuntime {
-    private const val MOCK_APP_PACKAGE: String = "com.ohmytv.mockapp"
     private const val CACHE_FILE_NAME: String = "task-cache.json"
 
     private val lock = Any()
@@ -109,9 +108,7 @@ object TvAgentRuntime {
 
     /** 当前配置；初始化时会用检测到的影视仓包名替换默认值。 */
     val config: TvAgentConfig
-        get() = configRef ?: TvAgentConfig(
-            extraAllowedLaunchPackages = debugExtraLaunchPackages(),
-        )
+        get() = configRef ?: TvAgentConfig()
 
     /** 局域网 IP 提供者，供二维码与自检共用。 */
     val lanIpProvider: LanIpProvider = object : LanIpProvider {
@@ -228,9 +225,6 @@ object TvAgentRuntime {
     }
 
     /** 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。 */
-    private fun debugExtraLaunchPackages(): Set<String> =
-        if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet()
-
     /** 存储层是多份加密档案；旧单份配置键在仓库构造时清理，不做迁移。 */
     private fun buildProfileRepository(appContext: Context): ProfileRepository =
         EncryptedProfileRepository(
@@ -256,7 +250,6 @@ object TvAgentRuntime {
         activePluginRef = activePlugin
         return TargetConfig(
             config = TvAgentConfig(
-                extraAllowedLaunchPackages = debugExtraLaunchPackages(),
                 targetPackageName = activePlugin?.packageName.orEmpty(),
                 remoteSearchPort = activePlugin?.plugin?.searchPort ?: 0,
                 protectedPackageName = appContext.packageName,

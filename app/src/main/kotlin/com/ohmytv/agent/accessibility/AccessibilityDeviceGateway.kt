@@ -28,7 +28,7 @@ internal const val ACCESSIBILITY_ACTIVATION_HINT =
 /**
  * 纯无障碍控制通道。
  *
- * 能力范围：读取 UI 树、点击节点或坐标、滑动、设置文本、返回和主页、启动白名单应用。
+ * 能力范围：读取 UI 树、点击节点或坐标、滑动、设置文本、返回和主页、启动应用。
  * 不能注入方向键、截图或读取媒体状态；这些能力由工单 04 的 Shizuku 通道补齐。
  */
 internal class AccessibilityDeviceGateway(

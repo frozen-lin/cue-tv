@@ -36,9 +36,7 @@ class AgentExecutor(
     private val config: AgentConfig = AgentConfig(),
     /** 目标应用包名；写入提示词，避免模型猜测 launch_app 的参数。 */
     private val targetPackageName: String? = null,
-    /** 额外允许启动的包名；与目标应用一起提供给模型。 */
-    private val allowedLaunchPackages: Set<String> = emptySet(),
-    /** 目标应用显示名；来自激活插件，写入可启动应用列表。 */
+    /** 目标应用显示名；来自激活插件，写入目标应用信息。 */
     private val targetAppName: String? = null,
 ) {
 
@@ -64,7 +62,6 @@ class AgentExecutor(
                     mediaState,
                     tools,
                     targetPackageName,
-                    allowedLaunchPackages,
                     targetAppName,
                 ),
             ),

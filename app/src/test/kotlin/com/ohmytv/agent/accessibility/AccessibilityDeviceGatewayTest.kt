@@ -20,7 +20,7 @@ class AccessibilityDeviceGatewayTest {
 
     private val config = TvAgentConfig(
         targetPackageName = "com.huawei.himovceie",
-        extraAllowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+        deniedLaunchPackages = setOf("com.example.evil"),
     )
 
     @Test
@@ -49,7 +49,7 @@ class AccessibilityDeviceGatewayTest {
     }
 
     @Test
-    fun `启动白名单应用`() = runBlocking {
+    fun `启动应用`() = runBlocking {
         val session = FakeSession()
         val result = gateway(session).launchApp("com.huawei.himovceie")
 
@@ -58,7 +58,7 @@ class AccessibilityDeviceGatewayTest {
     }
 
     @Test
-    fun `拒绝启动白名单外应用`() = runBlocking {
+    fun `拒绝启动黑名单应用`() = runBlocking {
         val session = FakeSession()
         val result = gateway(session).launchApp("com.example.evil")
 

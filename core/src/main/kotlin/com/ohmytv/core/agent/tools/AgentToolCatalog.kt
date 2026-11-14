@@ -32,7 +32,7 @@ object AgentToolCatalog {
         AgentToolDefinition(PressKeyTool.SPEC) { PressKeyTool(it.device) },
         AgentToolDefinition(SwipeTool.SPEC) { SwipeTool(it.device) },
         AgentToolDefinition(LaunchAppTool.SPEC) {
-            LaunchAppTool(it.device, it.targetPackageName, it.allowedLaunchPackages)
+            LaunchAppTool(it.device, it.deniedLaunchPackages)
         },
         AgentToolDefinition(WaitTool.SPEC) { WaitTool(it.device) },
         AgentToolDefinition(ScreenshotTool.SPEC) { ScreenshotTool(it.device, it.vision) },

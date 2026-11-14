@@ -88,7 +88,6 @@ object AgentPrompts {
         mediaState: MediaState?,
         tools: List<LlmTool>,
         targetPackageName: String? = null,
-        allowedLaunchPackages: Set<String> = emptySet(),
         targetAppName: String? = null,
     ): String = buildString {
         appendLine(systemPrompt())
@@ -99,13 +98,11 @@ object AgentPrompts {
         appendLine("### 多轮上下文 ###")
         appendLine(renderTurns(task.conversationHistory))
         appendLine()
-        val launchableApps = launchableApps(targetPackageName, allowedLaunchPackages, targetAppName)
-        if (launchableApps.isNotEmpty()) {
-            appendLine("### 可启动应用 ###")
-            launchableApps.forEach { (name, packageName) ->
-                appendLine("- $name：$packageName")
-            }
-            appendLine("启动应用时调用 launch_app，packageName 填上面的包名。")
+        val targetApp = targetAppLabel(targetPackageName, targetAppName)
+        if (targetApp != null) {
+            appendLine("### 目标应用 ###")
+            appendLine("- ${targetApp.first}：${targetApp.second}")
+            appendLine("启动应用时调用 launch_app，packageName 填目标应用包名；需要打开其他应用时填对应包名。")
             appendLine("只打开应用时，launch_app 成功后直接 finish，不需要 observe 确认。")
             appendLine("观测失败且目标应用不在前台时，先用 launch_app 启动它，不要反复 observe。")
             appendLine("当前激活应用的专属知识可通过 app_guide 工具按需加载。")
@@ -199,19 +196,12 @@ object AgentPrompts {
         appendLine("不要记录播放地址、token、账号或密码。")
     }.trim()
 
-    /** 白名单内的可启动应用；目标应用优先使用插件显示名。 */
-    private fun launchableApps(
+    /** 目标应用显示名与包名；未检测到目标应用时返回 null。 */
+    private fun targetAppLabel(
         targetPackageName: String?,
-        allowedLaunchPackages: Set<String>,
         targetAppName: String? = null,
-    ): List<Pair<String, String>> = buildList {
-        targetPackageName?.let {
-            add((targetAppName?.takeIf { name -> name.isNotBlank() } ?: "目标应用") to it)
-        }
-        allowedLaunchPackages
-            .filter { it != targetPackageName }
-            .sorted()
-            .forEach { add(it to it) }
+    ): Pair<String, String>? = targetPackageName?.let {
+        (targetAppName?.takeIf { name -> name.isNotBlank() } ?: "目标应用") to it
     }
 
     /** 渲染观测：只保留有文本、描述、可点击或已聚焦的节点。 */

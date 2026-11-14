@@ -415,7 +415,7 @@ class AgentLoopCacheTest {
             search = search,
             playback = playback,
             targetPackageName = "com.huawei.himovceie",
-            allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
+            deniedLaunchPackages = emptySet(),
             taskCache = cache,
             targetAppVersion = version,
             activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),

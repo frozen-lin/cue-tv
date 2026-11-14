@@ -26,8 +26,8 @@ data class TvAgentConfig(
      * 默认 0 表示未提供远程搜索能力，运行时由装配层从激活插件注入。
      */
     val remoteSearchPort: Int = 0,
-    /** 额外允许启动的包名，例如调试用的假影视仓。 */
-    val extraAllowedLaunchPackages: Set<String> = emptySet(),
+    /** 禁止启动的包名黑名单；默认为空表示允许启动任意应用。 */
+    val deniedLaunchPackages: Set<String> = emptySet(),
     /**
      * 受保护的本应用包名。设备自动化通道拒绝观测和操作该应用的界面，
      * 避免手机或 Agent 修改设置页里的 LLM 配置。
@@ -67,8 +67,6 @@ data class TvAgentConfig(
         require(agentQuestionTimeoutMillis > 0) { "提问超时必须大于 0" }
     }
 
-    /** 启动应用只允许已检测到的目标包和显式白名单，避免变成任意应用启动器。 */
-    fun isLaunchAllowed(packageName: String): Boolean =
-        (targetPackageName.isNotBlank() && packageName == targetPackageName) ||
-            packageName in extraAllowedLaunchPackages
+    /** 启动应用默认放行，仅拒绝黑名单内的包名。 */
+    fun isLaunchAllowed(packageName: String): Boolean = packageName !in deniedLaunchPackages
 }

@@ -302,7 +302,6 @@ class AgentLoopHandlersTest {
     private fun tools(device: StubDevice): AgentTools = AgentTools(
         device = device,
         config = agentConfig(),
-        targetPackageName = "com.huawei.himovceie",
         isActive = { true },
     )
 
