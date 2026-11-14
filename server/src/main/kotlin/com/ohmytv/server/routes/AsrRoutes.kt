@@ -4,6 +4,7 @@ import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrConfig
 import com.ohmytv.core.asr.AsrErrorCode
 import com.ohmytv.core.asr.AsrException
+import com.ohmytv.core.asr.AsrLimits
 import com.ohmytv.core.asr.AsrRequest
 import com.ohmytv.core.asr.AsrResult
 import com.ohmytv.core.asr.AsrSettingsRepository
@@ -36,9 +37,6 @@ import java.io.ByteArrayOutputStream
 
 /** ASR 写入请求体上限；密钥本身已有更严格的长度校验。 */
 private const val MAX_ASR_BODY_BYTES: Int = 16 * 1024
-
-/** PCM 16kHz 16bit 单声道 30 秒对应的字节数，即音频时长上限。 */
-private const val MAX_ASR_AUDIO_BYTES: Int = 960_000
 
 /** multipart 请求整体上限；给边界与表单头留出余量，避免大文件打满内存。 */
 private const val MAX_ASR_REQUEST_BYTES: Int = 1_200_000
@@ -305,7 +303,7 @@ private suspend fun ApplicationCall.receiveAsrAudio(): ByteArray? {
                     )
                     return null
                 }
-                if (partBytes.bytes.size > MAX_ASR_AUDIO_BYTES) {
+                if (partBytes.bytes.size > AsrLimits.MAX_AUDIO_BYTES) {
                     respondApiError(
                         HttpStatusCode.PayloadTooLarge,
                         "音频超过 30 秒上限",

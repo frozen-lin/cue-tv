@@ -37,7 +37,7 @@ class RecordingStateMachine {
         if (state.phase != RecordingPhase.RECORDING) {
             return state
         }
-        val phase = if (state.durationMs < MIN_DURATION_MILLIS) {
+        val phase = if (state.durationMs < AsrLimits.MIN_RECORDING_MILLIS) {
             RecordingPhase.TOO_SHORT
         } else {
             RecordingPhase.RECOGNIZING
@@ -51,7 +51,7 @@ class RecordingStateMachine {
             return state
         }
         val durationMs = state.durationMs + deltaMs
-        if (durationMs >= MAX_DURATION_MILLIS) {
+        if (durationMs >= AsrLimits.MAX_RECORDING_MILLIS) {
             return stop(state.copy(durationMs = durationMs))
         }
         return state.copy(durationMs = durationMs)
@@ -66,11 +66,4 @@ class RecordingStateMachine {
         return state.copy(phase = phase)
     }
 
-    companion object {
-        /** 短于此时长的录音视为误触，不进入识别。 */
-        const val MIN_DURATION_MILLIS: Long = 300L
-
-        /** 录音时长上限，达到后自动结束。 */
-        const val MAX_DURATION_MILLIS: Long = 30_000L
-    }
 }
