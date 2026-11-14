@@ -1,4 +1,4 @@
-package com.ohmytv.agent
+package com.ohmytv.core.net
 
 import java.net.Inet4Address
 import java.net.NetworkInterface

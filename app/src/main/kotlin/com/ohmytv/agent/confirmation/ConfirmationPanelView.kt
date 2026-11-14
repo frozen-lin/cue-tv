@@ -12,6 +12,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationFocus
+import com.ohmytv.core.agent.confirmation.ConfirmationKey
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 
 /**
  * 电视确认层界面。

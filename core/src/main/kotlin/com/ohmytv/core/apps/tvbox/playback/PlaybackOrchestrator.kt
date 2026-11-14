@@ -10,9 +10,11 @@ import com.ohmytv.core.device.flattenNodes
 import com.ohmytv.core.search.SearchErrorCode
 import com.ohmytv.core.playback.PlaybackConfig
 import com.ohmytv.core.playback.PlaybackErrorCode
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.playback.PlaybackProgress
 import com.ohmytv.core.playback.PlaybackRequest
 import com.ohmytv.core.playback.PlaybackResult
+import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.playback.PlaybackStep
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
@@ -40,18 +42,18 @@ class PlaybackOrchestrator(
     private val config: PlaybackConfig = PlaybackConfig(),
     /** 需要搜索时先确保目标影视应用在前台；为空表示不主动启动。 */
     private val targetPackageName: String? = null,
-) {
+) : PlaybackOrchestratorPort, PlaybackRunner {
 
     private val fallbackController = SourceFallbackController(device, clock, config)
     private val verifier = PlaybackVerifier(device, clock, config)
     private val detailRunner = DetailPlaybackRunner(device, verifier)
 
-    suspend fun play(
+    override suspend fun play(
         request: PlaybackRequest,
-        cachedSearch: SearchOutcome? = null,
+        cachedSearch: SearchOutcome?,
         /** 每次操作设备前调用；控制权被接管时返回 false，编排立即取消。 */
-        isActive: () -> Boolean = { true },
-        onProgress: suspend (PlaybackProgress) -> Unit = {},
+        isActive: () -> Boolean,
+        onProgress: suspend (PlaybackProgress) -> Unit,
     ): PlaybackResult {
         ensureActive(isActive)
         val startedAt = clock.nowMillis()
@@ -297,6 +299,9 @@ class PlaybackOrchestrator(
             )
         }
     }
+
+    override suspend fun play(request: PlaybackRequest, isActive: () -> Boolean): PlaybackResult =
+        play(request, cachedSearch = null, isActive = isActive, onProgress = {})
 
     private fun normalize(request: PlaybackRequest): PlaybackRequest? {
         val keyword = request.keyword?.trim()?.takeIf { it.isNotEmpty() }

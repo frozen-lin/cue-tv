@@ -491,7 +491,7 @@ class MainActivity : Activity() {
         qrJob = scope.launch {
             val bitmap = runCatching {
                 withContext(Dispatchers.Default) {
-                    QrCode.generate(pairingUrl, QR_BITMAP_SIZE)
+                    QrCodeBitmap.generate(pairingUrl, QR_BITMAP_SIZE)
                 }
             }.getOrNull()
             if (bitmap == null) {

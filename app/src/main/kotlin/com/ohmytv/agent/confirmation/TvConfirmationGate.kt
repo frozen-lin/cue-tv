@@ -3,6 +3,7 @@ package com.ohmytv.agent.confirmation
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull

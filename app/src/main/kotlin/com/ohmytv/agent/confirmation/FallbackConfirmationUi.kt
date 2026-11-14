@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 
 /**
  * 无障碍 overlay 不可用时，用全屏 Activity 展示确认层。

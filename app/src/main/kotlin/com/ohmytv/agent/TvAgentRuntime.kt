@@ -18,23 +18,28 @@ import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
 import com.ohmytv.agent.shizuku.ShizukuShellRunner
 import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
-import com.ohmytv.core.cache.DefaultTaskCache
-import com.ohmytv.core.cache.FileTaskCacheStore
-import com.ohmytv.core.cache.TaskCacheMatcher
-import com.ohmytv.core.device.CompositeDeviceGateway
-import com.ohmytv.core.device.ScreenSize
-import com.ohmytv.core.device.ShizukuDeviceGateway
-import com.ohmytv.core.device.ShizukuState
-import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
-import com.ohmytv.core.net.LanIpProvider
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.apps.tvbox.search.DefaultSearchBaseUrlProvider
-import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
+import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.cache.DefaultTaskCache
+import com.ohmytv.core.cache.FileTaskCacheStore
+import com.ohmytv.core.cache.TaskCache
+import com.ohmytv.core.cache.TaskCacheMatcher
+import com.ohmytv.core.device.CompositeDeviceGateway
+import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.ScreenSize
+import com.ohmytv.core.device.ShizukuDeviceGateway
+import com.ohmytv.core.device.ShizukuState
+import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
+import com.ohmytv.core.net.LanIpProvider
+import com.ohmytv.core.net.NetworkAddress
+import com.ohmytv.core.playback.PlaybackDependencies
+import com.ohmytv.core.search.HttpUrlConnectionSearchTransport
 import com.ohmytv.core.settings.LlmProfileSummary
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.LlmTestResult
@@ -101,12 +106,7 @@ object TvAgentRuntime {
     /** 当前配置；初始化时会用检测到的影视仓包名替换默认值。 */
     val config: TvAgentConfig
         get() = configRef ?: TvAgentConfig(
-            // 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。
-            extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
-                setOf(MOCK_APP_PACKAGE)
-            } else {
-                emptySet()
-            },
+            extraAllowedLaunchPackages = debugExtraLaunchPackages(),
         )
 
     /** 局域网 IP 提供者，供二维码与自检共用。 */
@@ -131,137 +131,38 @@ object TvAgentRuntime {
                 return
             }
             // 存储层是多份档案；旧单份配置键在仓库构造时清理，不做迁移。
-            val profiles = EncryptedProfileRepository(
-                store = SharedPreferencesProfileStore(
-                    appContext.getSharedPreferences(
-                        EncryptedProfileRepository.PREFS_NAME,
-                        Context.MODE_PRIVATE,
-                    ),
-                ),
-                cipher = AndroidKeystoreSettingsCipher(),
-            )
+            val profiles = buildProfileRepository(appContext)
             profileRepositoryRef = profiles
             // 现有设置页和配置接口继续读写当前生效档案。
             val repository = ProfileBackedSettingsRepository(profiles)
             settingsRepositoryRef = repository
             // 插件注册表是目标应用身份检测的唯一入口：命中即激活，未命中显式降级为无目标应用。
-            val pluginRegistry = AppPluginRegistry(listOf(TvBoxPlugin()))
-            val activePlugin = runCatching {
-                pluginRegistry.detectActive(AndroidAppPackageProvider(appContext.packageManager))
-            }.getOrNull()
-            activePluginRef = activePlugin
-            val targetPackageName = activePlugin?.packageName.orEmpty()
-            val remoteSearchPort = activePlugin?.plugin?.searchPort ?: 0
-            // 包名检测只做 PackageManager 查询；Keystore 解密仍放到 IO，避免主线程 ANR。
-            val currentConfig = TvAgentConfig(
-                extraAllowedLaunchPackages = if (BuildConfig.DEBUG) {
-                    setOf(MOCK_APP_PACKAGE)
-                } else {
-                    emptySet()
-                },
-                targetPackageName = targetPackageName,
-                remoteSearchPort = remoteSearchPort,
-                protectedPackageName = appContext.packageName,
-            )
+            val target = buildTargetConfig(appContext)
+            val currentConfig = target.config
             configRef = currentConfig
 
             val monitor = ShizukuStatusMonitor(appContext)
             monitor.start()
-            val volumeReader = AndroidVolumeReader(appContext)
-            val blackScreenDetector = BitmapBlackScreenDetector()
-            val shizukuShell = ShizukuShellRunner()
-            val shizukuGateway = ShizukuDeviceGateway(
-                stateProvider = { monitor.state.value },
-                shell = shizukuShell,
-                screenSizeProvider = { displaySize(appContext) },
-                targetPackage = currentConfig.targetPackageName,
-                protectedPackageProvider = { currentConfig.protectedPackageName },
-                volumeReader = { volumeReader.read() },
-                blackScreenDetector = { bytes -> blackScreenDetector.isBlack(bytes) },
-            )
-            val accessibilityGateway = AccessibilityDeviceGateway(
-                sessionProvider = {
-                    TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
-                },
-                config = currentConfig,
-            )
-            val accessibilityEnabler = SettingsAccessibilityEnabler(
-                componentName = ComponentName(
-                    appContext.packageName,
-                    TvAccessibilityService::class.java.name,
-                ).flattenToString(),
-                secureSettings = AndroidSecureSettings(appContext),
-                shellRunner = shizukuShell,
-                shizukuStateProvider = { monitor.state.value },
-                serviceConnectedProvider = { TvAccessibilityService.current() != null },
-            )
-            val composite = CompositeDeviceGateway(
-                shizuku = shizukuGateway,
-                accessibility = accessibilityGateway,
-                shizukuStateProvider = { monitor.state.value },
-                protectedPackageProvider = { currentConfig.protectedPackageName },
-            )
-            val searchGateway = RemoteThenUiSearchGateway(
-                transport = HttpUrlConnectionSearchTransport(),
-                baseUrlProvider = DefaultSearchBaseUrlProvider(activePlugin?.plugin?.searchPort) {
-                    NetworkAddress.findLanIpv4()
-                },
-                // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
-                deviceGateway = composite,
-                uiSearch = SearchUiFallback(composite, currentConfig.targetPackageName),
-            )
-            val playbackOrchestrator = PlaybackOrchestrator(
-                device = composite,
-                searchGateway = searchGateway,
-                clock = RealClock(),
-                targetPackageName = currentConfig.targetPackageName,
-            )
-            val statusProvider = AndroidRuntimeStatusProvider(
-                detectionProvider = { activePluginRef },
-                accessibilityEnabledProvider = { TvAccessibilityService.current() != null },
-                settingsRepository = repository,
-                controllerProvider = { controllerRef },
-                shizukuStateProvider = { monitor.state.value },
-                lanIpProvider = lanIpProvider,
-                serverRunningProvider = { isServerRunning() },
-            )
+            val gateways = buildDeviceGateways(appContext, currentConfig, monitor)
+            val playback = buildSearchAndPlayback(currentConfig, gateways.composite)
+            val statusProvider = buildStatusProvider(repository, monitor)
             statusProviderRef = statusProvider
             val auditLogger = FileAuditLogger(
                 File(appContext.filesDir, "audit/audit.jsonl"),
             )
-            val localConfirmationGate = TvConfirmationGate(
-                ui = AndroidTvConfirmationUi(appContext),
-                timeoutMs = config.agentConfirmationTimeoutMillis,
-            )
-            val taskCache = if (config.cacheEnabled) {
-                DefaultTaskCache(
-                    store = FileTaskCacheStore(File(appContext.filesDir, CACHE_FILE_NAME)),
-                    matcher = TaskCacheMatcher(),
-                    clock = RealClock(),
-                )
-            } else {
-                null
-            }
-            controllerRef = TvAgentController(
-                clock = RealClock(),
+            controllerRef = buildController(
+                appContext = appContext,
                 config = currentConfig,
-                deviceGateway = composite,
-                llmClient = null,
-                searchGateway = searchGateway,
-                playbackOrchestrator = playbackOrchestrator,
-                taskCache = taskCache,
-                targetAppVersion = activePlugin?.versionName,
+                profiles = profiles,
                 settingsRepository = repository,
-                profileRepository = profiles,
+                deviceGateway = gateways.composite,
+                searchGateway = playback.searchGateway,
+                playbackOrchestrator = playback.orchestrator,
                 statusProvider = statusProvider,
-                accessibilityEnabler = accessibilityEnabler,
-                phoneAppApkProvider = {
-                    runCatching { appContext.assets.open("phoneapp.apk") }.getOrNull()
-                },
-                localConfirmationGate = localConfirmationGate,
+                accessibilityEnabler = gateways.accessibilityEnabler,
+                taskCache = buildTaskCache(appContext, currentConfig),
                 auditLogger = auditLogger,
-                visionClient = visionClientRef,
-                activeAppPlugin = activePlugin?.plugin,
+                activePlugin = target.activePlugin,
             )
             monitorRef = monitor
             // 读取生效档案并异步启用 Agent；主线程不接触 Keystore。
@@ -275,7 +176,7 @@ object TvAgentRuntime {
             runtimeScope.launch {
                 monitor.state.collect { state ->
                     if (state.isReady()) {
-                        runCatching { shizukuGateway.refreshScreenSize() }
+                        runCatching { gateways.shizuku.refreshScreenSize() }
                     }
                 }
             }
@@ -310,6 +211,188 @@ object TvAgentRuntime {
         visionClientRef = client
         controllerRef?.updateVisionClient(client)
     }
+
+    /** 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。 */
+    private fun debugExtraLaunchPackages(): Set<String> =
+        if (BuildConfig.DEBUG) setOf(MOCK_APP_PACKAGE) else emptySet()
+
+    /** 存储层是多份加密档案；旧单份配置键在仓库构造时清理，不做迁移。 */
+    private fun buildProfileRepository(appContext: Context): ProfileRepository =
+        EncryptedProfileRepository(
+            store = SharedPreferencesProfileStore(
+                appContext.getSharedPreferences(
+                    EncryptedProfileRepository.PREFS_NAME,
+                    Context.MODE_PRIVATE,
+                ),
+            ),
+            cipher = AndroidKeystoreSettingsCipher(),
+        )
+
+    /**
+     * 目标应用身份检测与配置构造。
+     *
+     * 包名检测只做 PackageManager 查询；版本号直接取检测结果，不再重复查询。
+     */
+    private fun buildTargetConfig(appContext: Context): TargetConfig {
+        val pluginRegistry = AppPluginRegistry(listOf(TvBoxPlugin()))
+        val activePlugin = runCatching {
+            pluginRegistry.detectActive(AndroidAppPackageProvider(appContext.packageManager))
+        }.getOrNull()
+        activePluginRef = activePlugin
+        return TargetConfig(
+            config = TvAgentConfig(
+                extraAllowedLaunchPackages = debugExtraLaunchPackages(),
+                targetPackageName = activePlugin?.packageName.orEmpty(),
+                remoteSearchPort = activePlugin?.plugin?.searchPort ?: 0,
+                protectedPackageName = appContext.packageName,
+            ),
+            activePlugin = activePlugin,
+        )
+    }
+
+    /** 组合 Shizuku 与无障碍通道，并构造无障碍授权器。 */
+    private fun buildDeviceGateways(
+        appContext: Context,
+        config: TvAgentConfig,
+        monitor: ShizukuStatusMonitor,
+    ): DeviceGateways {
+        val shizukuShell = ShizukuShellRunner()
+        val volumeReader = AndroidVolumeReader(appContext)
+        val blackScreenDetector = BitmapBlackScreenDetector()
+        val shizukuGateway = ShizukuDeviceGateway(
+            stateProvider = { monitor.state.value },
+            shell = shizukuShell,
+            screenSizeProvider = { displaySize(appContext) },
+            targetPackage = config.targetPackageName,
+            protectedPackageProvider = { config.protectedPackageName },
+            volumeReader = { volumeReader.read() },
+            blackScreenDetector = { bytes -> blackScreenDetector.isBlack(bytes) },
+        )
+        val accessibilityGateway = AccessibilityDeviceGateway(
+            sessionProvider = {
+                TvAccessibilityService.current()?.let(::ServiceAccessibilitySession)
+            },
+            config = config,
+        )
+        val accessibilityEnabler = SettingsAccessibilityEnabler(
+            componentName = ComponentName(
+                appContext.packageName,
+                TvAccessibilityService::class.java.name,
+            ).flattenToString(),
+            secureSettings = AndroidSecureSettings(appContext),
+            shellRunner = shizukuShell,
+            shizukuStateProvider = { monitor.state.value },
+            serviceConnectedProvider = { TvAccessibilityService.current() != null },
+        )
+        val composite = CompositeDeviceGateway(
+            shizuku = shizukuGateway,
+            accessibility = accessibilityGateway,
+            shizukuStateProvider = { monitor.state.value },
+            protectedPackageProvider = { config.protectedPackageName },
+        )
+        return DeviceGateways(
+            composite = composite,
+            shizuku = shizukuGateway,
+            accessibilityEnabler = accessibilityEnabler,
+        )
+    }
+
+    /** 搜索与确定性起播编排；两者共用同一复合设备通道。 */
+    private fun buildSearchAndPlayback(
+        config: TvAgentConfig,
+        device: DeviceGateway,
+    ): SearchAndPlayback {
+        val searchGateway = RemoteThenUiSearchGateway(
+            transport = HttpUrlConnectionSearchTransport(),
+            baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
+                NetworkAddress.findLanIpv4()
+            },
+            // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
+            deviceGateway = device,
+            uiSearch = SearchUiFallback(device, config.targetPackageName),
+        )
+        val dependencies = PlaybackDependencies(
+            device = device,
+            searchGateway = searchGateway,
+            clock = RealClock(),
+            targetPackageName = config.targetPackageName,
+        )
+        val orchestrator = PlaybackOrchestrator(
+            device = dependencies.device,
+            searchGateway = dependencies.searchGateway,
+            clock = dependencies.clock,
+            targetPackageName = dependencies.targetPackageName,
+        )
+        return SearchAndPlayback(
+            searchGateway = searchGateway,
+            orchestrator = orchestrator,
+        )
+    }
+
+    /** 状态快照提供者；复用初始化时的检测结果，避免每次快照重复查询包管理器。 */
+    private fun buildStatusProvider(
+        settingsRepository: SettingsRepository,
+        monitor: ShizukuStatusMonitor,
+    ): RuntimeStatusProvider = AndroidRuntimeStatusProvider(
+        detectionProvider = { activePluginRef },
+        accessibilityEnabledProvider = { TvAccessibilityService.current() != null },
+        settingsRepository = settingsRepository,
+        controllerProvider = { controllerRef },
+        shizukuStateProvider = { monitor.state.value },
+        lanIpProvider = lanIpProvider,
+        serverRunningProvider = { isServerRunning() },
+    )
+
+    /** 成功路径缓存；关闭时返回 null，Agent 只走慢路径。 */
+    private fun buildTaskCache(appContext: Context, config: TvAgentConfig): TaskCache? =
+        if (config.cacheEnabled) {
+            DefaultTaskCache(
+                store = FileTaskCacheStore(File(appContext.filesDir, CACHE_FILE_NAME)),
+                matcher = TaskCacheMatcher(),
+                clock = RealClock(),
+            )
+        } else {
+            null
+        }
+
+    /** 服务器状态中心；所有依赖以接口注入，运行时可替换。 */
+    private fun buildController(
+        appContext: Context,
+        config: TvAgentConfig,
+        profiles: ProfileRepository,
+        settingsRepository: SettingsRepository,
+        deviceGateway: DeviceGateway,
+        searchGateway: RemoteThenUiSearchGateway,
+        playbackOrchestrator: PlaybackOrchestrator,
+        statusProvider: RuntimeStatusProvider,
+        accessibilityEnabler: SettingsAccessibilityEnabler,
+        taskCache: TaskCache?,
+        auditLogger: AuditLogger,
+        activePlugin: ActiveAppPlugin?,
+    ): TvAgentController = TvAgentController(
+        clock = RealClock(),
+        config = config,
+        deviceGateway = deviceGateway,
+        llmClient = null,
+        searchGateway = searchGateway,
+        playbackOrchestratorPort = playbackOrchestrator,
+        taskCache = taskCache,
+        targetAppVersion = activePlugin?.versionName,
+        settingsRepository = settingsRepository,
+        profileRepository = profiles,
+        statusProvider = statusProvider,
+        accessibilityEnabler = accessibilityEnabler,
+        phoneAppApkProvider = {
+            runCatching { appContext.assets.open("phoneapp.apk") }.getOrNull()
+        },
+        localConfirmationGate = TvConfirmationGate(
+            ui = AndroidTvConfirmationUi(appContext),
+            timeoutMs = config.agentConfirmationTimeoutMillis,
+        ),
+        auditLogger = auditLogger,
+        visionClient = visionClientRef,
+        activeAppPlugin = activePlugin?.plugin,
+    )
 
     private fun buildLlmClient(profiles: ProfileRepository): OpenAiCompatibleLlmClient? {
         // 没有生效档案或档案不完整时保持 Agent 不可用。
@@ -383,4 +466,23 @@ object TvAgentRuntime {
         val metrics = context.resources.displayMetrics
         return ScreenSize(metrics.widthPixels, metrics.heightPixels)
     }
+
+    /** 目标应用检测与配置构造结果。 */
+    private data class TargetConfig(
+        val config: TvAgentConfig,
+        val activePlugin: ActiveAppPlugin?,
+    )
+
+    /** 复合设备通道与配套的无障碍授权器。 */
+    private data class DeviceGateways(
+        val composite: CompositeDeviceGateway,
+        val shizuku: ShizukuDeviceGateway,
+        val accessibilityEnabler: SettingsAccessibilityEnabler,
+    )
+
+    /** 搜索网关与播放编排的配对结果。 */
+    private data class SearchAndPlayback(
+        val searchGateway: RemoteThenUiSearchGateway,
+        val orchestrator: PlaybackOrchestrator,
+    )
 }

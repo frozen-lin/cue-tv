@@ -53,7 +53,8 @@ class PlaybackOrchestratorTest {
 
         val result = PlaybackOrchestrator(device, search, FastClock(), fastConfig).play(
             PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false),
-        ) { progress += it.step }
+            onProgress = { progress += it.step },
+        )
 
         assertTrue(result.success, result.error)
         assertEquals(PlaybackStep.DONE, result.step)

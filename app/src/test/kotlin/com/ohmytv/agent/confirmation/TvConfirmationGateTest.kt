@@ -2,6 +2,8 @@ package com.ohmytv.agent.confirmation
 
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationFocus
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -20,7 +20,7 @@ import com.ohmytv.core.pairing.IssuedPairingToken
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
-import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
@@ -110,9 +110,9 @@ class TvAgentController(
     llmClient: LlmClient? = null,
     /** 影视仓搜索适配器。网页搜索与后续 Agent 循环共用。 */
     val searchGateway: SearchGateway? = null,
-    /** 确定性起播编排器。网页播放命令与后续 Agent 循环共用。 */
-    val playbackOrchestrator: PlaybackOrchestrator? = null,
-    /** Agent 起播入口；默认包装 [playbackOrchestrator]，测试可注入假实现。 */
+    /** 确定性起播编排端口。网页播放命令与后续 Agent 循环共用，与搜索网关对称。 */
+    val playbackOrchestratorPort: PlaybackOrchestratorPort? = null,
+    /** Agent 起播入口；默认包装 [playbackOrchestratorPort]，测试可注入假实现。 */
     playbackRunner: PlaybackRunner? = null,
     /** 成功路径缓存；为空时 Agent 只走慢路径。 */
     val taskCache: TaskCache? = null,
@@ -155,9 +155,9 @@ class TvAgentController(
 
     /** Agent 使用的高层起播入口。 */
     val playbackRunner: PlaybackRunner? = playbackRunner
-        ?: playbackOrchestrator?.let { orchestrator ->
+        ?: playbackOrchestratorPort?.let { port ->
             PlaybackRunner { request, isActive ->
-                orchestrator.play(request, isActive = isActive)
+                port.play(request, null, isActive)
             }
         }
 

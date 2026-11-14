@@ -37,7 +37,7 @@ class OfflineE2ETest {
             deviceGateway = device,
             llmClient = llm,
             searchGateway = search,
-            playbackOrchestrator = PlaybackOrchestrator(
+            playbackOrchestratorPort = PlaybackOrchestrator(
                 device = device,
                 searchGateway = search,
                 clock = clock,

@@ -1,6 +1,10 @@
 package com.ohmytv.core.playback
 
+import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
+import com.ohmytv.core.search.SearchGateway
+import com.ohmytv.core.search.SearchOutcome
+import com.ohmytv.core.time.Clock
 
 /** 播放编排当前所处的步骤，供网页展示。 */
 enum class PlaybackStep {
@@ -16,6 +20,35 @@ enum class PlaybackStep {
     SWITCHING_SOURCE,
     DONE,
 }
+
+/**
+ * 播放编排的宽接口。
+ *
+ * server 命令层与 Agent 循环都依赖该接口而不是具体的 [PlaybackOrchestrator]，
+ * 使新增应用插件可以替换播放编排实现而不改动通用层，与 [SearchGateway] 对称。
+ */
+interface PlaybackOrchestratorPort {
+    suspend fun play(
+        request: PlaybackRequest,
+        cachedSearch: SearchOutcome? = null,
+        /** 每次操作设备前调用；控制权被接管时返回 false，编排立即取消。 */
+        isActive: () -> Boolean = { true },
+        onProgress: suspend (PlaybackProgress) -> Unit = {},
+    ): PlaybackResult
+}
+
+/**
+ * 构造播放编排所需的共享依赖。
+ *
+ * 插件工厂（`TvAppPlugin.playbackOrchestratorPort`）用该 context 构造自己的
+ * 播放编排实现；宿主不再为每个应用写死装配代码。
+ */
+data class PlaybackDependencies(
+    val device: DeviceGateway,
+    val searchGateway: SearchGateway?,
+    val clock: Clock,
+    val targetPackageName: String? = null,
+)
 
 /** 播放编排的结构化错误码。 */
 enum class PlaybackErrorCode {

@@ -77,7 +77,8 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
             fallbackConfig,
         ).play(
             request = PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false),
-        ) { progress += it }
+            onProgress = { progress += it },
+        )
 
         assertTrue(result.success, result.error)
         assertEquals("玩偶哥哥┃4K弹幕", result.finalSource)

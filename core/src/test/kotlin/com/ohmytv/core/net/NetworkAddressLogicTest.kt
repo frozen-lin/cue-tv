@@ -1,8 +1,5 @@
-package com.ohmytv.agent
+package com.ohmytv.core.net
 
-import com.ohmytv.core.net.IpChangeTracker
-import com.ohmytv.core.net.LanIpProvider
-import com.ohmytv.core.net.PairingAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

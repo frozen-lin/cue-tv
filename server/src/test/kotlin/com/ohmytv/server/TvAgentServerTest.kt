@@ -6,7 +6,7 @@ import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.ModelCatalogGateway
-import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.ProfileRepository
@@ -389,7 +389,7 @@ internal fun ApplicationTestBuilder.startAgent(
     deviceGateway: DeviceGateway? = null,
     llmClient: LlmClient? = null,
     searchGateway: SearchGateway? = null,
-    playbackOrchestrator: PlaybackOrchestrator? = null,
+    playbackOrchestratorPort: PlaybackOrchestratorPort? = null,
     playbackRunner: com.ohmytv.core.playback.PlaybackRunner? = null,
     taskCache: com.ohmytv.core.cache.TaskCache? = null,
     targetAppVersion: String? = null,
@@ -414,7 +414,7 @@ internal fun ApplicationTestBuilder.startAgent(
         deviceGateway = deviceGateway,
         llmClient = llmClient,
         searchGateway = searchGateway,
-        playbackOrchestrator = playbackOrchestrator,
+        playbackOrchestratorPort = playbackOrchestratorPort,
         playbackRunner = playbackRunner,
         taskCache = taskCache,
         targetAppVersion = targetAppVersion,

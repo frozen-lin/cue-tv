@@ -107,7 +107,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(device, search),
+            playbackOrchestratorPort = orchestrator(device, search),
         )
         val ws = openPlaybackSession(controller)
 
@@ -162,7 +162,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = slowSearch,
-            playbackOrchestrator = PlaybackOrchestrator(
+            playbackOrchestratorPort = PlaybackOrchestrator(
                 device = device,
                 searchGateway = slowSearch,
                 clock = FakeClock(),
@@ -212,7 +212,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(
+            playbackOrchestratorPort = orchestrator(
                 device,
                 search,
                 PlaybackConfig(
@@ -243,7 +243,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(device, search),
+            playbackOrchestratorPort = orchestrator(device, search),
         )
         val ws = openPlaybackSession(controller)
 
@@ -273,7 +273,7 @@ class PlaybackCommandTest {
         )
         val controller = startAgent(
             deviceGateway = device,
-            playbackOrchestrator = orchestrator(device, FakeSearchGateway()),
+            playbackOrchestratorPort = orchestrator(device, FakeSearchGateway()),
         )
         val ws = openPlaybackSession(controller)
 
@@ -321,7 +321,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(device, search),
+            playbackOrchestratorPort = orchestrator(device, search),
         )
         val ws = openPlaybackSession(controller)
 
@@ -343,7 +343,7 @@ class PlaybackCommandTest {
         val device = ScriptedDeviceGateway()
         val controller = startAgent(
             deviceGateway = device,
-            playbackOrchestrator = orchestrator(device, FakeSearchGateway()),
+            playbackOrchestratorPort = orchestrator(device, FakeSearchGateway()),
         )
         val ws = openPlaybackSession(controller)
 
@@ -390,7 +390,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(device, search),
+            playbackOrchestratorPort = orchestrator(device, search),
         )
         val ws = openPlaybackSession(controller)
 
@@ -443,7 +443,7 @@ class PlaybackCommandTest {
         val controller = startAgent(
             deviceGateway = slowDevice,
             searchGateway = search,
-            playbackOrchestrator = orchestrator(slowDevice, search),
+            playbackOrchestratorPort = orchestrator(slowDevice, search),
         )
         val ws = openPlaybackSession(controller)
 

@@ -10,6 +10,7 @@ import android.view.WindowManager
 import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 
 /**
  * 使用无障碍 `TYPE_ACCESSIBILITY_OVERLAY` 展示确认层。

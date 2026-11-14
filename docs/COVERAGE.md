@@ -84,10 +84,10 @@ app 中仍未覆盖的主要是依赖 Android 框架、无法在纯 JVM 单测�
 - `NetworkAddressMonitor` 的 `ConnectivityManager` 回调。
 - `AndroidKeystoreSettingsCipher`、`AndroidAppPackageProvider`。
 - `AndroidAccessibilityNode`、`ServiceAccessibilitySession`。
-- `BitmapBlackScreenDetector` 的 `BitmapFactory` 解码路径、`QrCode.generate` 的 Bitmap 包装。
+- `BitmapBlackScreenDetector` 的 `BitmapFactory` 解码路径、`QrCodeBitmap.generate` 的 Bitmap 包装。
 - `AndroidRuntimeStatusProvider` 的 Android `Context` 构造函数。
 
-这些类需要 Robolectric、仪器测试或真机才能执行；本次约束禁止设备操作，因此未纳入 JVM 覆盖率目标。纯逻辑部分已抽到 `BitmapBlackScreenDetectorKt.averageLuminance`、`QrPixelMatrix`、`AndroidRuntimeStatusProvider` 主构造函数等可测入口，并由 JVM 测试覆盖。
+这些类需要 Robolectric、仪器测试或真机才能执行；本次约束禁止设备操作，因此未纳入 JVM 覆盖率目标。纯逻辑部分已抽到 `BitmapBlackScreenDetectorKt.averageLuminance`、`QrCodeMatrix`、`AndroidRuntimeStatusProvider` 主构造函数等可测入口，并由 JVM 测试覆盖。
 
 ## 结论
 

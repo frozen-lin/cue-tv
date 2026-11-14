@@ -84,7 +84,7 @@ class SourceFallbackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = PlaybackOrchestrator(
+            playbackOrchestratorPort = PlaybackOrchestrator(
                 device = device,
                 searchGateway = search,
                 clock = FakeClock(),
@@ -177,7 +177,7 @@ class SourceFallbackCommandTest {
         val controller = startAgent(
             deviceGateway = device,
             searchGateway = search,
-            playbackOrchestrator = PlaybackOrchestrator(
+            playbackOrchestratorPort = PlaybackOrchestrator(
                 device = device,
                 searchGateway = search,
                 clock = FakeClock(),
