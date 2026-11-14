@@ -25,7 +25,7 @@ defineEmits<{
         <div class="flex items-center gap-2.5">
           <BrandMark class="size-6 shrink-0 text-accent" />
           <div class="leading-tight">
-            <p class="text-[15px] font-semibold">ohMyTV</p>
+            <p class="text-[15px] font-semibold">Cue</p>
             <p class="text-[12px] text-faint">手机遥控 · 局域网</p>
           </div>
         </div>

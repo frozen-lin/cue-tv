@@ -154,7 +154,7 @@ function submitAnswer() {
         @keydown.ctrl.enter="submitTask"
       />
       <div class="mt-2 flex items-center justify-between gap-3">
-        <p class="text-[12px] leading-relaxed text-faint">点输入框用手机键盘的语音键，或安装 ohMyTV App 点麦克风说话</p>
+        <p class="text-[12px] leading-relaxed text-faint">点输入框用手机键盘的语音键，或安装 Cue App 点麦克风说话</p>
         <button
           type="button"
           class="flex h-10 shrink-0 items-center gap-1.5 rounded-control bg-ink px-4 text-[14px] font-medium text-ground disabled:opacity-40"

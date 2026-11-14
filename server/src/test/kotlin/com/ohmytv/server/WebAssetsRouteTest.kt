@@ -28,6 +28,7 @@ class WebAssetsRouteTest {
         val html = response.bodyAsText()
         assertTrue(html.contains("<div id=\"app\">"), "首页应挂载 Vue 根节点")
         assertTrue(html.contains("/assets/"), "首页应引用 Vite 构建资源")
+        assertTrue(html.contains("<title>Cue</title>"), "首页标题应显示 Cue")
         assertFalse(html.contains("/app.js"), "首页不应再引用旧脚本")
         assertFalse(html.contains("/app.css"), "首页不应再引用旧样式")
         assertCsp(response)
