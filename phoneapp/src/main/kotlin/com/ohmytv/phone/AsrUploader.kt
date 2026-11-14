@@ -33,7 +33,9 @@ class AsrUploader {
             setRequestProperty("Cookie", cookieFor(baseUrl))
         }
         try {
-            connection.outputStream.use { output -> writeMultipart(output, boundary, audio) }
+            // 录音定时存在最多一个 tick 的过冲，按服务端 30 秒上限裁掉多余字节，避免 413。
+            val bounded = if (audio.size > MAX_AUDIO_BYTES) audio.copyOf(MAX_AUDIO_BYTES) else audio
+            connection.outputStream.use { output -> writeMultipart(output, boundary, bounded) }
             val status = connection.responseCode
             return parse(status, readBody(connection, status))
         } finally {
@@ -97,5 +99,6 @@ class AsrUploader {
         const val CONNECT_TIMEOUT_MS = 10_000
         const val READ_TIMEOUT_MS = 30_000
         const val READ_BUFFER_BYTES = 8 * 1024
+        const val MAX_AUDIO_BYTES = 960_000
     }
 }
