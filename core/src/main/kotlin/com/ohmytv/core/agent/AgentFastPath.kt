@@ -33,6 +33,7 @@ internal class AgentFastPath(
                 auditLogger = context.auditLogger,
                 executeTool = { call, current -> tools.execute(call, current) },
                 isActive = { !context.isCancelled() },
+                dangerousSemantics = tools.dangerousSemantics,
             )
         ) {
             CacheAttempt.Miss -> null

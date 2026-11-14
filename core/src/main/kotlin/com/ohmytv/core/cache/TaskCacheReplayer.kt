@@ -6,6 +6,7 @@ import com.ohmytv.core.agent.AgentProgress
 import com.ohmytv.core.agent.AgentToolCall
 import com.ohmytv.core.agent.AgentToolResult
 import com.ohmytv.core.agent.DangerousActionClassifier
+import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.audit.AuditEvent
 import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.AuditLogger
@@ -44,6 +45,8 @@ class TaskCacheReplayer(
     /** 快路径每一步都写审计；默认不记录，保持既有调用方行为。 */
     private val auditLogger: AuditLogger = NoopAuditLogger,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** 激活插件声明的危险语义；回放与写入缓存使用同一套判断。 */
+    private val dangerousSemantics: List<DangerousActionSemantics> = emptyList(),
 ) {
 
     suspend fun replay(
@@ -91,7 +94,7 @@ class TaskCacheReplayer(
             val call = AgentToolCall(name = step.toolName, arguments = arguments)
             // 回放时界面可能已变化，焦点或目标节点可能变成危险按钮；
             // 每一步都必须重新分类，命中时立即回退慢路径走确认门。
-            val danger = DangerousActionClassifier.classify(call, observation)
+            val danger = DangerousActionClassifier.classify(call, observation, dangerousSemantics)
             if (danger != null) {
                 return TaskCacheReplayResult.Fallback(
                     "第 ${index + 1} 步命中危险动作：${danger.reason}",

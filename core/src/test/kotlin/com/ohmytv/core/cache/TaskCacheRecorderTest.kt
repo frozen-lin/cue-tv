@@ -20,6 +20,8 @@ class TaskCacheRecorderTest {
 
     private val screen = ScreenSize(1920, 1080)
     private val idle = MediaState(playbackState = PlaybackState.IDLE)
+    /** 模拟插件按能力标签计算出的起播/换源工具名。 */
+    private val PLAYBACK_TOOLS = setOf("play", "switch_source")
     private val sensitiveExtension = listOf("m", "3", "u", "8").joinToString("")
     private val playUrlField = listOf("tv", "Play", "Url").joinToString("")
     private val fakeSensitiveUrl = "http" + "://" + "example.com" + "/video." + sensitiveExtension
@@ -73,6 +75,7 @@ class TaskCacheRecorderTest {
             idle,
             screen,
             mapOf("title" to "庆余年", "episode" to "3"),
+            playbackTools = PLAYBACK_TOOLS,
         )
 
         assertNotNull(step)
@@ -91,10 +94,46 @@ class TaskCacheRecorderTest {
             idle,
             screen,
             mapOf("title" to "庆余年"),
+            playbackTools = PLAYBACK_TOOLS,
         )
 
         assertNotNull(step)
         assertEquals("{{episode}}", step.arguments["episode"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun `按能力集合声明的起播工具才补剧集占位`() {
+        val page = observation(node("0.0", text = "详情页", resourceId = "id/detail"))
+        val call = toolCall("my_play", arguments("keyword" to stringArg("庆余年")))
+
+        val step = TaskCacheRecorder.buildStep(
+            call,
+            page,
+            idle,
+            screen,
+            mapOf("title" to "庆余年"),
+            playbackTools = setOf("my_play"),
+        )
+
+        assertNotNull(step)
+        assertEquals("{{episode}}", step.arguments["episode"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun `未声明能力的工具不补剧集占位`() {
+        val page = observation(node("0.0", text = "详情页", resourceId = "id/detail"))
+        val call = toolCall("play", arguments("keyword" to stringArg("庆余年")))
+
+        val step = TaskCacheRecorder.buildStep(
+            call,
+            page,
+            idle,
+            screen,
+            mapOf("title" to "庆余年"),
+        )
+
+        assertNotNull(step)
+        assertNull(step.arguments["episode"])
     }
 
     @Test
@@ -239,6 +278,7 @@ class TaskCacheRecorderTest {
             idle,
             screen,
             mapOf("title" to "庆余年"),
+            playbackTools = PLAYBACK_TOOLS,
         )
 
         assertNotNull(step)

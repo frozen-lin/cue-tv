@@ -26,7 +26,6 @@ object TaskCacheRecorder {
     private val IGNORED_TOOLS = setOf("observe", "screenshot", "media_state")
     private val TERMINAL_TOOLS = setOf("finish", "fail", "ask_user")
     private val NODE_TOOLS = setOf("tap", "set_text")
-    private val PLAY_TOOLS = setOf("play", "switch_source")
     private val CHINESE_CREDENTIAL_LABELS = listOf("密码", "令牌", "密钥", "口令")
     /** 至少 32 位且同时包含字母和数字的高熵字符串，例如 JWT 或裸 token。 */
     private val HIGH_ENTROPY_TOKEN = Regex(
@@ -47,6 +46,8 @@ object TaskCacheRecorder {
         mediaState: MediaState?,
         screenSize: ScreenSize?,
         variables: Map<String, String>,
+        /** 具备起播/换源能力的工具名，由调用方从工具目录按能力标签计算。 */
+        playbackTools: Set<String> = emptySet(),
     ): CachedStep? {
         val selector = if (call.name in NODE_TOOLS) {
             resolveNode(call, observation)?.let { node ->
@@ -55,7 +56,7 @@ object TaskCacheRecorder {
         } else {
             null
         }
-        val arguments = buildArguments(call, variables) ?: return null
+        val arguments = buildArguments(call, variables, playbackTools) ?: return null
         return CachedStep(
             toolName = call.name,
             arguments = arguments,
@@ -176,6 +177,7 @@ object TaskCacheRecorder {
     private fun buildArguments(
         call: AgentToolCall,
         variables: Map<String, String>,
+        playbackTools: Set<String> = emptySet(),
     ): JsonObject? {
         val result = linkedMapOf<String, JsonElement>()
         call.arguments.forEach { (key, value) ->
@@ -184,7 +186,7 @@ object TaskCacheRecorder {
             }
             // cardNodeId 是旧观测中的树位置路径，回放时可能指向另一张卡片。
             // 只保留 keyword，让起播编排重新搜索并解析结果。
-            if (key == "cardNodeId" && call.name in PLAY_TOOLS) {
+            if (key == "cardNodeId" && call.name in playbackTools) {
                 return@forEach
             }
             when (value) {
@@ -216,7 +218,7 @@ object TaskCacheRecorder {
                 }
             }
         }
-        if (call.name in PLAY_TOOLS) {
+        if (call.name in playbackTools) {
             // 起播步骤始终保留剧集占位符，便于后续“播放第三集”复用同一脚本。
             if (result["episode"] == null) {
                 result["episode"] = JsonPrimitive("{{episode}}")

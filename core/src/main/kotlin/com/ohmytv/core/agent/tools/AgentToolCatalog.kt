@@ -55,6 +55,21 @@ object AgentToolCatalog {
     fun specsFor(context: AgentToolContext): List<LlmTool> =
         definitionsFor(context).map { it.spec }
 
+    /** 工具名到能力标签的映射；通用工具为 [AgentToolCapability.Generic]。 */
+    fun capabilitiesFor(context: AgentToolContext): Map<String, AgentToolCapability> =
+        definitionsFor(context).associate { it.spec.name to it.capability }
+
+    /**
+     * 具备起播或换源能力的工具名集合。
+     *
+     * 缓存模板化按此集合识别，不再硬编码插件工具名。
+     */
+    fun playbackToolNames(context: AgentToolContext): Set<String> =
+        capabilitiesFor(context).filterValues {
+            it == AgentToolCapability.PlaybackStart ||
+                it == AgentToolCapability.PlaybackSwitchSource
+        }.keys
+
     /** 生成运行时定义列表；实例化与 Schema 共用，避免漂移。 */
     private fun definitionsFor(context: AgentToolContext): List<AgentToolDefinition> {
         val pluginDefs = context.activePlugin

@@ -141,7 +141,7 @@ class AgentLoopHandlersTest {
         val context = context(observation = home)
         context.cacheable = true
 
-        TrajectoryRecorder(context).record(
+        TrajectoryRecorder(context, emptySet()).record(
             toolCall("press_key", arguments("key" to stringArg("BACK"))),
         )
 
@@ -154,7 +154,7 @@ class AgentLoopHandlersTest {
         val context = context(observation = null)
         context.cacheable = true
 
-        TrajectoryRecorder(context).record(
+        TrajectoryRecorder(context, emptySet()).record(
             toolCall("press_key", arguments("key" to stringArg("BACK"))),
         )
 
@@ -167,8 +167,8 @@ class AgentLoopHandlersTest {
         val context = context(observation = home)
         context.cacheable = true
 
-        TrajectoryRecorder(context).record(toolCall("observe"))
-        TrajectoryRecorder(context).record(toolCall("finish"))
+        TrajectoryRecorder(context, emptySet()).record(toolCall("observe"))
+        TrajectoryRecorder(context, emptySet()).record(toolCall("finish"))
 
         assertTrue(context.trajectory.isEmpty())
         assertTrue(context.cacheable)
@@ -178,7 +178,7 @@ class AgentLoopHandlersTest {
     fun `TerminalBuilder 无终止语义时返回 null`() = runTest {
         val context = context()
 
-        val result = TerminalBuilder(context).build(
+        val result = TerminalBuilder(context, emptySet()).build(
             toolCall("tap"),
             AgentToolResult(toolName = "tap", success = true, summary = "已点击"),
         )
@@ -190,7 +190,7 @@ class AgentLoopHandlersTest {
     fun `TerminalBuilder 构造 finish 结果并记录进度`() = runTest {
         val context = context()
 
-        val result = TerminalBuilder(context).build(
+        val result = TerminalBuilder(context, emptySet()).build(
             toolCall("finish"),
             AgentToolResult(
                 toolName = "finish",
@@ -214,7 +214,7 @@ class AgentLoopHandlersTest {
     fun `TerminalBuilder 构造 fail 结果`() = runTest {
         val context = context()
 
-        val result = TerminalBuilder(context).build(
+        val result = TerminalBuilder(context, emptySet()).build(
             toolCall("fail"),
             AgentToolResult(
                 toolName = "fail",

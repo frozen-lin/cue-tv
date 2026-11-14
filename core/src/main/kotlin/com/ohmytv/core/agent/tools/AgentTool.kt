@@ -23,5 +23,7 @@ interface AgentTool {
 /** 工具规格与运行时工厂的绑定，用于从同一份定义生成 Schema 和实例。 */
 class AgentToolDefinition(
     val spec: LlmTool,
+    /** 领域能力标签；默认 Generic，由插件在定义时声明。 */
+    val capability: AgentToolCapability = AgentToolCapability.Generic,
     val factory: (AgentToolContext) -> AgentTool,
 )

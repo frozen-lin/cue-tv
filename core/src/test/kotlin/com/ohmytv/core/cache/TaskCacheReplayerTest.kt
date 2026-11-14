@@ -2,6 +2,8 @@ package com.ohmytv.core.cache
 
 import com.ohmytv.core.agent.AgentToolCall
 import com.ohmytv.core.agent.AgentToolResult
+import com.ohmytv.core.agent.DangerousActionCategory
+import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.node
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.stringArg
@@ -330,6 +332,46 @@ class TaskCacheReplayerTest {
     }
 
     @Test
+    fun `回放使用插件语义命中危险动作时回退`() = runTest {
+        val page = observation(node("0.1", text = "扫码开通专属权益", focused = true))
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已点击", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "press_key",
+            arguments = buildJsonObject { put("key", JsonPrimitive("DPAD_CENTER")) },
+        )
+        val semantics = listOf(
+            DangerousActionSemantics(
+                category = DangerousActionCategory.PAYMENT_MEMBERSHIP,
+                strongPhrases = listOf("扫码开通专属权益"),
+            ),
+        )
+
+        val result = replay(entry(listOf(step)), page, executor, dangerousSemantics = semantics)
+
+        val fallback = assertIs<TaskCacheReplayResult.Fallback>(result)
+        assertTrue(fallback.reason.contains("危险动作"))
+        assertTrue(executor.calls.isEmpty())
+    }
+
+    @Test
+    fun `未注入插件语义时不命中插件领域词`() = runTest {
+        val page = observation(node("0.1", text = "扫码开通专属权益", focused = true))
+        val executor = RecordingExecutor { call ->
+            AgentToolResult(call.name, true, "已点击", observation = page)
+        }
+        val step = CachedStep(
+            toolName = "press_key",
+            arguments = buildJsonObject { put("key", JsonPrimitive("DPAD_CENTER")) },
+        )
+
+        val result = replay(entry(listOf(step)), page, executor)
+
+        assertIs<TaskCacheReplayResult.Success>(result)
+    }
+
+    @Test
     fun `当前前台应用不是目标应用时回退`() = runTest {
         val page = Observation(
             packageName = "com.other.app",
@@ -445,6 +487,7 @@ class TaskCacheReplayerTest {
         isActive: () -> Boolean = { true },
         remainingMs: () -> Long = { Long.MAX_VALUE },
         auditLogger: AuditLogger = NoopAuditLogger,
+        dangerousSemantics: List<DangerousActionSemantics> = emptyList(),
     ): TaskCacheReplayResult {
         val device = com.ohmytv.core.agent.StubDevice(observation = page, mediaState = idle)
         val replayer = TaskCacheReplayer(
@@ -452,6 +495,7 @@ class TaskCacheReplayerTest {
             execute = executor::execute,
             auditLogger = auditLogger,
             clock = { 1_000L },
+            dangerousSemantics = dangerousSemantics,
         )
         return replayer.replay(entry, variables, page, isActive, remainingMs)
     }

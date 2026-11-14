@@ -8,7 +8,11 @@ import com.ohmytv.core.device.Observation
  * 工具未返回终止语义时返回 null，主循环继续下一步；
  * finish 成功时同步保存可回放轨迹。
  */
-internal class TerminalBuilder(private val context: AgentExecutionContext) {
+internal class TerminalBuilder(
+    private val context: AgentExecutionContext,
+    /** 具备起播/换源能力的工具名，由 AgentTools 按能力标签计算。 */
+    private val playbackTools: Set<String>,
+) {
 
     suspend fun build(call: AgentToolCall, result: AgentToolResult): AgentResult? {
         val terminal = result.terminal ?: return null
@@ -45,6 +49,7 @@ internal class TerminalBuilder(private val context: AgentExecutionContext) {
                 observation = context.observation ?: Observation(),
                 mediaState = terminal.mediaState ?: context.mediaState,
                 now = context.clock.nowMillis(),
+                playbackTools = playbackTools,
             )
         }
         return AgentResult(

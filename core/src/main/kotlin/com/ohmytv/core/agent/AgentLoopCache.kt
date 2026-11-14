@@ -42,6 +42,8 @@ internal suspend fun tryReplayCachedTask(
     auditLogger: AuditLogger,
     executeTool: suspend (AgentToolCall, Observation) -> AgentToolResult,
     isActive: () -> Boolean,
+    /** 激活插件声明的危险语义，回放时与写入缓存使用同一套判断。 */
+    dangerousSemantics: List<DangerousActionSemantics> = emptyList(),
 ): CacheAttempt {
     val match = taskCache.lookup(task.instruction, environment) ?: return CacheAttempt.Miss
     val replayer = TaskCacheReplayer(
@@ -49,6 +51,7 @@ internal suspend fun tryReplayCachedTask(
         execute = executeTool,
         auditLogger = auditLogger,
         clock = { clock.nowMillis() },
+        dangerousSemantics = dangerousSemantics,
     )
     return when (
         val replay = replayer.replay(
@@ -97,6 +100,8 @@ internal fun saveSuccessfulTrajectory(
     observation: Observation,
     mediaState: MediaState?,
     now: Long,
+    /** 具备起播/换源能力的工具名，由调用方从工具目录按能力标签计算。 */
+    playbackTools: Set<String> = emptySet(),
 ) {
     if (!cacheable || dangerousEncountered || taskIntent == null || environment == null) {
         return
@@ -107,7 +112,7 @@ internal fun saveSuccessfulTrajectory(
     // 起播步骤使用 {{episode}} 占位符；原意图未指定剧集时补上默认剧集，
     // 这样后续“播放第三集”可以复用同一脚本。
     val needsDefaultEpisode = taskIntent.variables["episode"] == null &&
-        trajectory.any { it.toolName == "play" || it.toolName == "switch_source" }
+        trajectory.any { it.toolName in playbackTools }
     val effectiveIntent = if (needsDefaultEpisode) {
         taskIntent.copy(
             variables = taskIntent.variables + ("episode" to (terminal.episode ?: 1).toString()),

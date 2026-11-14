@@ -50,7 +50,8 @@ class AgentExecutor(
         state: AgentState,
         observation: Observation?,
         mediaState: MediaState?,
-        tools: List<LlmTool> = AgentToolSchema.tools,
+        /** 本次任务实际可用的工具规格；由调用方从 AgentToolCatalog 注入。 */
+        tools: List<LlmTool>,
     ): AgentDecision {
         val baseMessages = listOf(
             LlmMessage(role = "system", content = AgentPrompts.systemPrompt()),

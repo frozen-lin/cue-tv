@@ -7,6 +7,10 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/**
+ * 框架分类测试：验证通用层自带的匹配引擎、六类词表与安全关键逻辑。
+ * 插件语义分类见 [PluginDangerousActionClassifierTest]。
+ */
 class DangerousActionClassifierTest {
 
     @Test

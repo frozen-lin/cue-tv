@@ -216,9 +216,9 @@ class AgentLoop(
 
         val guard = LoopGuard(context)
         val popupCloseStep = PopupCloseStep(context, popupCloser)
-        val dangerGate = DangerGate(context, tools, confirmationGate)
-        val trajectoryRecorder = TrajectoryRecorder(context)
-        val terminalBuilder = TerminalBuilder(context)
+        val dangerGate = DangerGate(context, tools, confirmationGate, tools.dangerousSemantics)
+        val trajectoryRecorder = TrajectoryRecorder(context, tools.playbackToolNames)
+        val terminalBuilder = TerminalBuilder(context, tools.playbackToolNames)
         val stepPostProcessor = StepPostProcessor(context, reflector, notetaker, tools)
 
         while (true) {

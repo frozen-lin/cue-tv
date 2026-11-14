@@ -2,6 +2,7 @@ package com.ohmytv.core.apps.tvbox.tools
 
 import com.ohmytv.core.agent.AgentToolResult
 import com.ohmytv.core.agent.tools.AgentTool
+import com.ohmytv.core.agent.tools.AgentToolCapability
 import com.ohmytv.core.agent.tools.agentToolSpec
 import com.ohmytv.core.agent.tools.putInteger
 import com.ohmytv.core.agent.tools.putString
@@ -21,6 +22,9 @@ internal class SwitchSourceTool(
 
     companion object {
         const val NAME = "switch_source"
+
+        /** 能力标签：换源；与起播共用缓存占位语义。 */
+        val CAPABILITY: AgentToolCapability = AgentToolCapability.PlaybackSwitchSource
 
         val SPEC: LlmTool = agentToolSpec(
             name = NAME,

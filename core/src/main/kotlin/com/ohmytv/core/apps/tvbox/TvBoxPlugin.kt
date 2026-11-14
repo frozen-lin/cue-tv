@@ -1,5 +1,7 @@
 package com.ohmytv.core.apps.tvbox
 
+import com.ohmytv.core.agent.DangerousActionCategory
+import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
 import com.ohmytv.core.apps.TvAppPlugin
@@ -36,9 +38,36 @@ class TvBoxPlugin : TvAppPlugin {
 
     override fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> = listOf(
         { AgentToolDefinition(SearchTool.SPEC) { SearchTool(it.search) } },
-        { AgentToolDefinition(PlayTool.SPEC) { PlayTool(PlaybackStartOperation(it)) } },
+        {
+            AgentToolDefinition(PlayTool.SPEC, PlayTool.CAPABILITY) {
+                PlayTool(PlaybackStartOperation(it))
+            }
+        },
         { AgentToolDefinition(PlaybackActionTool.SPEC) { PlaybackActionTool(it.device) } },
-        { AgentToolDefinition(SwitchSourceTool.SPEC) { SwitchSourceTool(PlaybackStartOperation(it)) } },
+        {
+            AgentToolDefinition(SwitchSourceTool.SPEC, SwitchSourceTool.CAPABILITY) {
+                SwitchSourceTool(PlaybackStartOperation(it))
+            }
+        },
+    )
+
+    /**
+     * 影视仓支付/会员领域危险语义。
+     *
+     * 通用层已保留支付类基线词表（无插件时仍可分类），这里再声明应用领域词表，
+     * 让插件语义成为可扩展的单一来源。
+     */
+    override val dangerousSemantics: List<DangerousActionSemantics> = listOf(
+        DangerousActionSemantics(
+            category = DangerousActionCategory.PAYMENT_MEMBERSHIP,
+            toolNameKeywords = listOf("vip", "member", "purchase", "subscribe", "checkout"),
+            strongPhrases = listOf(
+                "开通会员", "开通vip", "立即开通", "续费", "订阅", "付费观看",
+                "购买后观看", "会员专享", "仅限会员", "vip专享", "扫码开通专属权益",
+            ),
+            exactLabels = setOf("购买", "支付", "付费", "充值", "会员", "vip", "开通"),
+            shortLabelKeywords = listOf("支付", "购买", "付费", "充值", "会员", "vip"),
+        ),
     )
 
     companion object {

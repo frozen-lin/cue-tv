@@ -16,11 +16,17 @@ internal class DangerGate(
     private val context: AgentExecutionContext,
     private val tools: AgentTools,
     private val confirmationGate: AgentConfirmationGate,
+    /** 激活插件声明的危险语义；分类器据此扩展词表。 */
+    private val dangerousSemantics: List<DangerousActionSemantics> = emptyList(),
 ) {
 
     /** 危险动作未获确认时返回 true。 */
     suspend fun confirmIfDangerous(call: AgentToolCall): Boolean {
-        val danger = DangerousActionClassifier.classify(call, context.observation) ?: return false
+        val danger = DangerousActionClassifier.classify(
+            call,
+            context.observation,
+            dangerousSemantics,
+        ) ?: return false
         // 包含危险动作的轨迹永不写入缓存，即使本次获得确认。
         context.dangerousEncountered = true
         context.cacheable = false

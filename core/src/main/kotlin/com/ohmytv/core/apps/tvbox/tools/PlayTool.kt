@@ -2,6 +2,7 @@ package com.ohmytv.core.apps.tvbox.tools
 
 import com.ohmytv.core.agent.AgentToolResult
 import com.ohmytv.core.agent.tools.AgentTool
+import com.ohmytv.core.agent.tools.AgentToolCapability
 import com.ohmytv.core.agent.tools.agentToolSpec
 import com.ohmytv.core.agent.tools.putBoolean
 import com.ohmytv.core.agent.tools.putInteger
@@ -22,6 +23,9 @@ internal class PlayTool(
 
     companion object {
         const val NAME = "play"
+
+        /** 能力标签：起播；通用层据此识别缓存占位语义。 */
+        val CAPABILITY: AgentToolCapability = AgentToolCapability.PlaybackStart
 
         val SPEC: LlmTool = agentToolSpec(
             name = NAME,

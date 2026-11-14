@@ -45,8 +45,12 @@ data class DangerousAction(
  */
 object DangerousActionClassifier {
 
-    fun classify(call: AgentToolCall, observation: Observation? = null): DangerousAction? {
-        classifyToolName(call.name)?.let { category ->
+    fun classify(
+        call: AgentToolCall,
+        observation: Observation? = null,
+        semantics: List<DangerousActionSemantics> = emptyList(),
+    ): DangerousAction? {
+        classifyToolName(call.name, semantics)?.let { category ->
             val label = categoryLabel(category)
             return DangerousAction(
                 category = category,
@@ -57,13 +61,14 @@ object DangerousActionClassifier {
         }
 
         contextTexts(call, observation).forEach { text ->
-            val category = classifyText(text) ?: return@forEach
+            val category = classifyText(text, semantics = semantics) ?: return@forEach
             return buildAction(call, category, text)
         }
 
         // 参数中的普通“会员”等短词不触发；只匹配强动作短语，避免搜索片名误判。
         argumentTexts(call).forEach { text ->
-            val category = classifyText(text, strongOnly = true) ?: return@forEach
+            val category = classifyText(text, strongOnly = true, semantics = semantics)
+                ?: return@forEach
             return buildAction(call, category, text)
         }
         return null
@@ -76,7 +81,8 @@ object DangerousActionClassifier {
     fun containsDangerousAction(
         actions: Iterable<AgentToolCall>,
         observation: Observation? = null,
-    ): Boolean = actions.any { classify(it, observation) != null }
+        semantics: List<DangerousActionSemantics> = emptyList(),
+    ): Boolean = actions.any { classify(it, observation, semantics) != null }
 
     private fun buildAction(
         call: AgentToolCall,
@@ -178,16 +184,23 @@ object DangerousActionClassifier {
         return nodes.filter { it.bounds.contains(x, y) }
     }
 
-    private fun classifyToolName(name: String): DangerousActionCategory? {
+    private fun classifyToolName(
+        name: String,
+        semantics: List<DangerousActionSemantics> = emptyList(),
+    ): DangerousActionCategory? {
         val lower = name.lowercase()
-        return TOOL_NAME_RULES.firstOrNull { (_, keywords) ->
-            keywords.any { it in lower }
-        }?.first
+        TOOL_NAME_RULES.firstOrNull { (_, keywords) -> keywords.any { it in lower } }
+            ?.first
+            ?.let { return it }
+        return semantics.firstOrNull { semantic ->
+            semantic.toolNameKeywords.any { it.lowercase() in lower }
+        }?.category
     }
 
     private fun classifyText(
         raw: String,
         strongOnly: Boolean = false,
+        semantics: List<DangerousActionSemantics> = emptyList(),
     ): DangerousActionCategory? {
         val text = raw.trim()
         if (text.isEmpty()) {
@@ -208,7 +221,7 @@ object DangerousActionClassifier {
                 return false
             }
             // 短关键词只对很短的按钮标签生效，避免把介绍文本当成动作。
-            if (lower in exactLabels) {
+            if (exactLabels.any { it.lowercase() == lower }) {
                 return true
             }
             return text.length <= MAX_SHORT_LABEL_LENGTH && keywords.any { it in lower }
@@ -233,7 +246,10 @@ object DangerousActionClassifier {
         if (match(SYSTEM_PHRASES, SYSTEM_EXACT, SYSTEM_KEYWORDS)) {
             return DangerousActionCategory.SYSTEM_SETTINGS
         }
-        return null
+        // 插件语义在通用词表之后追加，保持通用分类优先级稳定。
+        return semantics.firstOrNull { semantic ->
+            match(semantic.strongPhrases, semantic.exactLabels, semantic.shortLabelKeywords)
+        }?.category
     }
 
     private fun signature(

@@ -1,5 +1,7 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.agent.DangerousActionSemantics
+import com.ohmytv.core.agent.tools.AgentToolCatalog
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolRegistry
 import com.ohmytv.core.apps.TvAppPlugin
@@ -54,6 +56,14 @@ class AgentTools(
     /** 当前激活插件对应的工具规格，供 Executor 注入提示词。 */
     val specs: List<com.ohmytv.core.llm.LlmTool> =
         com.ohmytv.core.agent.tools.AgentToolCatalog.specsFor(context)
+
+    /** 具备起播/换源能力的工具名；缓存模板化按此识别。 */
+    val playbackToolNames: Set<String> =
+        AgentToolCatalog.playbackToolNames(context)
+
+    /** 激活插件声明的危险语义；分类器据此扩展词表。 */
+    val dangerousSemantics: List<DangerousActionSemantics> =
+        activePlugin?.dangerousSemantics.orEmpty()
 
     suspend fun execute(call: AgentToolCall, observation: Observation): AgentToolResult =
         registry.execute(call, observation)

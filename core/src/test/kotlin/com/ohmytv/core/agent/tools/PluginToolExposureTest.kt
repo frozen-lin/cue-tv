@@ -1,7 +1,6 @@
 package com.ohmytv.core.agent.tools
 
 import com.ohmytv.core.agent.AgentToolResult
-import com.ohmytv.core.agent.AgentToolSchema
 import com.ohmytv.core.agent.StubDevice
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.toolCall

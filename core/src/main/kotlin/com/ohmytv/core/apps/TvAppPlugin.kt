@@ -1,5 +1,6 @@
 package com.ohmytv.core.apps
 
+import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
 
@@ -32,4 +33,11 @@ interface TvAppPlugin {
 
     /** 专属工具定义；工厂在工具实例化时调用，可访问设备网关等共享依赖。 */
     fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> = emptyList()
+
+    /**
+     * 插件专属危险语义；默认空，表示只使用通用层词表。
+     *
+     * 插件只声明“什么是危险”，分类、签名与确认去重仍由通用层统一处理。
+     */
+    val dangerousSemantics: List<DangerousActionSemantics> get() = emptyList()
 }

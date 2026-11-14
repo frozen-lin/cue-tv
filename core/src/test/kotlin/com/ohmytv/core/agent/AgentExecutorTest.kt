@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.agent.tools.AgentToolCatalog
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmErrorCode
 import com.ohmytv.core.llm.LlmException
@@ -23,7 +24,7 @@ class AgentExecutorTest {
         val llm = QueueLlm(toolResponse("tap", """{"nodeId":"0.1"}"""))
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         val call = assertIs<AgentDecision.ToolCall>(decision).call
         assertEquals("tap", call.name)
@@ -38,7 +39,7 @@ class AgentExecutorTest {
         )
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         val call = assertIs<AgentDecision.ToolCall>(decision).call
         assertEquals("play", call.name)
@@ -50,7 +51,7 @@ class AgentExecutorTest {
         val llm = UnsupportedThenJsonLlm()
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         val call = assertIs<AgentDecision.ToolCall>(decision).call
         assertEquals("observe", call.name)
@@ -64,7 +65,7 @@ class AgentExecutorTest {
         val llm = QueueLlm(textResponse("我不确定该怎么做"))
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         assertIs<AgentDecision.Invalid>(decision)
     }
@@ -79,7 +80,7 @@ class AgentExecutorTest {
         )
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         val call = assertIs<AgentDecision.ToolCall>(decision).call
         assertEquals("tap", call.name)
@@ -97,7 +98,7 @@ class AgentExecutorTest {
         val executor = AgentExecutor(slow, agentConfig(llmTimeoutMs = 50))
 
         val error = assertFailsWith<LlmException> {
-            executor.decide(task(), AgentState(), page, null)
+            executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
         }
 
         assertEquals(LlmErrorCode.TIMEOUT, error.errorCode)
@@ -110,7 +111,7 @@ class AgentExecutorTest {
         )
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         assertIs<AgentDecision.Invalid>(decision)
     }
@@ -120,7 +121,7 @@ class AgentExecutorTest {
         val llm = QueueLlm(toolResponse("observe", "not-json"))
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         val call = assertIs<AgentDecision.ToolCall>(decision).call
         assertTrue(call.arguments.isEmpty())
@@ -131,7 +132,7 @@ class AgentExecutorTest {
         val llm = QueueLlm(textResponse("""{"foo":"bar"}"""))
         val executor = AgentExecutor(llm, agentConfig())
 
-        val decision = executor.decide(task(), AgentState(), page, null)
+        val decision = executor.decide(task(), AgentState(), page, null, AgentToolCatalog.commonSpecs)
 
         assertIs<AgentDecision.Invalid>(decision)
     }

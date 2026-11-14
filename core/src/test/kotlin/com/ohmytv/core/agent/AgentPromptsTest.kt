@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.agent.tools.AgentToolCatalog
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.UiNode
 import kotlin.test.Test
@@ -31,7 +32,7 @@ class AgentPromptsTest {
             state = state,
             observation = observation,
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
         )
 
         assertTrue(prompt.contains("打开影视仓搜索庆余年并播放"))
@@ -49,7 +50,7 @@ class AgentPromptsTest {
             state = AgentState(),
             observation = observation(node("0.0", text = "首页")),
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
             targetPackageName = "com.huawei.himovceie",
             targetAppName = "影视仓",
         )
@@ -68,7 +69,7 @@ class AgentPromptsTest {
             state = AgentState(),
             observation = observation(node("0.0", text = "首页")),
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
         )
 
         assertFalse(prompt.contains("### 可启动应用 ###"))
@@ -81,7 +82,7 @@ class AgentPromptsTest {
             state = AgentState(),
             observation = null,
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
             targetPackageName = "com.huawei.himovceie",
             allowedLaunchPackages = setOf("com.ohmytv.mockapp"),
         )
@@ -240,7 +241,7 @@ class AgentPromptsTest {
             state = state,
             observation = observation(node("0.0", text = "首页")),
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
         )
 
         assertTrue(prompt.contains(ObservationSanitizer.DATA_START))
@@ -261,7 +262,7 @@ class AgentPromptsTest {
             state = state,
             observation = observation(node("0.0", text = "首页")),
             mediaState = null,
-            tools = AgentToolSchema.tools,
+            tools = AgentToolCatalog.commonSpecs,
         )
 
         assertTrue(prompt.contains(ObservationSanitizer.DATA_START))
