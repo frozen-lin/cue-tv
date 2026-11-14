@@ -72,7 +72,7 @@ internal class WebSocketConnectionHandler(
         controller.rememberSearch(keyword, outcome)
     }
     private val playbackCommands = PlaybackCommandHandler(
-        orchestrator = controller.playbackOrchestrator,
+        orchestrator = controller.playbackOrchestratorPort,
         device = controller.deviceGateway,
         config = config,
     )

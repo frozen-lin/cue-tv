@@ -1,4 +1,4 @@
-package com.ohmytv.agent.confirmation
+package com.ohmytv.core.agent.confirmation
 
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest

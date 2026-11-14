@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 import java.util.concurrent.ConcurrentHashMap
 
 /**

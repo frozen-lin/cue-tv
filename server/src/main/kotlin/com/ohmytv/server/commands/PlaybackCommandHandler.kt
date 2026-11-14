@@ -8,7 +8,7 @@ import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.playback.PlaybackErrorCode
-import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
+import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.playback.PlaybackProgress
 import com.ohmytv.core.playback.PlaybackRequest
 import com.ohmytv.core.playback.PlaybackResult
@@ -36,7 +36,7 @@ private val logger: Logger = Logger.getLogger(PlaybackCommandHandler::class.java
  * 再交给确定性编排器或固定按键映射执行。
  */
 internal class PlaybackCommandHandler(
-    private val orchestrator: PlaybackOrchestrator?,
+    private val orchestrator: PlaybackOrchestratorPort?,
     private val device: DeviceGateway?,
     private val config: TvAgentConfig,
     private val playLimiter: ConnectionCommandLimiter = ConnectionCommandLimiter(

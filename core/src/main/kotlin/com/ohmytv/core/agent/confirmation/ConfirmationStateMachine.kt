@@ -1,4 +1,4 @@
-package com.ohmytv.agent.confirmation
+package com.ohmytv.core.agent.confirmation
 
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
@@ -23,7 +23,7 @@ enum class ConfirmationKey {
  * 危险操作确认状态机。
  *
  * 默认焦点在“拒绝”；方向键切换焦点，确认键执行当前焦点，
- * 返回键始终拒绝；超时由 [TvConfirmationGate] 调用 [onTimeout]。
+ * 返回键始终拒绝；超时由确认门调用 [onTimeout]。
  * 一旦产生结果，后续按键不再改变结果。
  */
 class ConfirmationStateMachine(

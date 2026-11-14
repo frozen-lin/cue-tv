@@ -4,6 +4,7 @@ import android.content.Context
 import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 
 /**
  * TV 确认层入口：无障碍服务可用时使用 accessibility overlay，

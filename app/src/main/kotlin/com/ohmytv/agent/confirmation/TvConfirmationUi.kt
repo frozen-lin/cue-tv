@@ -2,6 +2,7 @@ package com.ohmytv.agent.confirmation
 
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
+import com.ohmytv.core.agent.confirmation.ConfirmationStateMachine
 
 /**
  * TV 确认层 UI 抽象。
