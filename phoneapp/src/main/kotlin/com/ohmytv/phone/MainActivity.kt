@@ -432,18 +432,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRecognizeFailure(result: AsrUploadResult.Failure?) {
-        if (result?.code == CODE_ASR_NOT_CONFIGURED) {
-            // 未配置时重试没有意义，仍用提示引导用户去网页端配置。
-            Toast.makeText(this, R.string.voice_asr_not_configured, Toast.LENGTH_LONG).show()
-            return
-        }
+        // 失败不自动重录：只提示，用户再次按住语音按钮才会重新录音。
         AlertDialog.Builder(this)
-            .setMessage(R.string.voice_failed)
-            .setPositiveButton(R.string.voice_retry) { dialog, _ ->
-                dialog.dismiss()
-                startRecording()
-            }
-            .setNegativeButton(R.string.voice_cancel) { dialog, _ -> dialog.dismiss() }
+            .setMessage(AsrErrorMessages.describe(result?.code, result?.message))
+            .setPositiveButton(R.string.voice_ok) { dialog, _ -> dialog.dismiss() }
             .show()
     }
 
@@ -492,7 +484,6 @@ class MainActivity : AppCompatActivity() {
         const val PREFS_NAME = "cue_phone"
         const val KEY_URL = "tv_url"
         const val TICK_INTERVAL_MS = 100L
-        const val CODE_ASR_NOT_CONFIGURED = "ASR_NOT_CONFIGURED"
 
         /** 原生壳暴露给已配对页面的 JS 桥名。 */
         const val SHELL_BRIDGE_NAME = "CuePhone"
