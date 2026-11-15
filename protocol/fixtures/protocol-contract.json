@@ -268,7 +268,8 @@
             "type": "task_status",
             "state": "playback",
             "detail": "正在起播",
-            "updatedAtMillis": 1700000000000
+            "updatedAtMillis": 1700000000000,
+            "ownerDeviceName": "客厅手机"
         }
     }
 }

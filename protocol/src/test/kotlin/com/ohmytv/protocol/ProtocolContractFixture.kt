@@ -80,6 +80,7 @@ val serverMessageSamples: Map<KClass<out ServerMessage>, ServerMessage> = mapOf(
         state = "playback",
         detail = "正在起播",
         updatedAtMillis = 1_700_000_000_000L,
+        ownerDeviceName = "客厅手机",
     ),
     ServerMessage.Error::class to ServerMessage.Error(
         message = "LLM 未配置",
