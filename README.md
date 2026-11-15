@@ -11,7 +11,6 @@
 | `server/` | Ktor HTTP/WebSocket 服务，托管 `web/` 的构建产物 |
 | `app/` | Android TV 应用及 Android 胶水层：Activity、Service、无障碍、Shizuku、Keystore |
 | `testkit/` | JVM 测试替身与脚本化设备 |
-| `mockapp/` | 用于界面与 E2E 验证的目标应用模拟 |
 | `web/` | 手机网页前端：Vue 3、TypeScript、Vite、Tailwind CSS |
 | `tools/` | 真机验证与 Phase 0 检查脚本 |
 | `docs/` | ADR、交付说明、覆盖率与审查记录 |

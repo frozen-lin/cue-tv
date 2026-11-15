@@ -64,16 +64,7 @@ npx playwright test e2e/config-flow.spec.ts   # 单个 E2E 用例
 
 E2E 使用本机 Chrome（`channel: 'chrome'`），通过 `page.route` 拦截 `/api/*` 与 WebSocket，不依赖真实电视或 LLM。视口固定 390x844。
 
-### 假影视仓与真机工具
-
-```bash
-./gradlew :mockapp:assembleDebug
-adb install -r mockapp/build/outputs/apk/debug/mockapp-debug.apk
-adb shell am start -n com.ohmytv.mockapp/.MockHomeActivity
-./gradlew :mockapp:connectedDebugAndroidTest
-```
-
-`mockapp` 的页面与稳定 resource-id 见 `mockapp/README.md`，用于 Agent、观测、安全白名单和仪器测试。
+### 真机工具
 
 ```bash
 pwsh tools/dump-ui.ps1 -TvIp <TV_IP>                     # 抓取当前界面节点
@@ -88,7 +79,6 @@ pwsh -NoProfile -File tools/real-device-e2e.ps1 -TvIp <TV_IP> -PairingToken <TOK
 ```
 protocol  <- core <- server <- app
 testkit   <- core/server/app 的测试
-mockapp   独立 Android 应用（测试目标）
 web       Vite 构建产物进入 server/src/main/resources/web
 ```
 
@@ -99,7 +89,6 @@ web       Vite 构建产物进入 server/src/main/resources/web
 | `server/` | Ktor 路由、WebSocket 生命周期、会话与配对、配置/模型接口；内部按 `routes/`、`commands/`、`ws/`、`support/` 分组 |
 | `app/` | Android TV 胶水层：Activity、Service、无障碍、Shizuku、Keystore、运行时装配 |
 | `testkit/` | 假 LLM、假设备、脚本化设备、假时钟等 JVM 测试替身 |
-| `mockapp/` | 界面与仪器测试用的假影视仓 |
 | `web/` | Vue 3 + TypeScript + Vite + Tailwind CSS 4 手机网页 |
 | `tools/` | 真机验证与 Phase 0 检查脚本 |
 
