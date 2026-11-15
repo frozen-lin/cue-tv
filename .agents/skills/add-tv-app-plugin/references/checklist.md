@@ -1,5 +1,12 @@
 # 新增插件验收清单
 
+## 真机走查（强烈推荐，非强制）
+
+- [ ] 已 `adb connect` 连上电视，在目标应用里手工走完 启动 → 首页 → 搜索 → 选卡 → 详情 → 选集 → 起播（无法连接真机时可跳过并标注）。
+- [ ] 关键界面有 `tools/dump-ui.ps1` 抓取的节点表格与截图记录。
+- [ ] `.scratch/<feature>/walkthrough.md` 已填写（模板：`references/walkthrough.md`）。
+- [ ] 插件的每项贡献都能追溯到走查结论；未走查时已在交付说明中标注推断来源。
+
 ## 实现
 
 - [ ] 插件放在 `core/src/main/kotlin/com/ohmytv/core/apps/<id>/`，`id` 小写连字符。

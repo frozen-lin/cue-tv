@@ -1,6 +1,6 @@
 ---
 name: add-tv-app-plugin
-description: 在 cue-tv 项目中新增一个电视应用插件（TvAppPlugin），例如支持新的目标应用。当需要扩展 AppPluginRegistry、为某个应用贡献专属工具、操作知识、危险语义、敏感字段或确定性播放编排时使用。
+description: 在 cue-tv 项目中新增一个电视应用插件（TvAppPlugin），例如支持新的目标应用。强烈推荐先连电视真机走查目标应用，再据走查结论贡献专属工具、操作知识、危险语义、敏感字段或确定性播放编排。当需要扩展 AppPluginRegistry 时使用。
 ---
 
 # 新增电视应用插件
@@ -18,9 +18,33 @@ description: 在 cue-tv 项目中新增一个电视应用插件（TvAppPlugin）
 2. 根 `AGENTS.md` 的「应用插件」与「修改时必须同步的位置」
 3. 接口：`core/src/main/kotlin/com/ohmytv/core/apps/TvAppPlugin.kt`
 4. 示例：`core/src/main/kotlin/com/ohmytv/core/apps/tvbox/TvBoxPlugin.kt`
-5. 本技能的 `references/fields.md`、`references/example-tvbox.md`、`references/checklist.md`
+5. 本技能的 `references/fields.md`、`references/example-tvbox.md`、`references/walkthrough.md`、`references/checklist.md`
 
-## 步骤
+## 第一步（强烈推荐）：真机走查
+
+强烈推荐的起点，但不是硬性前置。条件允许时先连电视把应用走一遍：插件的价值来自目标应用的真实行为，跳过这一步，写出来的 `guide` 容易退化成泛泛提示词，和通用 Agent 没有区别。实在无法连接真机时才照常实现，并在交付说明里标注未经真机走查。
+
+1. 连设备：`adb connect <TV_IP>:5555`，用 `scrcpy` 把电视投屏到电脑操作，或用手机网页遥控加实体遥控器。
+2. 每走一步抓一次现场：`pwsh tools/dump-ui.ps1 -TvIp <TV_IP> -ScreenshotOutput .tmp/ui/<step>.png`，记录节点文本、`resource-id`、控件类型、`focused`/`clickable`。
+3. 完整走通固定路径：启动 → 首页 → 搜索 → 结果卡片 → 详情 → 选集 → 起播。中途的广告、更新、评分、VIP 弹窗一并记录。
+4. 记录失败与边界场景：搜索无结果、坏源黑屏、需要手动换源、需要登录。
+5. 结论写入 `.scratch/<feature>/walkthrough.md`，模板见 `references/walkthrough.md`。
+6. 按映射表把结论落到插件字段，走查里没出现的项不要凭空编写：
+
+| 走查发现 | 落到插件哪里 |
+| --- | --- |
+| 固定路径可确定执行（搜索 → 选卡 → 起播） | `playbackOrchestratorPort()` 与 `apps/<id>/playback/` |
+| 应用暴露可用的远程搜索端口 | `searchPort` |
+| 弹窗类型、默认焦点、可用按键 | `guide` |
+| 应用内专属动作（如换源、选集） | `apps/<id>/tools/` 的专属工具 |
+| 充值、购买、登录、安装等语义 | `dangerousSemantics` |
+| 播放地址、网盘 token、Cookie | `sensitiveFields` |
+
+走查完如果上表一项都填不出来，就不要新增插件，回到「何时不该新增插件」。
+
+映射表是填字段的参考，不是准入条件；无法走查时按已有文档和经验推断，并在 PR 或交付说明中说明推断来源。
+
+## 实现步骤（走查之后）
 
 1. 建目录 `core/src/main/kotlin/com/ohmytv/core/apps/<id>/`，`id` 为小写连字符。
 2. 实现 `TvAppPlugin`：必填 `id`、`displayName`、`packageCandidates`；按需实现 `searchPort`、`guide`、`toolDefinitions()`、`dangerousSemantics`、`sensitiveFields`、`playbackOrchestratorPort()`、`capabilities`、`icon`。字段细节见 `references/fields.md`。
@@ -43,6 +67,7 @@ description: 在 cue-tv 项目中新增一个电视应用插件（TvAppPlugin）
 
 ## 验收
 
+- 强烈推荐留下 `.scratch/<feature>/walkthrough.md` 真机走查记录，插件贡献可追溯到走查结论；未走查时已在交付说明中标注推断来源。
 - `./gradlew :core:test :server:test :app:testDebugUnitTest` 通过。
 - 插件未激活时，Agent 退化为纯通用 Agent（只有通用工具）。
 - 工具只在插件激活时出现在 Schema 与执行注册表。
@@ -53,4 +78,5 @@ description: 在 cue-tv 项目中新增一个电视应用插件（TvAppPlugin）
 
 - 字段表：`references/fields.md`
 - 示例片段：`references/example-tvbox.md`
+- 走查记录模板：`references/walkthrough.md`
 - 验收清单：`references/checklist.md`
