@@ -1,17 +1,26 @@
 package com.ohmytv.phone
 
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -45,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var pairingPanel: LinearLayout
+    private lateinit var pairingStatus: TextView
     private lateinit var voiceButton: ImageButton
     private lateinit var urlInput: EditText
 
@@ -53,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private val asrUploader = AsrUploader()
     private val stateMachine = RecordingStateMachine()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val connectivityManager: ConnectivityManager? by lazy {
+        getSystemService(ConnectivityManager::class.java)
+    }
 
     private var pageLoaded = false
     private var pendingText: String? = null
@@ -60,12 +73,50 @@ class MainActivity : AppCompatActivity() {
     private var lastTickAt = 0L
     private var tickJob: Job? = null
 
+    /** 主框架最近一次加载失败；网络恢复或回前台时据此自动重试。 */
+    private var loadFailed = false
+    /** 当前页面地址，用于校验网页侧的桥调用确实来自已配对页面。 */
+    private var currentPageUrl: String? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     private val webViewClient = object : WebViewClient() {
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            currentPageUrl = url
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            currentPageUrl = url
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             pageLoaded = true
             pendingText?.let { text ->
                 pendingText = null
                 injectText(text)
+            }
+        }
+
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: WebResourceError?,
+        ) {
+            super.onReceivedError(view, request, error)
+            if (request?.isForMainFrame == true) {
+                handleLoadFailure()
+            }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: WebResourceResponse?,
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            // 子资源（图片、接口）错误不代表页面不可用，只有主框架才触发恢复。
+            val status = errorResponse?.statusCode ?: 0
+            if (request?.isForMainFrame == true && status >= 400) {
+                handleLoadFailure()
             }
         }
     }
@@ -92,6 +143,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         webView = findViewById(R.id.web_view)
         pairingPanel = findViewById(R.id.pairing_panel)
+        pairingStatus = findViewById(R.id.pairing_status)
         voiceButton = findViewById(R.id.voice_button)
         urlInput = findViewById(R.id.url_input)
 
@@ -121,12 +173,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerNetworkCallback()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 上次加载失败时回前台再试一次：网络可能已恢复或已切换。
+        if (loadFailed) {
+            retrySavedUrl()
+        }
+    }
+
     override fun onBackPressed() {
         if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
             webView.goBack()
         } else {
             super.onBackPressed()
         }
+    }
+
+    override fun onStop() {
+        unregisterNetworkCallback()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -146,6 +216,34 @@ class MainActivity : AppCompatActivity() {
         }
         CookieManager.getInstance().setAcceptCookie(true)
         webView.webViewClient = webViewClient
+        webView.addJavascriptInterface(
+            ShellBridge {
+                runOnUiThread {
+                    if (isTrustedPage()) {
+                        showPairing(getString(R.string.session_expired_hint))
+                    }
+                }
+            },
+            SHELL_BRIDGE_NAME,
+        )
+    }
+
+    /**
+     * 供已配对页面在会话失效时请求回到配对面板。
+     *
+     * 只响应与保存地址同源的页面，避免任意来源调用原生界面。
+     */
+    private fun isTrustedPage(): Boolean {
+        val currentHost = runCatching { Uri.parse(currentPageUrl).host }.getOrNull()
+        val savedHost = runCatching { Uri.parse(prefs.getString(KEY_URL, null)).host }.getOrNull()
+        return !currentHost.isNullOrBlank() && currentHost == savedHost
+    }
+
+    private class ShellBridge(private val onShowPairing: () -> Unit) {
+        @JavascriptInterface
+        fun showPairing() {
+            onShowPairing()
+        }
     }
 
     private fun startScan() {
@@ -169,12 +267,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveAndLoad(url: String) {
         prefs.edit().putString(KEY_URL, url).apply()
+        loadFailed = false
         showContent()
         webView.loadUrl(url)
         Toast.makeText(this, R.string.url_saved, Toast.LENGTH_SHORT).show()
     }
 
-    private fun showPairing() {
+    /** 主框架加载失败：标记失败并回到配对面板，用户可重试或重新扫码。 */
+    private fun handleLoadFailure() {
+        loadFailed = true
+        showPairing(getString(R.string.load_failed_hint))
+    }
+
+    /** 重载已保存地址；地址不变但网络可能已恢复。 */
+    private fun retrySavedUrl() {
+        val saved = prefs.getString(KEY_URL, null)
+        if (saved.isNullOrBlank()) {
+            showPairing()
+            return
+        }
+        loadFailed = false
+        showContent()
+        webView.loadUrl(saved)
+    }
+
+    private fun showPairing(status: String? = null) {
+        pairingStatus.text = status.orEmpty()
+        pairingStatus.visibility = if (status.isNullOrBlank()) View.GONE else View.VISIBLE
+        val saved = prefs.getString(KEY_URL, null)
+        if (!saved.isNullOrBlank() && urlInput.text.isNullOrBlank()) {
+            urlInput.setText(saved)
+        }
         pairingPanel.visibility = View.VISIBLE
         webView.visibility = View.GONE
         voiceButton.visibility = View.GONE
@@ -184,6 +307,28 @@ class MainActivity : AppCompatActivity() {
         pairingPanel.visibility = View.GONE
         webView.visibility = View.VISIBLE
         voiceButton.visibility = View.VISIBLE
+    }
+
+    private fun registerNetworkCallback() {
+        val manager = connectivityManager ?: return
+        if (networkCallback != null) {
+            return
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (loadFailed) {
+                    runOnUiThread { retrySavedUrl() }
+                }
+            }
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+            .onSuccess { networkCallback = callback }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
     }
 
     private fun beginVoice() {
@@ -342,5 +487,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_URL = "tv_url"
         const val TICK_INTERVAL_MS = 100L
         const val CODE_ASR_NOT_CONFIGURED = "ASR_NOT_CONFIGURED"
+
+        /** 原生壳暴露给已配对页面的 JS 桥名。 */
+        const val SHELL_BRIDGE_NAME = "CuePhone"
     }
 }

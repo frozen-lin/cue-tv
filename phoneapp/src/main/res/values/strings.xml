@@ -19,4 +19,6 @@
     <string name="voice_permission_denied">没有麦克风权限，无法录音</string>
     <string name="url_invalid">请输入有效的配对地址</string>
     <string name="url_saved">已保存配对地址</string>
+    <string name="load_failed_hint">无法连接电视：网络可能已切换或地址不可达，请检查网络后点“连接”重试，或重新扫码配对</string>
+    <string name="session_expired_hint">会话已失效，请重新扫码配对</string>
 </resources>

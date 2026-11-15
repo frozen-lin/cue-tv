@@ -35,6 +35,16 @@
             android:textColor="#8B949E"
             android:textSize="14sp" />
 
+        <TextView
+            android:id="@+id/pairing_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textColor="#F0B429"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/scan_button"
             android:layout_width="wrap_content"
