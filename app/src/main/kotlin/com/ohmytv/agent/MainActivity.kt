@@ -6,12 +6,10 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +21,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.ohmytv.agent.ui.TvControls
+import com.ohmytv.agent.ui.TvDesignTokens
 import com.ohmytv.core.device.ShizukuGuidance
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.PairingAddress
@@ -201,8 +201,8 @@ class MainActivity : Activity() {
 
     private fun applyPipAppearance(inPip: Boolean) {
         contentRoot?.visibility = if (inPip) View.INVISIBLE else View.VISIBLE
-        contentRoot?.setBackgroundColor(if (inPip) Color.TRANSPARENT else COLOR_BACKGROUND)
-        window.decorView.setBackgroundColor(if (inPip) Color.TRANSPARENT else COLOR_BACKGROUND)
+        contentRoot?.setBackgroundColor(if (inPip) Color.TRANSPARENT else TvDesignTokens.ground)
+        window.decorView.setBackgroundColor(if (inPip) Color.TRANSPARENT else TvDesignTokens.ground)
         // 透明窗口仍然会吃掉它覆盖区域的点击，尝试让点击穿透到后面的影视仓；
         // 同时不接收焦点，避免系统给画中画窗口绘制焦点边框。
         if (inPip) {
@@ -220,7 +220,7 @@ class MainActivity : Activity() {
             if (inPip) {
                 ColorDrawable(Color.TRANSPARENT)
             } else {
-                ColorDrawable(COLOR_BACKGROUND)
+                ColorDrawable(TvDesignTokens.ground)
             },
         )
     }
@@ -291,34 +291,38 @@ class MainActivity : Activity() {
     private fun renderShizuku() {
         val state = currentShizukuState ?: return
         shizukuView.text = getString(R.string.shizuku_status_format, ShizukuGuidance.label(state))
-        shizukuView.setTextColor(if (state.isReady()) COLOR_OK else COLOR_WARN)
+        shizukuView.setTextColor(if (state.isReady()) TvDesignTokens.positive else TvDesignTokens.warning)
         shizukuButton.text = if (state == ShizukuState.UNAUTHORIZED) {
             getString(R.string.shizuku_authorize)
         } else {
             getString(R.string.shizuku_recheck)
         }
-        val ip = currentIp ?: "电视IP"
         if (state.isReady()) {
             shizukuHintView.visibility = View.GONE
             shizukuHintView.text = ""
         } else {
-            val guidance = ShizukuGuidance.activationHint(state).orEmpty()
-            val activation = getString(R.string.shizuku_activation_format, ip)
-            shizukuHintView.text = when {
-                guidance.isEmpty() -> activation
-                guidance.contains("adb connect") -> guidance
-                else -> "$guidance\n$activation"
-            }
+            shizukuHintView.text = getString(shizukuHintRes(state))
             shizukuHintView.visibility = View.VISIBLE
         }
+    }
+
+    /** 未就绪状态的简洁引导文案；TV 界面不展示 adb 命令。 */
+    private fun shizukuHintRes(state: ShizukuState): Int = when (state) {
+        ShizukuState.NOT_INSTALLED -> R.string.shizuku_hint_not_installed
+        ShizukuState.UNAUTHORIZED -> R.string.shizuku_hint_unauthorized
+        ShizukuState.DETECTING -> R.string.shizuku_hint_detecting
+        else -> R.string.shizuku_hint_not_ready
     }
 
     private fun buildContent(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(COLOR_BACKGROUND)
-            setPadding(dp(48), dp(36), dp(48), dp(36))
+            setBackgroundColor(TvDesignTokens.ground)
+            // 过扫描安全区：传统电视约 5% 过扫描，四边留足边距保住关键内容。
+            val padH = TvControls.dp(this@MainActivity, TvDesignTokens.overscanHorizontal)
+            val padV = TvControls.dp(this@MainActivity, TvDesignTokens.overscanVertical)
+            setPadding(padH, padV, padH, padV)
         }
         root.addView(buildQrFrame())
         root.addView(buildInfoPanel())
@@ -330,14 +334,18 @@ class MainActivity : Activity() {
         val qrFrame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.WHITE)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(380), dp(380)).apply {
-                marginEnd = dp(48)
+            val pad = TvControls.dp(this@MainActivity, TvDesignTokens.spaceMd)
+            setPadding(pad, pad, pad, pad)
+            background = TvControls.roundedRect(
+                this@MainActivity,
+                Color.WHITE,
+                TvDesignTokens.radiusLg,
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                TvControls.dp(this@MainActivity, QR_FRAME_SIZE_DP),
+                TvControls.dp(this@MainActivity, QR_FRAME_SIZE_DP),
+            ).apply {
+                marginEnd = TvControls.dp(this@MainActivity, TvDesignTokens.spaceXxl)
             }
         }
         qrView = ImageView(this).apply {
@@ -361,106 +369,82 @@ class MainActivity : Activity() {
     }
 
     private fun buildInfoColumn(): LinearLayout {
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val panel = TvControls.surfacePanel(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
         }
-        column.addView(makeLabel(getString(R.string.app_name), 42f, Color.WHITE))
-        column.addView(makeLabel(getString(R.string.pair_scan_hint), 24f, COLOR_MUTED))
-        addressView = makeLabel("", 27f, COLOR_INFO)
-        column.addView(addressView)
-        stateView = makeLabel("", 30f, COLOR_WARN)
-        column.addView(stateView)
-        shizukuView = makeLabel("", 24f, COLOR_WARN)
-        column.addView(shizukuView)
-        shizukuHintView = makeLabel("", 18f, COLOR_MUTED).apply {
+        panel.addView(
+            TvControls.label(
+                this@MainActivity,
+                getString(R.string.app_name),
+                TvDesignTokens.displaySp,
+                TvDesignTokens.ink,
+                bold = true,
+                spacingTopDp = 0,
+            ),
+        )
+        panel.addView(
+            TvControls.label(
+                this@MainActivity,
+                getString(R.string.pair_scan_hint),
+                TvDesignTokens.bodySp,
+                TvDesignTokens.muted,
+                spacingTopDp = TvDesignTokens.spaceXs,
+            ),
+        )
+        addressView = TvControls.label(this@MainActivity, "", TvDesignTokens.titleSp, TvDesignTokens.accent)
+        panel.addView(addressView)
+        stateView = TvControls.label(this@MainActivity, "", TvDesignTokens.titleLargeSp, TvDesignTokens.warning)
+        panel.addView(stateView)
+        shizukuView = TvControls.label(this@MainActivity, "", TvDesignTokens.titleSp, TvDesignTokens.warning)
+        panel.addView(shizukuView)
+        shizukuHintView = TvControls.label(
+            this@MainActivity,
+            "",
+            TvDesignTokens.bodySp,
+            TvDesignTokens.muted,
+            spacingTopDp = TvDesignTokens.spaceXs,
+        ).apply {
             visibility = View.GONE
         }
-        column.addView(shizukuHintView)
-        shizukuButton = Button(this).apply {
-            text = getString(R.string.shizuku_recheck)
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setTextColor(Color.WHITE)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
-                setColor(COLOR_BUTTON)
+        panel.addView(shizukuHintView)
+        shizukuButton = TvControls.button(this, getString(R.string.shizuku_recheck)) {
+            val wantsPermission = currentShizukuState == ShizukuState.UNAUTHORIZED
+            if (wantsPermission) {
+                // Shizuku 授权页会让应用短暂离开前台，不应因此进入画中画。
+                skipPipOnNextLeave = true
             }
-            setPadding(dp(20), dp(10), dp(20), dp(10))
-            setOnClickListener {
-                val wantsPermission = currentShizukuState == ShizukuState.UNAUTHORIZED
-                if (wantsPermission) {
-                    // Shizuku 授权页会让应用短暂离开前台，不应因此进入画中画。
-                    skipPipOnNextLeave = true
-                }
-                val requested = wantsPermission && TvAgentRuntime.requestShizukuPermission()
-                if (!requested) {
-                    skipPipOnNextLeave = false
-                    TvAgentRuntime.refreshShizuku()
-                    if (currentShizukuState == ShizukuState.UNAUTHORIZED) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            getString(R.string.shizuku_permission_failed),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
+            val requested = wantsPermission && TvAgentRuntime.requestShizukuPermission()
+            if (!requested) {
+                skipPipOnNextLeave = false
+                TvAgentRuntime.refreshShizuku()
+                if (currentShizukuState == ShizukuState.UNAUTHORIZED) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(R.string.shizuku_permission_failed),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(12)
-            }
         }
-        column.addView(shizukuButton)
-        settingsButton = Button(this).apply {
-            text = getString(R.string.settings_open)
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setTextColor(Color.WHITE)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
-                setColor(COLOR_BUTTON)
-            }
-            setPadding(dp(20), dp(10), dp(20), dp(10))
-            setOnClickListener {
-                // 应用内页面跳转不应被视为用户离开，否则会误进画中画。
-                startActivity(
-                    Intent(this@MainActivity, SettingsActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION),
-                )
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(8)
-            }
+        panel.addView(shizukuButton)
+        settingsButton = TvControls.button(this, getString(R.string.settings_open)) {
+            // 应用内页面跳转不应被视为用户离开，否则会误进画中画。
+            startActivity(
+                Intent(this@MainActivity, SettingsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+            )
         }
-        column.addView(settingsButton)
-        lastTextView = makeLabel(getString(R.string.last_text_none), 27f, Color.WHITE)
-        column.addView(lastTextView)
-        return column
+        panel.addView(settingsButton)
+        lastTextView = TvControls.label(
+            this@MainActivity,
+            getString(R.string.last_text_none),
+            TvDesignTokens.bodySp,
+            TvDesignTokens.ink,
+        )
+        panel.addView(lastTextView)
+        return panel
     }
 
-    private fun makeLabel(text: String, sizeSp: Float, color: Int): TextView = TextView(this).apply {
-        this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-        setTextColor(color)
-        setLineSpacing(dp(4).toFloat(), 1.1f)
-        setPadding(0, dp(10), 0, 0)
-    }
 
     private fun renderPairing() {
         val ip = currentIp
@@ -518,7 +502,7 @@ class MainActivity : Activity() {
         val error = serverError
         if (error != null) {
             stateView.text = error
-            stateView.setTextColor(COLOR_ERROR)
+            stateView.setTextColor(TvDesignTokens.negative)
             return
         }
         val textRes = when (state) {
@@ -531,35 +515,22 @@ class MainActivity : Activity() {
             TvConnectionState.DISCONNECTED -> R.string.pairing_disconnected
         }
         val color = when (state) {
-            TvConnectionState.CONNECTED -> COLOR_OK
-            TvConnectionState.PAIRED -> COLOR_INFO
-            else -> COLOR_WARN
+            TvConnectionState.CONNECTED -> TvDesignTokens.positive
+            TvConnectionState.PAIRED -> TvDesignTokens.accent
+            else -> TvDesignTokens.warning
         }
         stateView.text = getString(textRes)
         stateView.setTextColor(color)
     }
 
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value.toFloat(),
-        resources.displayMetrics,
-    ).toInt()
 
     private companion object {
         const val TAG = "MainActivity"
         const val QR_BITMAP_SIZE = 720
+        const val QR_FRAME_SIZE_DP = 380
 
         /** 进程级重启时间，跨 Activity 实例去抖，避免重启循环。 */
         @Volatile
         private var lastFullscreenRestartAt = 0L
-
-        // 配色与手机网页（web/src/style.css）的 true-black-flat token 保持一致。
-        val COLOR_BACKGROUND: Int = Color.parseColor("#000000")
-        val COLOR_MUTED: Int = Color.parseColor("#B4B4B4")
-        val COLOR_INFO: Int = Color.parseColor("#4CB3F0")
-        val COLOR_OK: Int = Color.parseColor("#3FC07A")
-        val COLOR_WARN: Int = Color.parseColor("#E5A93B")
-        val COLOR_ERROR: Int = Color.parseColor("#E5484D")
-        val COLOR_BUTTON: Int = Color.parseColor("#2A2A2A")
     }
 }

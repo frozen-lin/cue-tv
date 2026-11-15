@@ -2,14 +2,12 @@ package com.ohmytv.agent.confirmation
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
+import com.ohmytv.agent.ui.TvControls
+import com.ohmytv.agent.ui.TvDesignTokens
 import com.ohmytv.core.agent.AgentConfirmationDecision
 import com.ohmytv.core.agent.AgentConfirmationRequest
 import com.ohmytv.core.agent.confirmation.ConfirmationFocus
@@ -36,32 +34,76 @@ internal class ConfirmationPanelView(
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
+        // 半透明遮罩：压住底层界面但保留上下文可见，危险操作确认需要这种层次感。
         setBackgroundColor(Color.argb(235, 0, 0, 0))
-        setPadding(dp(64), dp(40), dp(64), dp(40))
+        val padH = TvControls.dp(context, TvDesignTokens.overscanHorizontal)
+        val padV = TvControls.dp(context, TvDesignTokens.spaceXl)
+        setPadding(padH, padV, padH, padV)
         isFocusable = true
         isFocusableInTouchMode = true
 
-        addView(titleView("需要确认"))
-        addView(bodyView("动作：${request.action}", 24f, Color.WHITE))
-        addView(bodyView(request.reason, 20f, COLOR_MUTED))
+        addView(
+            TvControls.label(
+                context,
+                "需要确认",
+                TvDesignTokens.titleLargeSp,
+                TvDesignTokens.warning,
+                bold = true,
+                spacingTopDp = 0,
+                gravity = Gravity.CENTER,
+            ),
+        )
+        addView(
+            TvControls.label(
+                context,
+                "动作：${request.action}",
+                TvDesignTokens.bodySp,
+                TvDesignTokens.ink,
+                gravity = Gravity.CENTER,
+            ),
+        )
+        addView(
+            TvControls.label(
+                context,
+                request.reason,
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+                gravity = Gravity.CENTER,
+            ),
+        )
         val timeoutSeconds = (machine.timeoutMs / 1_000L).coerceAtLeast(1L)
         addView(
-            bodyView(
+            TvControls.label(
+                context,
                 "使用遥控器方向键选择，按确认键执行；${timeoutSeconds} 秒无操作将自动拒绝。",
-                18f,
-                COLOR_INFO,
+                TvDesignTokens.labelSp,
+                TvDesignTokens.accent,
+                spacingTopDp = TvDesignTokens.spaceXs,
+                gravity = Gravity.CENTER,
             ),
         )
 
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(28), 0, 0)
+            setPadding(0, TvControls.dp(context, TvDesignTokens.spaceLg), 0, 0)
         }
-        denyButton = makeButton("拒绝", COLOR_DENY)
-        approveButton = makeButton("允许", COLOR_APPROVE)
-        denyButton.setOnClickListener { finish(machine.deny()) }
-        approveButton.setOnClickListener { finish(machine.approve()) }
+        denyButton = TvControls.button(
+            context,
+            "拒绝",
+            TvControls.ButtonStyle.Deny,
+            TvDesignTokens.titleSp,
+        ) {
+            finish(machine.deny())
+        }
+        approveButton = TvControls.button(
+            context,
+            "允许",
+            TvControls.ButtonStyle.Approve,
+            TvDesignTokens.titleSp,
+        ) {
+            finish(machine.approve())
+        }
         row.addView(denyButton)
         row.addView(approveButton)
         addView(row)
@@ -109,63 +151,5 @@ internal class ConfirmationPanelView(
         }
         reported = true
         onDecision(decision)
-    }
-
-    private fun titleView(text: String): TextView = TextView(context).apply {
-        this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
-        setTextColor(COLOR_WARN)
-        gravity = Gravity.CENTER
-    }
-
-    private fun bodyView(text: String, sizeSp: Float, color: Int): TextView =
-        TextView(context).apply {
-            this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-
-    private fun makeButton(text: String, color: Int): Button = Button(context).apply {
-        this.text = text
-        isAllCaps = false
-        isFocusable = true
-        isFocusableInTouchMode = true
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-        setTextColor(Color.WHITE)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(10).toFloat()
-            setColor(color)
-        }
-        setPadding(dp(36), dp(12), dp(36), dp(12))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            marginStart = dp(12)
-            marginEnd = dp(12)
-        }
-    }
-
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value.toFloat(),
-        resources.displayMetrics,
-    ).toInt()
-
-    private companion object {
-        // 配色与手机网页（web/src/style.css）保持一致；拒绝/允许两个按钮保留深色底配白字，
-        // 是 10 尺 UI 焦点可见性的需要，不并入浅色状态色。
-        val COLOR_MUTED: Int = Color.parseColor("#B4B4B4")
-        val COLOR_INFO: Int = Color.parseColor("#4CB3F0")
-        val COLOR_WARN: Int = Color.parseColor("#E5A93B")
-        val COLOR_DENY: Int = Color.parseColor("#8B3A3A")
-        val COLOR_APPROVE: Int = Color.parseColor("#2E7D32")
     }
 }

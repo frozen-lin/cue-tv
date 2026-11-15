@@ -47,10 +47,6 @@ data class StatusItem(
  * 纯函数实现，TV 设置页和 JVM 测试共用同一套文案与状态判定。
  */
 object SettingsStatusPresenter {
-    private const val ACTIVATION_COMMAND =
-        "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh\n" +
-            "若没有 start.sh，改用：\n" +
-            "adb shell /data/app/moe.shizuku.privileged.api-*/lib/arm/libshizuku.so"
 
     fun present(status: RuntimeStatus): List<StatusItem> = listOf(
         StatusItem("Shizuku", shizukuValue(status), shizukuLevel(status)),
@@ -91,8 +87,7 @@ object SettingsStatusPresenter {
         if (status.shizukuState?.lowercase() == "ready") {
             return label
         }
-        val ip = status.tvIp ?: "<电视IP>"
-        return "$label\n重新激活：\nadb connect $ip:5555\n$ACTIVATION_COMMAND"
+        return "$label\n请在手机上用 Shizuku 应用启动服务"
     }
 
     private fun shizukuLabel(state: String?): String = when (state?.lowercase()) {

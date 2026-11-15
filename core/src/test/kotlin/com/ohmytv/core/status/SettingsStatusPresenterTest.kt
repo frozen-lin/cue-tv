@@ -41,7 +41,7 @@ class SettingsStatusPresenterTest {
         val shizuku = item(items, "Shizuku")
         assertEquals(StatusLevel.WARN, shizuku.level)
         assertTrue(shizuku.value.contains("未运行"))
-        assertTrue(shizuku.value.contains("adb connect 192.168.1.5:5555"))
+        assertTrue(shizuku.value.contains("在手机上用 Shizuku 应用启动服务"))
     }
 
     @Test

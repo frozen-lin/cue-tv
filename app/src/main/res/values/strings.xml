@@ -14,7 +14,10 @@
     <string name="shizuku_authorize">授权 Shizuku</string>
     <string name="shizuku_recheck">重新检测 Shizuku</string>
     <string name="shizuku_permission_failed">无法请求授权，请先安装并启动 Shizuku 服务</string>
-    <string name="shizuku_activation_format">激活命令：\nadb connect %1$s:5555\nadb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh</string>
+    <string name="shizuku_hint_not_installed">未安装 Shizuku，请先在电视上安装 Shizuku 应用。</string>
+    <string name="shizuku_hint_unauthorized">点击「授权 Shizuku」，并在弹窗中选择允许。</string>
+    <string name="shizuku_hint_not_ready">Shizuku 未就绪，请在手机上用 Shizuku 应用启动服务。</string>
+    <string name="shizuku_hint_detecting">正在检测 Shizuku 状态，请稍候。</string>
     <string name="last_text_none">最近收到：暂无</string>
     <string name="last_text_format">最近收到：%1$s</string>
     <string name="notification_channel_name">Cue 服务</string>

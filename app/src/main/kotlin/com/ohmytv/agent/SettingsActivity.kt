@@ -1,11 +1,8 @@
 package com.ohmytv.agent
 
 import android.app.Activity
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +12,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.ohmytv.agent.ui.TvControls
+import com.ohmytv.agent.ui.TvDesignTokens
 import com.ohmytv.agent.settings.ProfileEditorState
 import com.ohmytv.agent.settings.ProfileEditorStateResolver
 import com.ohmytv.agent.settings.ProfileSaveOutcome
@@ -71,7 +70,7 @@ class SettingsActivity : Activity() {
                 }
             }
             val (saved, activeProfile) = loaded.getOrElse {
-                showConfigStatus(getString(R.string.settings_load_failed), COLOR_ERROR)
+                showConfigStatus(getString(R.string.settings_load_failed), TvDesignTokens.negative)
                 refreshStatus()
                 return@launch
             }
@@ -96,13 +95,32 @@ class SettingsActivity : Activity() {
     private fun buildContent(): ViewGroup {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COLOR_BACKGROUND)
-            setPadding(dp(48), dp(28), dp(48), dp(28))
+            setBackgroundColor(TvDesignTokens.ground)
+            // 过扫描安全区：传统电视约 5% 过扫描，四边留足边距保住关键内容。
+            val padH = TvControls.dp(this@SettingsActivity, TvDesignTokens.overscanHorizontal)
+            val padV = TvControls.dp(this@SettingsActivity, TvDesignTokens.overscanVertical)
+            setPadding(padH, padV, padH, padV)
             // 设备自动化通道不应观测或操作配置页。
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        root.addView(makeLabel(getString(R.string.settings_title), 34f, Color.WHITE))
-        root.addView(makeLabel(getString(R.string.settings_subtitle), 18f, COLOR_MUTED))
+        root.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_title),
+                TvDesignTokens.titleLargeSp,
+                TvDesignTokens.ink,
+                bold = true,
+                spacingTopDp = 0,
+            ),
+        )
+        root.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_subtitle),
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+            ),
+        )
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -112,31 +130,46 @@ class SettingsActivity : Activity() {
                 1f,
             )
         }
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
-        }
+        val column = TvControls.surfacePanel(this)
 
         statusContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         column.addView(statusContainer)
 
-        val recheckButton = makeButton(getString(R.string.settings_recheck)) {
+        val recheckButton = TvControls.button(this, getString(R.string.settings_recheck)) {
             refreshStatus()
         }
         column.addView(recheckButton)
 
-        column.addView(makeLabel(getString(R.string.settings_llm_title), 24f, Color.WHITE))
-        column.addView(makeLabel(getString(R.string.settings_llm_hint), 15f, COLOR_MUTED))
-        profileStatusView = makeLabel("", 16f, COLOR_INFO)
+        column.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_llm_title),
+                TvDesignTokens.titleSp,
+                TvDesignTokens.ink,
+                bold = true,
+                spacingTopDp = TvDesignTokens.spaceMd,
+            ),
+        )
+        column.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_llm_hint),
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+            ),
+        )
+        profileStatusView = TvControls.label(this, "", TvDesignTokens.labelSp, TvDesignTokens.accent)
         column.addView(profileStatusView)
 
-        baseUrlInput = makeInput(
+        baseUrlInput = TvControls.input(
+            this,
             hint = getString(R.string.settings_base_url_hint),
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
         )
-        apiKeyInput = makeInput(
+        apiKeyInput = TvControls.input(
+            this,
             hint = getString(R.string.settings_api_key_hint),
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
         ).apply {
@@ -144,28 +177,55 @@ class SettingsActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             setSaveEnabled(false)
         }
-        modelInput = makeInput(
+        modelInput = TvControls.input(
+            this,
             hint = getString(R.string.settings_model_hint),
             inputType = InputType.TYPE_CLASS_TEXT,
         )
-        column.addView(makeLabel(getString(R.string.settings_base_url), 17f, COLOR_MUTED))
+        column.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_base_url),
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+            ),
+        )
         column.addView(baseUrlInput)
-        column.addView(makeLabel(getString(R.string.settings_api_key), 17f, COLOR_MUTED))
+        column.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_api_key),
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+            ),
+        )
         column.addView(apiKeyInput)
-        column.addView(makeLabel(getString(R.string.settings_model), 17f, COLOR_MUTED))
+        column.addView(
+            TvControls.label(
+                this,
+                getString(R.string.settings_model),
+                TvDesignTokens.labelSp,
+                TvDesignTokens.muted,
+            ),
+        )
         column.addView(modelInput)
 
         val buttonRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
         }
-        saveButton = makeButton(getString(R.string.settings_save), ::saveConfig)
-        testButton = makeButton(getString(R.string.settings_test), ::testConfig)
+        saveButton = TvControls.button(
+            this,
+            getString(R.string.settings_save),
+            TvControls.ButtonStyle.Primary,
+            onClick = ::saveConfig,
+        )
+        testButton = TvControls.button(this, getString(R.string.settings_test), onClick = ::testConfig)
         buttonRow.addView(saveButton)
         buttonRow.addView(testButton)
         column.addView(buttonRow)
 
-        configStatusView = makeLabel("", 16f, COLOR_MUTED)
+        configStatusView = TvControls.label(this, "", TvDesignTokens.labelSp, TvDesignTokens.muted)
         column.addView(configStatusView)
 
         scroll.addView(column)
@@ -186,25 +246,8 @@ class SettingsActivity : Activity() {
         items.forEach { item -> statusContainer.addView(buildStatusRow(item)) }
     }
 
-    private fun buildStatusRow(item: StatusItem): TextView = makeLabel(
-        text = "${item.label}\n${item.value}",
-        sizeSp = 17f,
-        color = colorFor(item.level),
-    ).apply {
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
-            setStroke(dp(1), colorFor(item.level))
-            setColor(COLOR_PANEL)
-        }
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            bottomMargin = dp(8)
-        }
-    }
+    private fun buildStatusRow(item: StatusItem): TextView =
+        TvControls.statusRow(this, "${item.label}\n${item.value}", colorFor(item.level))
 
     private fun prefillConfig(saved: LlmSettings?) {
         baseUrlInput.setText(saved?.baseUrl.orEmpty())
@@ -224,7 +267,7 @@ class SettingsActivity : Activity() {
             }
             saveButton.isEnabled = true
             if (saved.isFailure) {
-                showConfigStatus(getString(R.string.settings_save_failed), COLOR_ERROR)
+                showConfigStatus(getString(R.string.settings_save_failed), TvDesignTokens.negative)
                 return@launch
             }
             // 摘要读取失败只影响名称展示，不把已成功的保存误报为失败。
@@ -237,7 +280,7 @@ class SettingsActivity : Activity() {
             cachedSavedSettings = settings
             apiKeyInput.setText("")
             prefillConfig(settings)
-            showConfigStatus(savedMessage(outcome), COLOR_OK)
+            showConfigStatus(savedMessage(outcome), TvDesignTokens.positive)
             refreshStatus()
         }
     }
@@ -247,7 +290,7 @@ class SettingsActivity : Activity() {
             getString(R.string.settings_profile_active, it)
         } ?: getString(R.string.settings_profile_none)
         profileStatusView.setTextColor(
-            if (state.createsDefaultOnSave) COLOR_MUTED else COLOR_INFO,
+            if (state.createsDefaultOnSave) TvDesignTokens.muted else TvDesignTokens.accent,
         )
     }
 
@@ -264,7 +307,7 @@ class SettingsActivity : Activity() {
         val settings = collectSettings() ?: return
         saveButton.isEnabled = false
         testButton.isEnabled = false
-        showConfigStatus(getString(R.string.settings_testing), COLOR_INFO)
+        showConfigStatus(getString(R.string.settings_testing), TvDesignTokens.accent)
         scope.launch {
             val result = try {
                 TvAgentRuntime.testLlmSettings(settings)
@@ -277,12 +320,12 @@ class SettingsActivity : Activity() {
                 )
             }
             if (result.success) {
-                showConfigStatus(getString(R.string.settings_test_success), COLOR_OK)
+                showConfigStatus(getString(R.string.settings_test_success), TvDesignTokens.positive)
             } else {
                 val prefix = result.code?.let { "$it：" }.orEmpty()
                 showConfigStatus(
                     prefix + (result.message ?: getString(R.string.settings_test_failed)),
-                    COLOR_ERROR,
+                    TvDesignTokens.negative,
                 )
             }
             saveButton.isEnabled = true
@@ -300,7 +343,7 @@ class SettingsActivity : Activity() {
         )
         val validationError = resolved.validationError()
         if (validationError != null) {
-            showConfigStatus(validationError, COLOR_WARN)
+            showConfigStatus(validationError, TvDesignTokens.warning)
             return null
         }
         return resolved.requireSettings()
@@ -311,85 +354,13 @@ class SettingsActivity : Activity() {
         configStatusView.setTextColor(color)
     }
 
-    private fun makeInput(hint: String, inputType: Int): EditText = EditText(this).apply {
-        this.hint = hint
-        this.inputType = inputType
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-        setTextColor(Color.WHITE)
-        setHintTextColor(COLOR_MUTED)
-        isFocusable = true
-        isFocusableInTouchMode = true
-        setSingleLine(true)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
-            setStroke(dp(1), COLOR_BORDER)
-            setColor(COLOR_INPUT)
-        }
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            bottomMargin = dp(8)
-        }
-    }
 
-    private fun makeButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        setTextColor(Color.WHITE)
-        isFocusable = true
-        isFocusableInTouchMode = true
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
-            setColor(COLOR_BUTTON)
-        }
-        setPadding(dp(18), dp(8), dp(18), dp(8))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            marginEnd = dp(10)
-            topMargin = dp(8)
-        }
-        setOnClickListener { onClick() }
-    }
 
-    private fun makeLabel(text: String, sizeSp: Float, color: Int): TextView = TextView(this).apply {
-        this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-        setTextColor(color)
-        setLineSpacing(dp(3).toFloat(), 1.1f)
-        setPadding(0, dp(6), 0, dp(2))
-    }
 
     private fun colorFor(level: StatusLevel): Int = when (level) {
-        StatusLevel.OK -> COLOR_OK
-        StatusLevel.WARN -> COLOR_WARN
-        StatusLevel.ERROR -> COLOR_ERROR
-        StatusLevel.INFO -> COLOR_INFO
-    }
-
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value.toFloat(),
-        resources.displayMetrics,
-    ).toInt()
-
-    private companion object {
-        // 配色与手机网页（web/src/style.css）的 true-black-flat token 保持一致。
-        val COLOR_BACKGROUND: Int = Color.parseColor("#000000")
-        val COLOR_PANEL: Int = Color.parseColor("#111111")
-        val COLOR_INPUT: Int = Color.parseColor("#000000")
-        val COLOR_BORDER: Int = Color.parseColor("#444444")
-        val COLOR_MUTED: Int = Color.parseColor("#B4B4B4")
-        val COLOR_INFO: Int = Color.parseColor("#4CB3F0")
-        val COLOR_OK: Int = Color.parseColor("#3FC07A")
-        val COLOR_WARN: Int = Color.parseColor("#E5A93B")
-        val COLOR_ERROR: Int = Color.parseColor("#E5484D")
-        val COLOR_BUTTON: Int = Color.parseColor("#2A2A2A")
+        StatusLevel.OK -> TvDesignTokens.positive
+        StatusLevel.WARN -> TvDesignTokens.warning
+        StatusLevel.ERROR -> TvDesignTokens.negative
+        StatusLevel.INFO -> TvDesignTokens.accent
     }
 }
