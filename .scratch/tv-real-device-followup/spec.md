@@ -10,6 +10,8 @@ MVP 已按“已知限制归档”（`.scratch/tv-voice-agent/spec.md`），但�
 
 在目标电视上补验以下项目，每项记录操作步骤、观察结果、结论和日期：
 
+补验中遇到品牌/型号差异（保活、无障碍入口、Shizuku）时，按 `.scratch/multi-brand-compat/compatibility-matrix.md` 记录，不在此规格内新增功能。
+
 1. 坏源黑屏后不自动换源：失败提示明确说明未自动换源，`attemptedSources` 为空，不点击其他来源。
 2. VIP/登录源跳过：命中付费墙时跳过该来源，不点击购买/登录按钮。
 3. 广告/更新/评分弹窗：只点击关闭/取消/跳过/以后再说/暂不更新等白名单按钮。
@@ -39,3 +41,4 @@ MVP 已按“已知限制归档”（`.scratch/tv-voice-agent/spec.md`），但�
 - 已归档规格：`.scratch/tv-voice-agent/spec.md`
 - 真机记录：`docs/REAL-DEVICE-VERIFICATION.md`
 - 交付与已知限制：`docs/DELIVERY.md`
+- 多品牌/型号兼容：`.scratch/multi-brand-compat/spec.md`（兼容矩阵见 `.scratch/multi-brand-compat/compatibility-matrix.md`）
