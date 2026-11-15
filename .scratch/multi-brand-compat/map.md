@@ -24,4 +24,4 @@
 
 ## 实施状态
 
-未开始。
+已完成（2026-11-15，集成分支 `spec/parallel-integration`）。工单 01/02/03 均 `resolved`：保活策略抽象、无障碍启用三段回退、兼容矩阵与文档。代码审查修复提交 `dc48444`：新增 `SelectingAccessibilityEnabler` 使每次启用重新判定，`keepAliveMode` 同步到 `RuntimeStatusDto` 与网页协议。真机补验见 `.scratch/tv-real-device-followup/issues/01-deferred-real-device-verification.md`（ready-for-human）。
