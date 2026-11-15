@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     testImplementation(kotlin("test"))
+    testImplementation(project(":testkit"))
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
