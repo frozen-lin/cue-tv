@@ -46,6 +46,7 @@ class AndroidRuntimeStatusProviderTest {
         assertEquals("com.huawei.himovceie", status.targetAppActivePackageName)
         assertEquals("192.168.1.9", status.tvIp)
         assertTrue(status.accessibilityEnabled)
+        assertEquals("pip", status.keepAliveMode)
         assertEquals("ready", status.shizukuState)
         assertTrue(status.llmConfigured)
         assertEquals("running", status.taskState)
@@ -78,6 +79,7 @@ class AndroidRuntimeStatusProviderTest {
         val provider = AndroidRuntimeStatusProvider(
             detectionProvider = { null },
             accessibilityEnabledProvider = { false },
+            keepAliveStrategy = PipKeepAliveStrategy,
             settingsRepository = InMemorySettingsRepository(null),
             controllerProvider = { error("控制器尚未初始化") },
             shizukuStateProvider = { null },
@@ -132,6 +134,7 @@ class AndroidRuntimeStatusProviderTest {
     ): AndroidRuntimeStatusProvider = AndroidRuntimeStatusProvider(
         detectionProvider = detectionProvider,
         accessibilityEnabledProvider = { true },
+        keepAliveStrategy = PipKeepAliveStrategy,
         settingsRepository = InMemorySettingsRepository(settings),
         controllerProvider = { controller },
         shizukuStateProvider = { ShizukuState.READY },

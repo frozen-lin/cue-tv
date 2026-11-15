@@ -6,8 +6,10 @@ import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.LanIpProvider
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.settings.llmConfigSummary
+import com.ohmytv.core.status.KeepAliveStrategy
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
+import com.ohmytv.core.status.keepAliveModeValue
 import com.ohmytv.server.TvAgentController
 
 /**
@@ -20,6 +22,7 @@ import com.ohmytv.server.TvAgentController
 class AndroidRuntimeStatusProvider(
     private val detectionProvider: () -> ActiveAppPlugin?,
     private val accessibilityEnabledProvider: () -> Boolean,
+    private val keepAliveStrategy: KeepAliveStrategy,
     private val settingsRepository: SettingsRepository,
     private val controllerProvider: () -> TvAgentController?,
     private val shizukuStateProvider: () -> ShizukuState?,
@@ -39,6 +42,7 @@ class AndroidRuntimeStatusProvider(
         return RuntimeStatus(
             shizukuState = shizuku?.name?.lowercase(),
             accessibilityEnabled = accessibilityEnabledProvider(),
+            keepAliveMode = keepAliveModeValue(keepAliveStrategy),
             targetAppDetected = activePlugin != null,
             targetAppPackageName = activePlugin?.packageName,
             targetAppDisplayName = activePlugin?.plugin?.displayName,
