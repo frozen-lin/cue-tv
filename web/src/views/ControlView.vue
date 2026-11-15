@@ -5,7 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PluginZone from '../components/PluginZone.vue'
 import StatusDot from '../components/StatusDot.vue'
 import { useApp } from '../stores/app'
-import { SET_INPUT_EVENT } from '../lib/voiceBridge'
+import { SEND_INPUT_EVENT, SET_INPUT_EVENT } from '../lib/voiceBridge'
 import type { RuntimeLevel } from '../api/types'
 
 const {
@@ -59,13 +59,25 @@ function handleSetInput(event: Event) {
   setTab('control')
   void nextTick(() => taskInput.value?.focus())
 }
+/** 原生语音识别后直接发送，不再回填输入框。 */
+function handleSendInput(event: Event) {
+  const text = (event as CustomEvent<string>).detail?.trim()
+  if (!text) {
+    return
+  }
+  draft.value = text
+  setTab('control')
+  void nextTick(() => submitTask())
+}
 
 onMounted(() => {
   window.addEventListener(SET_INPUT_EVENT, handleSetInput)
+  window.addEventListener(SEND_INPUT_EVENT, handleSendInput)
 })
 
 onUnmounted(() => {
   window.removeEventListener(SET_INPUT_EVENT, handleSetInput)
+  window.removeEventListener(SEND_INPUT_EVENT, handleSendInput)
 })
 
 const taskLabels = {

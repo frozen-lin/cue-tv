@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { installVoiceBridge, SET_INPUT_EVENT, type VoiceBridgeHost } from './voiceBridge'
+import {
+  installVoiceBridge,
+  SEND_INPUT_EVENT,
+  SET_INPUT_EVENT,
+  type VoiceBridgeHost,
+} from './voiceBridge'
 
 // 旧钩子名用拼接构造，避免源码里留下旧名常量，收尾检索才能确认无残留。
 const legacyHookName = 'oh' + 'MyTV' + 'SetInput'
@@ -86,4 +91,44 @@ describe('installVoiceBridge', () => {
     expect(typeof host.cueSetInput).toBe('function')
     expect(events).toHaveLength(1)
   })
+
+  it('注册 cueSendInput 并派发发送事件', () => {
+    const { host, events } = makeHost()
+
+    installVoiceBridge(host)
+    host.cueSendInput?.('搜索庆余年')
+
+    expect(events).toHaveLength(1)
+    expect(events[0].type).toBe(SEND_INPUT_EVENT)
+    expect((events[0] as CustomEvent<string>).detail).toBe('搜索庆余年')
+  })
+
+  it('cueSendInput 去掉首尾空白后派发', () => {
+    const { host, events } = makeHost()
+
+    installVoiceBridge(host)
+    host.cueSendInput?.('  播放庆余年  ')
+
+    expect((events[0] as CustomEvent<string>).detail).toBe('播放庆余年')
+  })
+
+  it('cueSendInput 空文字不派发事件', () => {
+    const { host, events } = makeHost()
+
+    installVoiceBridge(host)
+    host.cueSendInput?.('   ')
+
+    expect(events).toHaveLength(0)
+  })
+
+  it('cueSendInput 已存在实现时不覆盖', () => {
+    const { host } = makeHost()
+    const existing = vi.fn()
+    host.cueSendInput = existing
+
+    installVoiceBridge(host)
+
+    expect(host.cueSendInput).toBe(existing)
+  })
+
 })
