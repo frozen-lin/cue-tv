@@ -1,20 +1,30 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { RuntimeLevel, TabId } from '../api/types'
 import type { ConnectionPhase } from '../api/ws'
+import { REPAIR_AFTER_RETRIES } from '../stores/connection/state'
 import BottomTabs from './BottomTabs.vue'
 import BrandMark from './BrandMark.vue'
 import StatusDot from './StatusDot.vue'
 
-defineProps<{
+const props = defineProps<{
   activeTab: TabId
   statusLevel: RuntimeLevel
   statusText: string
   connectionPhase: ConnectionPhase
   connectionMessage: string
+  retryCount: number
 }>()
+
+/** 长时间重连失败或会话失效时，回到原生配对面板才有意义。 */
+const needRepair = computed(
+  () => props.connectionPhase === 'auth-error' ||
+    (props.connectionPhase === 'reconnecting' && props.retryCount >= REPAIR_AFTER_RETRIES),
+)
 
 defineEmits<{
   'update:activeTab': [tab: TabId]
+  reconnect: []
 }>()
 </script>
 
@@ -42,12 +52,21 @@ defineEmits<{
       role="status"
       aria-live="polite"
     >
-      <p
-        class="mx-auto max-w-[480px] px-4 py-2 text-[14px]"
-        :class="connectionPhase === 'auth-error' ? 'text-negative' : 'text-warning'"
-      >
-        {{ connectionMessage }}
-      </p>
+      <div class="mx-auto flex max-w-[480px] items-center gap-3 px-4 py-2">
+        <p
+          class="flex-1 text-[14px]"
+          :class="connectionPhase === 'auth-error' ? 'text-negative' : 'text-warning'"
+        >
+          {{ connectionMessage }}
+        </p>
+        <button
+          type="button"
+          class="shrink-0 rounded-control border border-control px-3 py-1 text-[13px] text-muted hover:text-ink"
+          @click="$emit('reconnect')"
+        >
+          {{ needRepair ? '重新配对' : '重新连接' }}
+        </button>
+      </div>
     </div>
 
     <main

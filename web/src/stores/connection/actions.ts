@@ -12,6 +12,7 @@ import {
   buildPlayMessage,
   type DevicePayload,
 } from '../../lib/protocol'
+import { requestNativePairing } from '../../lib/nativeShell'
 import { send } from './client'
 import { refreshRuntimeStatus } from './runtime'
 import {
@@ -26,8 +27,11 @@ import {
   lastTaskText,
   MAX_SEARCH_LENGTH,
   MAX_TEXT_LENGTH,
+  phase,
   playback,
   questionRequest,
+  REPAIR_AFTER_RETRIES,
+  retryCount,
   searchError,
   searchKeyword,
   searching,
@@ -351,4 +355,22 @@ export function scheduleObservation(delayMs: number): void {
     observationTimer = null
     sendDevice('observe', {}, '读取界面')
   }, delayMs)
+}
+
+/** 长时间重连失败或会话失效时，回到原生配对面板才有意义。 */
+function shouldRepair(): boolean {
+  if (phase.value === 'auth-error') {
+    return true
+  }
+  return phase.value === 'reconnecting' && retryCount.value >= REPAIR_AFTER_RETRIES
+}
+
+/**
+ * 手动重新连接：需要重新配对时回原生配对面板（可重新扫码），其余情况刷新页面重试。
+ */
+export function reconnectNow(): void {
+  if (shouldRepair() && requestNativePairing()) {
+    return
+  }
+  window.location.reload()
 }

@@ -9,7 +9,16 @@ import LogView from './views/LogView.vue'
 import { useApp } from './stores/app'
 import type { RuntimeLevel } from './api/types'
 
-const { activeTab, setTab, runtimeItems, phase, connectionMessage, start } = useApp()
+const {
+  activeTab,
+  setTab,
+  runtimeItems,
+  phase,
+  connectionMessage,
+  retryCount,
+  start,
+  reconnectNow,
+} = useApp()
 
 onMounted(start)
 
@@ -68,7 +77,9 @@ const statusText = computed(() => {
     :status-text="statusText"
     :connection-phase="phase"
     :connection-message="connectionMessage"
+    :retry-count="retryCount"
     @update:active-tab="setTab"
+    @reconnect="reconnectNow"
   >
     <KeepAlive>
       <component :is="currentView" />

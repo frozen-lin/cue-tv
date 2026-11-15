@@ -24,6 +24,8 @@ export const MAX_LOG_ENTRIES = 200
 export const MAX_TEXT_LENGTH = 1_000
 export const MAX_SEARCH_LENGTH = 100
 export const RUNTIME_STATUS_POLL_MS = 15_000
+/** 连续重连失败超过此次数后，网页提供回到配对面板的入口。 */
+export const REPAIR_AFTER_RETRIES = 5
 
 export interface PendingConfirm {
   id: string
