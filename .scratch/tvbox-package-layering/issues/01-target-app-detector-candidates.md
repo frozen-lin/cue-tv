@@ -4,7 +4,7 @@
 
 **Blocked by:** 无（可立即开始）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## 背景
 
@@ -17,11 +17,11 @@
 
 ## 验收项
 
-- [ ] `TvBoxPlugin` 自己定义包名候选，不再引用 `TargetAppDetector.DEFAULT_CANDIDATES`。
-- [ ] `TargetAppDetector.detect` 接收候选列表，不再持有影视仓默认值；调用方（`TvAgentRuntime`、`AndroidRuntimeStatusProvider`）从激活插件或 `AppPluginRegistry` 取候选。
-- [ ] 检测文案不再硬编码「影视仓」，改为使用插件显示名或中性描述。
-- [ ] `grep -r 影视仓 core/src/main/kotlin/com/ohmytv/core/settings/` 无命中。
-- [ ] `:core:test :server:test :app:testDebugUnitTest` 全部通过。
+- [x] `TvBoxPlugin` 自己定义包名候选（`PACKAGE_CANDIDATES`），不再引用 `TargetAppDetector.DEFAULT_CANDIDATES`。
+- [x] `TargetAppDetector` 已删除；包名候选由 `AppPluginRegistry` 从各插件的 `packageCandidates` 读取（提交 `8bc6285`）。
+- [x] 检测文案不再硬编码「影视仓」，统一用插件 `displayName` 注入。
+- [x] `grep -r 影视仓 core/src/main/kotlin/com/ohmytv/core/settings/` 无命中。
+- [x] `:core:test :server:test :app:testDebugUnitTest` 全部通过。
 
 ## 备注
 
@@ -31,3 +31,4 @@
 ## Comments
 
 - 2026-11-11：由包分层重构的残留记录创建，暂不处理。
+- 2026-11-15：确认已由 `8bc6285 refactor: 目标应用身份知识归插件` 完成，本工单关闭。`TargetAppDetector` 已删除，`AppPluginRegistry` 成为目标应用身份检测的唯一入口；`core/settings` 无「影视仓」命中，core/server/app 测试通过。
