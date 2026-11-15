@@ -133,6 +133,7 @@ internal object E2EFixtures {
         maxSources = 3,
         sourceAttemptTimeoutMs = 3_000L,
         fallbackOverallTimeoutMs = 30_000L,
+        sourceFallbackEnabled = true,
     )
 
     fun agentConfig(): TvAgentConfig = TvAgentConfig(

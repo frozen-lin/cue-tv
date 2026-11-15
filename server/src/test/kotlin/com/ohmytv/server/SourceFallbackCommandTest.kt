@@ -97,6 +97,7 @@ class SourceFallbackCommandTest {
                     maxSources = 3,
                     sourceAttemptTimeoutMs = 3_000L,
                     fallbackOverallTimeoutMs = 30_000L,
+                    sourceFallbackEnabled = true,
                 ),
             ),
         )
@@ -190,6 +191,7 @@ class SourceFallbackCommandTest {
                     maxSources = 3,
                     sourceAttemptTimeoutMs = 3_000L,
                     fallbackOverallTimeoutMs = 30_000L,
+                    sourceFallbackEnabled = true,
                 ),
             ),
         )

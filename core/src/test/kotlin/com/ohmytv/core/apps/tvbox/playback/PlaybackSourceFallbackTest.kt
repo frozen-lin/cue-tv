@@ -1,5 +1,6 @@
 package com.ohmytv.core.apps.tvbox.playback
 
+import com.ohmytv.core.playback.PlaybackConfig
 import com.ohmytv.core.playback.PlaybackErrorCode
 import com.ohmytv.core.playback.PlaybackProgress
 import com.ohmytv.core.playback.PlaybackRequest
@@ -481,5 +482,40 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
         assertTrue("0.2.2" !in tappedSources)
         assertTrue("0.2.3" !in tappedSources)
         assertTrue("0.2.4" !in tappedSources)
+    }
+    @Test
+    fun `默认关闭换源时单源失败即返回且不点击其他来源`() = runTest {
+        // 默认配置必须保持停用状态，避免黑屏误报再次触发自动换源。
+        assertFalse(PlaybackConfig().sourceFallbackEnabled)
+
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realDetailObservation(source = "来源：热播┃多线", quickSearch = true),
+                realDetailObservation(
+                    source = "来源：热播┃多线",
+                    quickSearch = true,
+                    playerVisible = true,
+                    fullscreen = true,
+                ),
+            ),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.UNKNOWN)),
+            screenshotResults = listOf(Screenshot(bytes = byteArrayOf(1, 2, 3), isBlack = true)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fallbackConfig.copy(sourceFallbackEnabled = false),
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertFalse(result.success)
+        assertEquals(PlaybackErrorCode.PLAYBACK_NOT_STARTED, result.errorCode)
+        assertTrue(result.attemptedSources.isEmpty())
+        assertTrue(result.suggestion.orEmpty().contains("未自动换源"))
+        val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
+        assertTrue("0.10" !in taps, "不应点击快速搜索换源")
+        assertTrue("0.2.1" !in taps, "不应点击其他来源")
     }
 }
