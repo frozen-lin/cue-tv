@@ -63,24 +63,17 @@ describe('classifyCloseEvent', () => {
     expect(result.message).toContain('重新扫描')
   })
 
-  it('1008 且已有其他设备时停止连接', () => {
-    const result = classifyCloseEvent(1008, '已有其他设备正在控制电视')
-    expect(result.kind).toBe('occupied')
-    expect(result.retry).toBe(false)
-    expect(result.message).toContain('已有其他设备')
-  })
-
   it('其他 1008 视为未授权', () => {
     const result = classifyCloseEvent(1008, '来源站点不被允许')
     expect(result.kind).toBe('unauthorized')
     expect(result.retry).toBe(false)
   })
 
-  it('控制权被新连接接管时停止连接', () => {
-    const result = classifyCloseEvent(1008, '控制权已被同一会话的新连接接管')
+  it('本机新连接接管后停止连接', () => {
+    const result = classifyCloseEvent(1008, '控制权已被同一设备的新连接接管')
     expect(result.kind).toBe('occupied')
     expect(result.retry).toBe(false)
-    expect(result.message).toContain('新连接接管')
+    expect(result.message).toContain('本机新连接')
   })
 
   it('1001 心跳超时仍可重连', () => {

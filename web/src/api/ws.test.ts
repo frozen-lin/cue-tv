@@ -166,14 +166,14 @@ describe('TvWebSocket 重连状态机', () => {
     expect(harness.sockets).toHaveLength(1)
   })
 
-  it('1008 已有其他设备时停止连接', () => {
+  it('1008 被本机新连接顶替后停止连接', () => {
     const harness = setup()
     harness.client.start()
-    harness.sockets[0]!.serverClose(1008, '已有其他设备正在控制电视')
+    harness.sockets[0]!.serverClose(1008, '控制权已被同一设备的新连接接管')
 
     const snapshot = lastSnapshot(harness.snapshots)
     expect(snapshot.phase).toBe('auth-error')
-    expect(snapshot.message).toContain('已有其他设备')
+    expect(snapshot.message).toContain('本机新连接')
   })
 
   it('连接后按周期发送心跳 ping', () => {

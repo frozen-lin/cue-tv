@@ -114,18 +114,12 @@ export function classifyCloseEvent(code: number, reason: string): CloseClassific
     }
   }
   if (code === 1008) {
-    if (reason.includes('已有其他设备')) {
-      return {
-        kind: 'occupied',
-        retry: false,
-        message: '已有其他设备在控制电视，本页已停止连接',
-      }
-    }
+    // 单会话闸门已删：1008 只剩「同一设备的新连接顶替了本连接」，不再重连。
     if (reason.includes('控制权已被')) {
       return {
         kind: 'occupied',
         retry: false,
-        message: '控制权已被新连接接管，本页已停止连接',
+        message: '本机新连接已接管电视，本页已停止连接',
       }
     }
     return {
