@@ -109,31 +109,6 @@ internal class PlaybackVerifier(
                 }
             }
 
-            if (lastSnapshot.playerVisible) {
-                when {
-                    lastSnapshot.playerStateText?.contains("播放中") == true ||
-                        lastSnapshot.playerStateText?.contains("缓冲") == true -> {
-                        return PlaybackVerification(
-                            true,
-                            lastMedia.copy(playbackState = PlaybackState.PLAYING),
-                            lastSnapshot,
-                            null,
-                        )
-                    }
-
-                    lastSnapshot.playerStateText?.contains("已暂停") == true -> {
-                        return PlaybackVerification(
-                            true,
-                            lastMedia.copy(playbackState = PlaybackState.PAUSED),
-                            lastSnapshot,
-                            null,
-                        )
-                    }
-
-                    else -> Unit
-                }
-            }
-
             // 播放器出现后才截图，避免把加载页的瞬时黑屏当作失败证据。
             if (lastSnapshot.playerVisible && capabilities.screenshot &&
                 screenshotDue(lastScreenshotAtMs)

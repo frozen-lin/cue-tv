@@ -79,14 +79,6 @@ class UiSearchPoller(
                         }
                     }
 
-                    state.found && state.emptyHint -> {
-                        val now = nowMillis()
-                        val since = zeroSinceMillis ?: now.also { zeroSinceMillis = it }
-                        if (now - since >= config.emptyStableMs) {
-                            return UiPollResult(UiPollStatus.EMPTY, state)
-                        }
-                    }
-
                     else -> zeroSinceMillis = null
                 }
             }
@@ -101,7 +93,6 @@ class UiSearchPoller(
     private fun timeoutStatus(state: SearchUiSnapshot): UiPollStatus = when {
         state.found && (state.resultCount ?: 0) > 0 -> UiPollStatus.COUNT_ONLY
         state.found && state.resultCount == 0 -> UiPollStatus.EMPTY
-        state.found && state.emptyHint -> UiPollStatus.EMPTY
         else -> UiPollStatus.NOT_FOUND
     }
 }

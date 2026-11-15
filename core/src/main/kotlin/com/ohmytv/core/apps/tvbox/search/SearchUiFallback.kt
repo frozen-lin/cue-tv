@@ -222,7 +222,7 @@ class SearchUiFallback(
             "请在电视上启用无障碍服务，或安装并授权 Shizuku 后重试。"
         const val SEARCH_PAGE_SUGGESTION: String =
             "请确认影视仓停在首页或搜索页后重试。"
-        val INPUT_IDS = setOf("etSearch", "mock_search_input")
-        val BUTTON_IDS = setOf("tvSearch", "mock_search_button")
+        val INPUT_IDS = setOf("etSearch")
+        val BUTTON_IDS = setOf("tvSearch")
     }
 }

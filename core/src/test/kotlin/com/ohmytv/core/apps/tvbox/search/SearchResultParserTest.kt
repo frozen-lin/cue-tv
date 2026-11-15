@@ -53,31 +53,8 @@ class SearchResultParserTest {
     }
 
     @Test
-    fun `解析假影视仓结果卡片`() {
-        val snapshot = SearchResultParser.parse(mockObservation())
-
-        assertTrue(snapshot.found)
-        assertEquals(4, snapshot.resultCount)
-        assertEquals(4, snapshot.totalSources)
-        assertEquals(4, snapshot.cards.size)
-        assertEquals("庆余年", snapshot.cards[0].title)
-        assertEquals("玩偶哥哥 · 4K弹幕", snapshot.cards[0].source)
-        assertEquals("0.3.0", snapshot.cards[0].nodeId)
-    }
-
-    @Test
-    fun `解析假影视仓空结果提示`() {
-        val snapshot = SearchResultParser.parse(mockObservation(cards = emptyList(), totalSources = 0))
-
-        assertTrue(snapshot.found)
-        assertEquals(0, snapshot.resultCount)
-        assertTrue(snapshot.emptyHint)
-        assertTrue(snapshot.cards.isEmpty())
-    }
-
-    @Test
     fun `没有搜索结果页时标记为未找到`() {
-        val snapshot = SearchResultParser.parse(mockHomeObservation())
+        val snapshot = SearchResultParser.parse(realSearchObservation())
 
         assertFalse(snapshot.found)
         assertEquals(null, snapshot.resultCount)
@@ -183,42 +160,6 @@ class SearchResultParserTest {
         assertEquals(1, snapshot.cards.size)
         assertEquals("0.2.0", snapshot.cards.single().nodeId)
         assertEquals("玩偶哥哥", snapshot.cards.single().source)
-    }
-
-    @Test
-    fun `假影视仓卡片容器缺失时按标题父路径解析`() {
-        val snapshot = SearchResultParser.parse(
-            com.ohmytv.core.device.Observation(
-                packageName = MOCK_PACKAGE,
-                nodes = listOf(
-                    uiNode("0.0", text = "搜索(1/1)", resourceId = MOCK_PREFIX + "mock_search_summary"),
-                    uiNode("0.3.0.0", text = "庆余年", resourceId = MOCK_PREFIX + "mock_result_title"),
-                    uiNode("0.3.0.1", text = "玩偶哥哥", resourceId = MOCK_PREFIX + "mock_result_badge"),
-                ),
-            ),
-        )
-
-        assertEquals(1, snapshot.cards.size)
-        assertEquals("0.3.0", snapshot.cards.single().nodeId)
-    }
-
-    @Test
-    fun `只有空结果提示时也视为已找到结果页`() {
-        val snapshot = SearchResultParser.parse(
-            com.ohmytv.core.device.Observation(
-                packageName = MOCK_PACKAGE,
-                nodes = listOf(
-                    uiNode(
-                        "0.0",
-                        text = "没有找到相关结果",
-                        resourceId = MOCK_PREFIX + "mock_empty_result",
-                    ),
-                ),
-            ),
-        )
-
-        assertTrue(snapshot.found)
-        assertTrue(snapshot.emptyHint)
     }
 
     @Test

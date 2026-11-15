@@ -46,7 +46,7 @@ class ShellCommandTemplatesTest {
 
     @Test
     fun `启动 Activity 兜底使用固定参数`() {
-        val command = ShellCommandTemplates.startActivity("com.ohmytv.mockapp")
+        val command = ShellCommandTemplates.startActivity("com.huawei.himovceie")
 
         assertEquals(
             listOf(
@@ -58,7 +58,7 @@ class ShellCommandTemplatesTest {
                 "-c",
                 "android.intent.category.LEANBACK_LAUNCHER",
                 "-p",
-                "com.ohmytv.mockapp",
+                "com.huawei.himovceie",
             ),
             command.argv,
         )

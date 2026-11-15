@@ -6,8 +6,6 @@ import com.ohmytv.core.device.UiNode
 
 internal const val REAL_PACKAGE: String = "com.huawei.himovceie"
 internal const val REAL_PREFIX: String = "$REAL_PACKAGE:id/"
-internal const val MOCK_PACKAGE: String = "com.ohmytv.mockapp"
-internal const val MOCK_PREFIX: String = "$MOCK_PACKAGE:id/"
 
 internal fun uiNode(
     nodeId: String,
@@ -57,61 +55,6 @@ internal fun realTvboxObservation(
     nodes += extraNodes
     return Observation(packageName = REAL_PACKAGE, nodes = nodes)
 }
-
-internal data class MockCard(
-    val title: String,
-    val badge: String,
-)
-
-/** 构造假影视仓结果页结构。 */
-internal fun mockObservation(
-    cards: List<MockCard> = listOf(
-        MockCard("庆余年", "玩偶哥哥 · 4K弹幕"),
-        MockCard("庆余年 第二季", "热播 · 多线"),
-        MockCard("庆余年 特别篇", "会员专享 · VIP"),
-        MockCard("庆余年 花絮", "需要登录"),
-    ),
-    totalSources: Int = 4,
-): Observation {
-    val nodes = mutableListOf<UiNode>()
-    nodes += uiNode("0.0", text = "搜索词：庆余年", resourceId = MOCK_PREFIX + "mock_search_keyword")
-    nodes += uiNode(
-        "0.1",
-        text = "搜索(${cards.size}/$totalSources)",
-        resourceId = MOCK_PREFIX + "mock_search_summary",
-    )
-    if (cards.isEmpty()) {
-        nodes += uiNode(
-            "0.2",
-            text = "没有找到相关结果",
-            resourceId = MOCK_PREFIX + "mock_empty_result",
-        )
-    }
-    cards.forEachIndexed { index, card ->
-        val cardPath = "0.3.$index"
-        nodes += uiNode(
-            cardPath,
-            contentDescription = "${card.title}，来源 ${card.badge}",
-            resourceId = MOCK_PREFIX + "mock_result_item_$index",
-            clickable = true,
-        )
-        nodes += uiNode("$cardPath.0", text = card.title, resourceId = MOCK_PREFIX + "mock_result_title")
-        nodes += uiNode("$cardPath.1", text = card.badge, resourceId = MOCK_PREFIX + "mock_result_badge")
-    }
-    return Observation(packageName = MOCK_PACKAGE, nodes = nodes)
-}
-
-/** 假影视仓首页搜索入口。 */
-internal fun mockHomeObservation(
-    inputNodeId: String = "0.0",
-    buttonNodeId: String = "0.1",
-): Observation = Observation(
-    packageName = MOCK_PACKAGE,
-    nodes = listOf(
-        uiNode(inputNodeId, resourceId = MOCK_PREFIX + "mock_search_input", focused = true),
-        uiNode(buttonNodeId, text = "搜索", resourceId = MOCK_PREFIX + "mock_search_button", clickable = true),
-    ),
-)
 
 /** 真实影视仓搜索页。 */
 internal fun realSearchObservation(

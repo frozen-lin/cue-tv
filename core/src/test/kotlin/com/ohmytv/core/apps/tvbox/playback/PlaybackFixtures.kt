@@ -196,102 +196,6 @@ internal fun realDetailObservation(
     return Observation(packageName = "com.huawei.himovceie", nodes = nodes)
 }
 
-/** 假影视仓详情页：剧集按钮与显式播放按钮。 */
-internal fun mockDetailObservation(
-    episodeCount: Int = 3,
-    source: String = "玩偶哥哥 | 4K弹幕",
-    quickSearch: Boolean = false,
-    blockedButton: String? = null,
-): Observation {
-    val nodes = mutableListOf<UiNode>()
-    nodes += fixtureNode(
-        nodeId = "0.0",
-        text = "庆余年 第一季",
-        resourceId = "com.ohmytv.mockapp:id/mock_detail_title",
-        bounds = Bounds(40, 40, 1800, 100),
-    )
-    nodes += fixtureNode(
-        nodeId = "0.1",
-        text = source,
-        resourceId = "com.ohmytv.mockapp:id/mock_source_name",
-        bounds = Bounds(40, 110, 600, 150),
-    )
-    nodes += fixtureNode(
-        nodeId = "0.2",
-        resourceId = "com.ohmytv.mockapp:id/mock_episode_list",
-        className = "android.widget.LinearLayout",
-        bounds = Bounds(40, 300, 1880, 380),
-    )
-    repeat(episodeCount) { index ->
-        nodes += fixtureNode(
-            nodeId = "0.2.$index",
-            text = "第 ${index + 1} 集",
-            resourceId = "com.ohmytv.mockapp:id/mock_episode_$index",
-            className = "android.widget.Button",
-            bounds = Bounds(40 + index * 160, 300, 180 + index * 160, 380),
-            clickable = true,
-            focused = index == 0,
-        )
-    }
-    nodes += fixtureNode(
-        nodeId = "0.3",
-        text = "播放",
-        resourceId = "com.ohmytv.mockapp:id/mock_play_button",
-        className = "android.widget.Button",
-        bounds = Bounds(40, 700, 300, 780),
-        clickable = true,
-    )
-    if (quickSearch) {
-        nodes += fixtureNode(
-            nodeId = "0.4",
-            text = "快速搜索",
-            resourceId = "com.ohmytv.mockapp:id/mock_quick_search",
-            className = "android.widget.Button",
-            bounds = Bounds(40, 800, 300, 860),
-            clickable = true,
-        )
-    }
-    if (blockedButton != null) {
-        nodes += fixtureNode(
-            nodeId = "0.5",
-            text = blockedButton,
-            resourceId = "com.ohmytv.mockapp:id/mock_buy_button",
-            className = "android.widget.Button",
-            bounds = Bounds(40, 880, 300, 940),
-            clickable = true,
-        )
-    }
-    return Observation(packageName = "com.ohmytv.mockapp", nodes = nodes)
-}
-
-/** 假影视仓播放页：整页就是一个全屏播放器。 */
-internal fun mockPlayerObservation(playing: Boolean = true): Observation = Observation(
-    packageName = "com.ohmytv.mockapp",
-    nodes = listOf(
-        fixtureNode(
-            nodeId = "0.0",
-            contentDescription = "视频画面",
-            resourceId = "com.ohmytv.mockapp:id/mock_player_canvas",
-            className = "android.view.View",
-            bounds = Bounds(0, 0, 1920, 1080),
-        ),
-        fixtureNode(
-            nodeId = "0.1",
-            text = if (playing) "播放中" else "已暂停",
-            resourceId = "com.ohmytv.mockapp:id/mock_player_state",
-            bounds = Bounds(40, 60, 400, 110),
-        ),
-        fixtureNode(
-            nodeId = "0.2",
-            text = if (playing) "暂停" else "继续",
-            resourceId = "com.ohmytv.mockapp:id/mock_player_toggle",
-            className = "android.widget.Button",
-            bounds = Bounds(40, 120, 200, 180),
-            clickable = true,
-        ),
-    ),
-)
-
 /** 快速搜索页中的一个来源。 */
 internal data class QuickSourceFixture(
     val source: String,
@@ -354,28 +258,6 @@ internal fun realQuickSearchEmptyObservation(): Observation = Observation(
         ),
     ),
 )
-
-/** 假影视仓的来源选择面板。 */
-internal fun mockSourcePanelObservation(
-    sources: List<String> = listOf(
-        "玩偶哥哥 | 4K弹幕 · 可用",
-        "热播 | 多线 · 黑屏源",
-        "VIP专享 | 会员 · VIP",
-    ),
-): Observation = Observation(
-    packageName = "com.ohmytv.mockapp",
-    nodes = sources.mapIndexed { index, label ->
-        fixtureNode(
-            nodeId = "0.1.$index",
-            text = label,
-            resourceId = "com.ohmytv.mockapp:id/mock_source_item_$index",
-            className = "android.widget.Button",
-            bounds = Bounds(40, 300 + index * 70, 1880, 360 + index * 70),
-            clickable = true,
-        )
-    },
-)
-
 
 internal fun playbackStatus(
     mediaState: Boolean = true,

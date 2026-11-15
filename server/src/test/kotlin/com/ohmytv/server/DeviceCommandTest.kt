@@ -470,7 +470,7 @@ class DeviceCommandTest {
         ws.sendClientMessage(
             ClientMessage.Device(
                 action = DeviceActionNames.LAUNCH_APP,
-                packageName = "com.ohmytv.mockapp",
+                packageName = "com.huawei.himovceie",
             ),
         )
 
@@ -478,7 +478,7 @@ class DeviceCommandTest {
             ServerMessage.ActionResult(action = "launch_app", success = true),
             ws.receiveMessage(),
         )
-        assertEquals(listOf(DeviceAction.LaunchApp("com.ohmytv.mockapp")), device.actions)
+        assertEquals(listOf(DeviceAction.LaunchApp("com.huawei.himovceie")), device.actions)
         ws.close()
     }
 

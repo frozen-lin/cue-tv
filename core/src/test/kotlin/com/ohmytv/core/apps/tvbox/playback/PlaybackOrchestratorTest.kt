@@ -273,30 +273,6 @@ class PlaybackOrchestratorTest {
     }
 
     @Test
-    fun `媒体状态不可用时用播放器界面文本确认起播`() = runTest {
-        val device = PlaybackScriptedGateway(
-            observations = listOf(
-                realSearchObservation(),
-                realSearchObservation(),
-                mockDetailObservation(episodeCount = 3),
-                mockPlayerObservation(playing = true),
-            ),
-            status = playbackStatus(mediaState = false, screenshot = false),
-        )
-
-        val result = PlaybackOrchestrator(
-            device,
-            PlaybackSearchGateway(successSearch()),
-            FastClock(),
-            fastConfig,
-        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
-
-        assertTrue(result.success, result.error)
-        assertEquals("庆余年 第一季", result.title)
-        assertTrue(device.actions.none { it == PlaybackDeviceAction.ReadMediaState })
-    }
-
-    @Test
     fun `播放器可见但截图全黑时不把黑屏误判为起播成功`() = runTest {
         val device = PlaybackScriptedGateway(
             observations = listOf(
@@ -674,29 +650,6 @@ class PlaybackOrchestratorTest {
 
         assertTrue(result.success, result.error)
         assertEquals(PlaybackState.PLAYING, result.mediaState.playbackState)
-    }
-
-    @Test
-    fun `播放器界面显示已暂停时以暂停状态确认起播`() = runTest {
-        val device = PlaybackScriptedGateway(
-            observations = listOf(
-                realSearchObservation(),
-                realSearchObservation(),
-                mockDetailObservation(),
-                mockPlayerObservation(playing = false),
-            ),
-            status = playbackStatus(mediaState = false, screenshot = false),
-        )
-
-        val result = PlaybackOrchestrator(
-            device,
-            PlaybackSearchGateway(successSearch()),
-            FastClock(),
-            fastConfig,
-        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
-
-        assertTrue(result.success, result.error)
-        assertEquals(PlaybackState.PAUSED, result.mediaState.playbackState)
     }
 
     @Test

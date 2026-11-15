@@ -64,7 +64,7 @@ class UiSearchPollerTest {
     fun `没有搜索结果页时到超时返回未找到`() = runTest {
         val poller = UiSearchPoller(config) { testScheduler.currentTime }
 
-        val result = poller.poll { mockHomeObservation() }
+        val result = poller.poll { realSearchObservation() }
 
         assertEquals(UiPollStatus.NOT_FOUND, result.status)
         assertTrue(testScheduler.currentTime >= config.uiTimeoutMs)
@@ -96,26 +96,6 @@ class UiSearchPollerTest {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             SearchPollConfig(maxConsecutiveObservationErrors = 0)
         }
-    }
-
-    @Test
-    fun `只有空结果提示时稳定窗口后返回空`() = runTest {
-        val emptyHint = com.ohmytv.core.device.Observation(
-            packageName = MOCK_PACKAGE,
-            nodes = listOf(
-                uiNode(
-                    "0.0",
-                    text = "没有找到相关结果",
-                    resourceId = MOCK_PREFIX + "mock_empty_result",
-                ),
-            ),
-        )
-        val poller = UiSearchPoller(config) { testScheduler.currentTime }
-
-        val result = poller.poll { emptyHint }
-
-        assertEquals(UiPollStatus.EMPTY, result.status)
-        assertTrue(testScheduler.currentTime >= config.emptyStableMs)
     }
 
     @Test
@@ -163,25 +143,4 @@ class UiSearchPollerTest {
         assertTrue(testScheduler.currentTime > config.emptyStableMs)
     }
 
-    @Test
-    fun `空结果提示未到稳定窗口时超时返回空`() = runTest {
-        val emptyHint = com.ohmytv.core.device.Observation(
-            packageName = MOCK_PACKAGE,
-            nodes = listOf(
-                uiNode(
-                    "0.0",
-                    text = "没有找到相关结果",
-                    resourceId = MOCK_PREFIX + "mock_empty_result",
-                ),
-            ),
-        )
-        val poller = UiSearchPoller(
-            config.copy(uiTimeoutMs = 1_000L, emptyStableMs = 100_000L),
-        ) { testScheduler.currentTime }
-
-        val result = poller.poll { emptyHint }
-
-        assertEquals(UiPollStatus.EMPTY, result.status)
-        assertTrue(testScheduler.currentTime >= 1_000L)
-    }
 }

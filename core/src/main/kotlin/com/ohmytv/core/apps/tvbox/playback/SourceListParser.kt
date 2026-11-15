@@ -11,17 +11,14 @@ import com.ohmytv.core.device.resourceName
  * 解析详情页“快速搜索”打开的其他来源列表。
  *
  * 真实影视仓使用 `mGridView` + `tvName`，文本形如“来源┃线路  片名  集数”；
- * 假影视仓使用 `mock_source_item_*`。解析结果只包含脱敏后的展示字段。
+ * 解析结果只包含脱敏后的展示字段。
  */
 object SourceListParser {
 
     private const val REAL_GRID = "mGridView"
     private const val REAL_TITLE = "tvName"
     private const val REAL_SEARCH_SUMMARY = "mSearchTitle"
-    private const val MOCK_SOURCE_PREFIX = "mock_source_item_"
-    private const val MOCK_EMPTY = "mock_empty_result"
     private const val EMPTY_HINT_TEXT = "没有找到可以尝试选词重搜"
-    private const val MOCK_SEPARATOR = " · "
     private val COLUMN_SEPARATOR = Regex("\\s{2,}")
     private const val MAX_SOURCES = 20
 
@@ -32,12 +29,7 @@ object SourceListParser {
         }
 
         val emptyHint = nodes.any { node ->
-            node.resourceName() == MOCK_EMPTY ||
-                node.displayText()?.contains(EMPTY_HINT_TEXT) == true
-        }
-        val mockSources = parseMockSources(nodes)
-        if (mockSources.isNotEmpty()) {
-            return SourceListSnapshot(found = true, sources = mockSources)
+            node.displayText()?.contains(EMPTY_HINT_TEXT) == true
         }
 
         val realSources = parseRealSources(nodes)
@@ -63,22 +55,6 @@ object SourceListParser {
         val cleaned = withoutPrefix.trimStart { !it.isLetterOrDigit() }
         return SensitiveTextRedactor.redact(cleaned)?.trim()?.takeIf { it.isNotEmpty() }
     }
-
-    private fun parseMockSources(nodes: List<UiNode>): List<SourceEntry> =
-        nodes.filter { it.resourceName()?.startsWith(MOCK_SOURCE_PREFIX) == true }
-            .sortedBy { it.resourceName()?.substringAfter(MOCK_SOURCE_PREFIX)?.toIntOrNull() ?: Int.MAX_VALUE }
-            .mapNotNull { node ->
-                val text = node.displayText() ?: return@mapNotNull null
-                val name = text.substringBefore(MOCK_SEPARATOR).trim()
-                val note = text.substringAfter(MOCK_SEPARATOR, "").trim().ifEmpty { null }
-                val redacted = normalizeSourceName(name) ?: return@mapNotNull null
-                SourceEntry(
-                    name = redacted,
-                    nodeId = node.nodeId,
-                    note = SensitiveTextRedactor.redact(note),
-                )
-            }
-            .take(MAX_SOURCES)
 
     private fun parseRealSources(nodes: List<UiNode>): List<SourceEntry> {
         val hasSearchSummary = nodes.any { it.resourceName() == REAL_SEARCH_SUMMARY }

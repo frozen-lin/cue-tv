@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test
 class ScriptedDeviceGatewayTest {
 
     private fun observation(label: String): Observation = Observation(
-        packageName = "com.ohmytv.mockapp",
+        packageName = "com.huawei.himovceie",
         nodes = listOf(
             UiNode(nodeId = label, bounds = Bounds(0, 0, 100, 100)),
         ),
@@ -110,7 +110,7 @@ class ScriptedDeviceGatewayTest {
     fun actionsAreRecordedInCallOrder() = runBlocking {
         val gateway = ScriptedDeviceGateway()
 
-        gateway.launchApp("com.ohmytv.mockapp")
+        gateway.launchApp("com.huawei.himovceie")
         gateway.tap(nodeId = "node", x = null, y = null)
         gateway.setText(nodeId = "node", text = "庆余年", submit = true)
         gateway.pressKey(Key.DPAD_CENTER, count = 2)
@@ -122,7 +122,7 @@ class ScriptedDeviceGatewayTest {
 
         assertEquals(
             listOf(
-                DeviceAction.LaunchApp("com.ohmytv.mockapp"),
+                DeviceAction.LaunchApp("com.huawei.himovceie"),
                 DeviceAction.Tap("node", null, null),
                 DeviceAction.SetText("node", "庆余年", true),
                 DeviceAction.PressKey(Key.DPAD_CENTER, 2),

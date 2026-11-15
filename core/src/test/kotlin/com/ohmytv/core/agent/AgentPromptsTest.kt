@@ -88,7 +88,6 @@ class AgentPromptsTest {
 
         assertTrue(prompt.contains("尚未读取界面"))
         assertTrue(prompt.contains("先调用 observe"))
-        assertFalse(prompt.contains("com.ohmytv.mockapp"))
     }
 
     @Test

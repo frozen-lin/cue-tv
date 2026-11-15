@@ -242,7 +242,6 @@ object TvAgentRuntime {
         controllerRef?.updateVisionClient(client)
     }
 
-    /** 调试构建额外允许启动假影视仓，发布构建只允许真实目标应用。 */
     /** 存储层是多份加密档案；旧单份配置键在仓库构造时清理，不做迁移。 */
     private fun buildProfileRepository(prefs: SharedPreferences): ProfileRepository =
         EncryptedProfileRepository(

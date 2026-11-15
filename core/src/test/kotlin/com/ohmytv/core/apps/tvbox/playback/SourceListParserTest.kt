@@ -40,18 +40,6 @@ class SourceListParserTest {
     }
 
     @Test
-    fun `解析假影视仓来源选择面板`() {
-        val snapshot = SourceListParser.parse(mockSourcePanelObservation())
-
-        assertTrue(snapshot.found)
-        assertEquals(3, snapshot.sources.size)
-        assertEquals("玩偶哥哥 | 4K弹幕", snapshot.sources[0].name)
-        assertEquals("热播 | 多线", snapshot.sources[1].name)
-        assertEquals("VIP专享 | 会员", snapshot.sources[2].name)
-        assertEquals("0.1.0", snapshot.sources[0].nodeId)
-    }
-
-    @Test
     fun `快速搜索页即使带搜索摘要也能解析`() {
         val base = realQuickSearchObservation(
             listOf(QuickSourceFixture("玩偶哥哥┃4K弹幕")),

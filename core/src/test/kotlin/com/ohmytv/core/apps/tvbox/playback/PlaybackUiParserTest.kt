@@ -88,28 +88,6 @@ class PlaybackUiParserTest {
     }
 
     @Test
-    fun `假影视仓详情页识别剧集和播放按钮`() {
-        val snapshot = PlaybackUiParser.parse(mockDetailObservation(episodeCount = 3))
-
-        assertTrue(snapshot.detailVisible)
-        assertEquals("庆余年 第一季", snapshot.title)
-        assertEquals("玩偶哥哥 | 4K弹幕", snapshot.source)
-        assertEquals(listOf(1, 2, 3), snapshot.episodes.map { it.index })
-        assertEquals(listOf("第 1 集", "第 2 集", "第 3 集"), snapshot.episodes.map { it.label })
-        assertEquals("0.3", snapshot.playButtonNodeId)
-    }
-
-    @Test
-    fun `假影视仓播放页是全屏且包含播放状态文本`() {
-        val snapshot = PlaybackUiParser.parse(mockPlayerObservation(playing = true))
-
-        assertTrue(snapshot.playerVisible)
-        assertTrue(snapshot.fullscreen)
-        assertEquals("播放中", snapshot.playerStateText)
-        assertEquals("0.1", snapshot.stateNodeId)
-    }
-
-    @Test
     fun `标题来源中的地址与凭证被脱敏且播放地址原文不进入快照`() {
         val observation = Observation(
             packageName = "com.huawei.himovceie",
@@ -143,15 +121,6 @@ class PlaybackUiParserTest {
         assertFalse(snapshot.source.orEmpty().contains("http"))
         assertFalse(snapshot.source.orEmpty().contains("secret"))
         assertNull(snapshot.episodes.firstOrNull()?.label?.takeIf { it.contains("http") })
-    }
-
-    @Test
-    fun `假影视仓播放器暂停状态可识别`() {
-        val snapshot = PlaybackUiParser.parse(mockPlayerObservation(playing = false))
-
-        assertTrue(snapshot.playerVisible)
-        assertTrue(snapshot.fullscreen)
-        assertEquals("已暂停", snapshot.playerStateText)
     }
 
     @Test

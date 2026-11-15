@@ -11,13 +11,11 @@ data class SearchUiSnapshot(
     val resultCount: Int? = null,
     val totalSources: Int? = null,
     val cards: List<SearchCard> = emptyList(),
-    val emptyHint: Boolean = false,
 )
 
 /**
  * 从 UI 观测中解析搜索结果。
  *
- * 同时支持真实影视仓和假影视仓的 resource-id 后缀；
  * 只返回脱敏后的卡片字段，不暴露原始观测。
  */
 object SearchResultParser {
@@ -30,12 +28,6 @@ object SearchResultParser {
     private const val REAL_SOURCE = "tvYear"
     private const val REAL_NOTE = "tvNote"
 
-    private const val MOCK_SUMMARY = "mock_search_summary"
-    private const val MOCK_EMPTY = "mock_empty_result"
-    private const val MOCK_TITLE = "mock_result_title"
-    private const val MOCK_BADGE = "mock_result_badge"
-    private const val MOCK_CARD_PREFIX = "mock_result_item_"
-
     fun parse(observation: Observation): SearchUiSnapshot {
         val nodes = flatten(observation.nodes)
         if (nodes.isEmpty()) {
@@ -43,26 +35,17 @@ object SearchResultParser {
         }
 
         val summary = nodes.firstOrNull { it.resourceName() == REAL_SUMMARY }?.text?.trim()
-            ?: nodes.firstOrNull { it.resourceName() == MOCK_SUMMARY }?.text?.trim()
         val summaryMatch = summary?.let { SUMMARY_PATTERN.find(it) }
         val resultCount = summaryMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
         val totalSources = summaryMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
-        val emptyHint = nodes.any {
-            it.resourceName() == MOCK_EMPTY && (!it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
-        }
 
-        val cards = if (nodes.any { it.isMockCard() } || nodes.any { it.resourceName() == MOCK_TITLE }) {
-            parseMockCards(nodes)
-        } else {
-            parseTvboxCards(nodes)
-        }
+        val cards = parseTvboxCards(nodes)
 
         return SearchUiSnapshot(
-            found = summaryMatch != null || emptyHint,
+            found = summaryMatch != null,
             resultCount = resultCount,
             totalSources = totalSources,
             cards = cards,
-            emptyHint = emptyHint,
         )
     }
 
@@ -121,44 +104,6 @@ object SearchResultParser {
         )
     }
 
-    private fun parseMockCards(nodes: List<UiNode>): List<SearchCard> {
-        val containers = nodes.filter { it.isMockCard() }
-        if (containers.isNotEmpty()) {
-            return containers
-                .sortedBy { it.resourceName()?.substringAfter(MOCK_CARD_PREFIX)?.toIntOrNull() ?: Int.MAX_VALUE }
-                .mapNotNull { container ->
-                    val prefix = container.nodeId + "."
-                    val cardNodes = nodes.filter { it.nodeId.startsWith(prefix) }
-                    buildMockCard(container.nodeId, cardNodes)
-                }
-                .take(MAX_CARDS)
-        }
-
-        // 卡片容器被省略时，按标题的父路径重建。
-        return nodes.filter { it.resourceName() == MOCK_TITLE }
-            .mapNotNull { titleNode ->
-                val parentPath = titleNode.nodeId.substringBeforeLast('.', "")
-                if (parentPath.isEmpty()) {
-                    null
-                } else {
-                    buildMockCard(parentPath, nodes.filter { it.nodeId.startsWith("$parentPath.") })
-                }
-            }
-            .take(MAX_CARDS)
-    }
-
-    private fun buildMockCard(cardPath: String, cardNodes: List<UiNode>): SearchCard? {
-        val title = cardNodes.firstOrNull { it.resourceName() == MOCK_TITLE }?.displayText()
-            ?: return null
-        val badge = cardNodes.firstOrNull { it.resourceName() == MOCK_BADGE }?.displayText()
-        return SearchCard(
-            title = SensitiveTextRedactor.redact(title) ?: return null,
-            source = SensitiveTextRedactor.redact(badge),
-            note = null,
-            nodeId = cardPath,
-        )
-    }
-
     private fun flatten(nodes: List<UiNode>): List<UiNode> {
         val result = mutableListOf<UiNode>()
         fun visit(current: List<UiNode>) {
@@ -179,6 +124,4 @@ object SearchResultParser {
     private fun UiNode.resourceName(): String? =
         resourceId?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
 
-    private fun UiNode.isMockCard(): Boolean =
-        resourceName()?.startsWith(MOCK_CARD_PREFIX) == true
 }

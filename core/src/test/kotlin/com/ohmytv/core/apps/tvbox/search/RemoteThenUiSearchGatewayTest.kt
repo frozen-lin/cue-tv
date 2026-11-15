@@ -50,7 +50,7 @@ class RemoteThenUiSearchGatewayTest {
             listOf(realTvboxObservation(summary = "搜索(0/32)", cards = emptyList())),
         )
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(transport, device, fallback)
 
@@ -59,8 +59,8 @@ class RemoteThenUiSearchGatewayTest {
         assertTrue(outcome.success)
         assertTrue(outcome.fallbackUsed)
         assertEquals(SearchSource.UI, outcome.source)
-        assertEquals(4, outcome.resultCount)
-        assertEquals(4, outcome.cards.size)
+        assertEquals(12, outcome.resultCount)
+        assertEquals(2, outcome.cards.size)
         assertEquals(listOf("庆余年"), fallback.keywords)
         assertEquals(1, transport.calls.size)
     }
@@ -71,7 +71,7 @@ class RemoteThenUiSearchGatewayTest {
             throw SearchTransportException(SearchTransportError.TIMEOUT, "读取超时")
         }
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
@@ -136,7 +136,7 @@ class RemoteThenUiSearchGatewayTest {
     fun `非 ok 响应触发回退`() = runTest {
         val transport = FakeSearchTransport { _, _ -> TransportResponse(200, "error") }
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
@@ -158,7 +158,7 @@ class RemoteThenUiSearchGatewayTest {
         val transport = FakeSearchTransport { _, _ -> TransportResponse(200, "ok") }
         val countOnly = realTvboxObservation(summary = "搜索(1/32)", cards = emptyList())
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
@@ -232,9 +232,9 @@ class RemoteThenUiSearchGatewayTest {
     @Test
     fun `远程请求成功后界面未出现结果页时回退一次`() = runTest {
         val transport = FakeSearchTransport { _, _ -> TransportResponse(200, "ok") }
-        val device = SequencedObservationGateway(listOf(mockHomeObservation()))
+        val device = SequencedObservationGateway(listOf(realSearchObservation()))
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(transport, device, fallback)
 
@@ -303,7 +303,7 @@ class RemoteThenUiSearchGatewayTest {
             throw SearchTransportException(SearchTransportError.NETWORK, "网络错误")
         }
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
@@ -322,7 +322,7 @@ class RemoteThenUiSearchGatewayTest {
     fun `非 2xx 响应回退界面搜索`() = runTest {
         val transport = FakeSearchTransport { _, _ -> TransportResponse(503, "busy") }
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
@@ -361,7 +361,7 @@ class RemoteThenUiSearchGatewayTest {
     fun `未知传输异常回退界面搜索`() = runTest {
         val transport = FakeSearchTransport { _, _ -> throw RuntimeException("未知错误") }
         val fallback = FakeUiSearchExecutor(
-            UiSearchAttempt.Completed(SearchResultParser.parse(mockObservation())),
+            UiSearchAttempt.Completed(SearchResultParser.parse(realTvboxObservation())),
         )
         val gateway = gateway(
             transport = transport,
