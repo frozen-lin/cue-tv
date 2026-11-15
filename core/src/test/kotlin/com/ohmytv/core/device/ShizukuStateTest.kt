@@ -105,11 +105,13 @@ class ShizukuStateTest {
     }
 
     @Test
-    fun `激活引导包含 ADB 连接和启动脚本`() {
+    fun `激活引导包含 ADB 连接和 libshizuku 启动路径`() {
         val hint = ShizukuGuidance.activationHint(ShizukuState.NOT_RUNNING)
 
         assertTrue(hint!!.contains("adb connect"))
-        assertTrue(hint.contains("start.sh"))
+        assertTrue(hint.contains("pm path moe.shizuku.privileged.api"))
+        assertTrue(hint.contains("libshizuku.so"))
+        assertFalse(hint.contains("start.sh"))
         assertNull(ShizukuGuidance.activationHint(ShizukuState.READY))
     }
 }
