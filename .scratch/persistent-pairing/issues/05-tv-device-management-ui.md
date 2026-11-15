@@ -28,3 +28,9 @@
 - 验证：`./gradlew :app:testDebugUnitTest :server:test -PskipWebBuild=true` 通过（app 123 例、server 250 例，0 失败）。
 - 待真机验证（本机无法执行）：两台手机同时配对后电视主页列表出现两行；点「移除」后该手机下一次请求被 4401 拒绝并提示重扫；第 11 台配对成功后出现「已自动移除最久未连接的『X』」且无弹窗；画中画窗口内看不到设备列表与二维码。
 - 未做：手机端远程设备管理与解绑（06）；给 `PairedDevice` 加「最近连接时间戳」（会改动 01 的存储快照格式，本次未纳入）。
+
+### 2026-11-20（收尾修复）
+
+- 行文案改为「设备名 · 配对时间 MM-dd HH:mm」：`PairedDevice` 只有 `pairedAtMillis` 一个时间戳，没有「最近连接时间」可用，所以明确按配对时间措辞，不把配对时间说成最近连接。列表仍按 `lastConnectedSeq` 倒序，「最近连接」的信息由排序体现；要给 `PairedDevice` 加最近连接时间戳需改动 01 的存储快照格式，不在收尾范围内。
+- 电视主页新增本地取消入口（`MainActivity` 的「取消任务」按钮）：只在设备级任务槽被占用时出现，走与手机端相同的 `TvAgentController.cancelActiveDeviceTask(canceller = null)`，审计写「电视本地取消」；入口可见性由纯函数 `buildLocalCancelEntry`（`server/.../DeviceTask.kt`）推导，`LocalCancelEntryTest` 与 `TvAgentControllerTest` 覆盖。
+

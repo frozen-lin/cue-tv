@@ -33,6 +33,10 @@ private val PAIRED_AT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern
  *
  * 排序用最近连接序号而不是时间戳：电视长期断电或用户改时间时，
  * 时间戳会失真，序号不会。设备名在这里统一过脱敏器，控件层不再接触原文。
+ *
+ * 行里显示的是配对时间而不是「最近连接时间」：`PairedDevice` 只保存配对时间戳，
+ * 最近连接只有单调序号（ADR-0011 用它做淘汰排序），所以文案明确写「配对时间」，
+ * 「最近连接」的信息由排序体现。
  */
 fun buildPairedDeviceList(
     devices: List<PairedDevice>,
