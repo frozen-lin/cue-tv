@@ -20,6 +20,13 @@ class TvAgentControllerTest {
         return assertIs<PairingOutcome.Success>(outcome)
     }
 
+    /** 登记一条测试连接；这里只关心断开回调，任务投递通道留空。 */
+    private fun connect(
+        deviceId: String,
+        connectionId: String,
+        closeConnection: (DeviceCloseReason) -> Unit = {},
+    ): String? = controller.beginDeviceConnection(deviceId, connectionId, closeConnection, {})
+
     @Test
     fun `已连接时新设备配对不会把状态改回等待连接`() {
         pair("10.0.0.2", "客厅手机")
@@ -66,10 +73,10 @@ class TvAgentControllerTest {
     fun `同一设备的新连接接管后旧连接关闭不会改回断开`() {
         val deviceId = pair("10.0.0.2", "客厅手机").deviceId
         val firstClosed = mutableListOf<DeviceCloseReason>()
-        controller.beginDeviceConnection(deviceId, "conn-1") { firstClosed += it }
+        connect(deviceId, "conn-1") { firstClosed += it }
         controller.onConnectionOpened()
 
-        assertEquals("conn-1", controller.beginDeviceConnection(deviceId, "conn-2") {})
+        assertEquals("conn-1", connect(deviceId, "conn-2"))
 
         // 被顶替的旧连接由服务端立即关闭，关闭码告诉手机端不需要重连。
         assertEquals(listOf(DeviceCloseReason.SUPERSEDED), firstClosed)
@@ -86,8 +93,8 @@ class TvAgentControllerTest {
     fun `最后一台设备断开才回到未连接`() {
         val living = pair("10.0.0.2", "客厅手机").deviceId
         val bedroom = pair("10.0.0.3", "卧室手机").deviceId
-        controller.beginDeviceConnection(living, "conn-1") {}
-        controller.beginDeviceConnection(bedroom, "conn-2") {}
+        connect(living, "conn-1")
+        connect(bedroom, "conn-2")
         controller.onConnectionOpened()
 
         controller.endDeviceConnection("conn-1")
@@ -103,7 +110,7 @@ class TvAgentControllerTest {
     fun `移除设备会断开它的连接并让凭据立即失效`() {
         val success = pair("10.0.0.2", "客厅手机")
         val closedReasons = mutableListOf<DeviceCloseReason>()
-        controller.beginDeviceConnection(success.deviceId, "conn-1") { reason ->
+        connect(success.deviceId, "conn-1") { reason ->
             closedReasons += reason
         }
 
@@ -150,9 +157,9 @@ class TvAgentControllerTest {
     @Test
     fun `设备任务占用的设备名可用于忙碌提示`() {
         val success = pair("10.0.0.2", "客厅手机")
-        controller.beginDeviceConnection(success.deviceId, "conn-1") {}
+        connect(success.deviceId, "conn-1")
 
-        assertTrue(controller.acquireDeviceTask("conn-1", DeviceTaskKind.PLAY))
+        assertNotNull(controller.acquireDeviceTask(success.deviceId, DeviceTaskKind.PLAY))
 
         val owner = controller.activeDeviceTaskOwner()
         assertEquals(DeviceTaskKind.PLAY, owner?.kind)

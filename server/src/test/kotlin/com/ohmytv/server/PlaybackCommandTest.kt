@@ -425,7 +425,7 @@ class PlaybackCommandTest {
     }
 
     @Test
-    fun `连接关闭后播放编排被立即取消`() = testApplication {
+    fun `连接关闭后播放编排继续执行`() = testApplication {
         val slowDevice = SlowObserveGateway(
             playbackDevice(
                 DeviceScript(observations = listOf(searchObservation(), detailObservation())),
@@ -454,26 +454,33 @@ class PlaybackCommandTest {
         withTimeout(2_000) { slowDevice.observing.await() }
         ws.close()
 
-        withTimeout(2_000) { slowDevice.cancelled.await() }
-        assertTrue(slowDevice.actionsAfterCancel.isEmpty())
+        // 播放任务挂在设备上：连接断开只是没人收进度，任务槽仍被占用且没有被取消。
+        assertTrue(controller.activeDeviceTaskOwner() != null)
+        slowDevice.release.complete(Unit)
+        withTimeout(10_000) {
+            while (controller.activeDeviceTaskOwner() != null) {
+                delay(20)
+            }
+        }
+        assertFalse(slowDevice.cancelled.isCompleted)
     }
 
+    /** 在观测上阻塞的设备：断线后是否继续由测试显式放行决定。 */
     private class SlowObserveGateway(
         private val delegate: DeviceGateway,
     ) : DeviceGateway by delegate {
         val cancelled = CompletableDeferred<Unit>()
         val observing = CompletableDeferred<Unit>()
-        val actionsAfterCancel = mutableListOf<String>()
+        val release = CompletableDeferred<Unit>()
 
         override suspend fun observe(): Observation {
             observing.complete(Unit)
             try {
-                delay(10_000)
+                release.await()
             } catch (error: CancellationException) {
                 cancelled.complete(Unit)
                 throw error
             }
-            actionsAfterCancel += "observe"
             return delegate.observe()
         }
     }
