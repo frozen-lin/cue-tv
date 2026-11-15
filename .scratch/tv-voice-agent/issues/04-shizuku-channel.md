@@ -30,3 +30,6 @@
 - 最终离线验证：`./gradlew test` 794 个唯一测试全部通过（core 543、server 157、app 87、testkit 7）；core 行覆盖率 89.0%、server 88.3%、core+server 合计 88.8%；`:app:assembleDebug` 成功。
 - 电视关闭后未再执行任何 adb 或真机操作；此前已验证的 READY、UNAUTHORIZED、BINDER_DEAD、NOT_RUNNING 与按键、截图、UI dump、媒体状态结论仍然有效，NOT_INSTALLED 仍仅由 JVM 测试覆盖。
 - 状态：实现与离线验证完成，待电视恢复后做最终 APK 回归。
+- 状态：实现与离线验证完成，待电视恢复后做最终 APK 回归。
+
+- 2026-11-15：实测 Shizuku 13.6.0 激活方式为 `adb shell pm path moe.shizuku.privileged.api` 定位安装目录后执行其 `lib/arm/libshizuku.so`，本机不存在 `start.sh`。`ShizukuGuidance.ACTIVATION_COMMAND` 已改为该方式，TV 与网页激活提示同源生效；原「界面仍显示 start.sh」的偏差消除。

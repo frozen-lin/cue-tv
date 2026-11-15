@@ -80,19 +80,27 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
    adb install -r <Shizuku_APK_路径>
    ```
 
-2. 在电视上打开 Shizuku，按页面提示启动服务。常见方式：
+2. 启动 Shizuku 服务。本机实测（Shizuku 13.6.0、Android 10、MiTV-MTEQ0）`start.sh` 不存在，直接执行 APK 自带的 `libshizuku.so`。安装路径随版本与安装方式变化，用 `pm path` 取到 `base.apk` 后推导其同级 `lib/arm/`，不要硬编码：
 
    ```bash
-   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
+   # 在电视上打开 Shizuku，确认界面显示「Shizuku未运行」（可选）
+   adb shell monkey -p moe.shizuku.privileged.api -c android.intent.category.LAUNCHER 1
+
+   # 定位安装目录并启动服务
+   BASE_APK=$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://' | tr -d '\r')
+   LIB_DIR=$(dirname "$BASE_APK")/lib/arm
+   adb shell "$LIB_DIR/libshizuku.so"
    ```
 
-   注意：本机使用的 Shizuku 13.6.0 可能不生成 `start.sh`。如果该命令不存在，以 Shizuku 页面实际显示的启动命令为准。Phase 0 观察到的实际命令形如：
+   输出 `info: shizuku_server pid is <pid>` 即启动成功。验证服务确实在运行：
 
    ```bash
-   adb shell /data/app/moe.shizuku.privileged.api-.../lib/arm/libshizuku.so
+   adb shell ps -A | grep shizuku   # 应出现 shell 用户的 shizuku_server
    ```
 
-   安装路径会随版本和安装方式变化，不要硬编码。
+   Shizuku 界面随之显示「Shizuku 正在运行」。服务重启后已授权应用（如 Cue）授权保留，无需重新点击「授权 Shizuku」。电视重启或 adb 连接中断后服务可能失效，重复上述命令即可恢复。
+
+   Windows Git Bash 会把 `/data/...` 当作本地路径转换，执行前设置 `MSYS_NO_PATHCONV=1`，否则 adb 报 `No such file or directory`。
 
 3. 回到“Cue”，点击“授权 Shizuku”，在电视授权弹窗中选择“始终允许”。
 4. 在设置页确认 Shizuku 状态为 READY；网页设备状态会显示 `shizukuState=ready`。
