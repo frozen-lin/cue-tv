@@ -283,6 +283,8 @@ export interface ServerTaskStatusMessage extends ServerMessageBase {
   state: string
   detail?: string | null
   updatedAtMillis: number
+  /** 发起任务的设备名，已脱敏；其他设备据此知道该等谁。 */
+  ownerDeviceName?: string | null
 }
 
 export interface ServerErrorMessage extends ServerMessageBase {

@@ -93,7 +93,7 @@ export function handleServerMessage(message: ServerMessage): void {
       handleErrorMessage(message.message)
       break
     case 'task_status':
-      applyTaskStatus(message.state, message.detail ?? '')
+      applyTaskStatus(message.state, withTaskOwner(message.ownerDeviceName, message.detail ?? ''))
       break
     case 'task_done':
       handleTaskDone(message.summary)
@@ -279,6 +279,11 @@ function handleErrorMessage(message: string): void {
     confirmRequest.value = null
     questionRequest.value = null
   }
+}
+
+/** 任务不是本机发起时，状态里带上发起设备名，避免误以为是自己的任务。 */
+function withTaskOwner(ownerDeviceName: string | null | undefined, detail: string): string {
+  return ownerDeviceName ? `「${ownerDeviceName}」${detail}` : detail
 }
 
 function applyTaskStatus(rawState: string, detail: string): void {
