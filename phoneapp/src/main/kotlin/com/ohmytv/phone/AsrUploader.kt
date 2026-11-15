@@ -12,7 +12,12 @@ import java.net.URL
 sealed interface AsrUploadResult {
     data class Success(val text: String) : AsrUploadResult
 
-    data class Failure(val code: String?, val message: String) : AsrUploadResult
+    data class Failure(
+        val code: String?,
+        val message: String,
+        /** 上游厂商标识（如 AuthFailure.SignatureFailure），用于排障。 */
+        val rawCode: String? = null,
+    ) : AsrUploadResult
 }
 
 /**
@@ -96,6 +101,7 @@ val boundary = "Cue" + System.nanoTime().toString(16)
             AsrUploadResult.Failure(
                 code = json.optString("code").ifEmpty { null },
                 message = json.optString("error"),
+                rawCode = json.optString("rawCode").ifEmpty { null },
             )
         }.getOrElse { AsrUploadResult.Failure(code = null, message = "") }
     }

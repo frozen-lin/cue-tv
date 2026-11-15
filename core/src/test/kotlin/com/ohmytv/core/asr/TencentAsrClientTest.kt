@@ -111,6 +111,22 @@ class TencentAsrClientTest {
     }
 
     @Test
+    fun `认证失败保留上游错误码供排障`() = runTest {
+        val transport = FakeTransport()
+        transport.respond(
+            200,
+            """{"Response":{"Error":{"Code":"AuthFailure.SignatureFailure","Message":"bad signature"},"RequestId":"req-1"}}""",
+        )
+
+        val error = assertFailsWith<AsrException> {
+            client(transport = transport).recognize(AsrRequest(byteArrayOf(1)))
+        }
+
+        assertEquals(AsrErrorCode.UNAUTHORIZED, error.errorCode)
+        assertEquals("AuthFailure.SignatureFailure", error.rawCode)
+    }
+
+    @Test
     fun `腾讯云参数错误映射为 INVALID_ARGUMENT`() = runTest {
         assertErrorCode("InvalidParameter.EngineModelTypeInvalid", AsrErrorCode.INVALID_ARGUMENT)
     }

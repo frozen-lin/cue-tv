@@ -40,6 +40,8 @@ class AsrException(
     val errorCode: AsrErrorCode,
     message: String,
     cause: Throwable? = null,
+    /** 上游厂商标识（如腾讯云 AuthFailure.SignatureFailure），仅用于排障，不含敏感信息。 */
+    val rawCode: String? = null,
 ) : Exception(message, cause)
 
 /** 语音识别客户端抽象；实现负责把音频转成文字或抛出 [AsrException]。 */

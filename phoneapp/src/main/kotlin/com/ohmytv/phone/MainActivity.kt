@@ -434,7 +434,7 @@ class MainActivity : AppCompatActivity() {
     private fun showRecognizeFailure(result: AsrUploadResult.Failure?) {
         // 失败不自动重录：只提示，用户再次按住语音按钮才会重新录音。
         AlertDialog.Builder(this)
-            .setMessage(AsrErrorMessages.describe(result?.code, result?.message))
+            .setMessage(AsrErrorMessages.describe(result?.code, result?.message, result?.rawCode))
             .setPositiveButton(R.string.voice_ok) { dialog, _ -> dialog.dismiss() }
             .show()
     }

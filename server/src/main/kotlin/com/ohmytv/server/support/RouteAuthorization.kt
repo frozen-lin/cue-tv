@@ -24,6 +24,7 @@ internal val routeJson: Json = Json {
 internal data class ApiError(
     val error: String,
     val code: String? = null,
+    val rawCode: String? = null,
 )
 
 /**
@@ -62,8 +63,9 @@ internal suspend fun ApplicationCall.respondApiError(
     status: HttpStatusCode,
     message: String,
     code: String? = null,
+    rawCode: String? = null,
 ) {
-    respondJson(status, ApiError(error = message, code = code))
+    respondJson(status, ApiError(error = message, code = code, rawCode = rawCode))
 }
 
 internal suspend inline fun <reified T> ApplicationCall.respondJson(

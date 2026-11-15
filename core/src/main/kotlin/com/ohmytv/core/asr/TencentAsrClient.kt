@@ -76,9 +76,10 @@ class TencentAsrClient(
             val body = parsed?.response
             // 先看腾讯云结构化错误码，再退回 HTTP 状态码；两者都缺失才算响应不可解析。
             if (body?.error != null) {
-                val code = mapError(body.error.code, response.statusCode)
-                logFailure(response.statusCode, elapsedMs, code, body.requestId)
-                throw AsrException(code, describe(code))
+                val rawCode = body.error.code
+                val code = mapError(rawCode, response.statusCode)
+                logFailure(response.statusCode, elapsedMs, code, body.requestId, rawCode)
+                throw AsrException(code, describe(code), rawCode = rawCode)
             }
             if (response.statusCode !in 200..299) {
                 val code = mapStatus(response.statusCode)
@@ -178,11 +179,12 @@ class TencentAsrClient(
         elapsedMs: Long,
         code: AsrErrorCode,
         requestId: String?,
+        rawCode: String? = null,
     ) {
         logger.log(
             Level.WARNING,
             "ASR 请求失败：状态=$status，耗时=${elapsedMs}ms，错误码=$code，" +
-                "RequestId=${requestId ?: "无"}",
+                "上游错误码=${rawCode ?: "无"}，RequestId=${requestId ?: "无"}",
         )
     }
 

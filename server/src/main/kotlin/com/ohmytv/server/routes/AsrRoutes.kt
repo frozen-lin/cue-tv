@@ -363,7 +363,7 @@ private suspend fun ApplicationCall.recognizeOrRespond(
     throw error
 } catch (error: AsrException) {
     val (status, code) = error.errorCode.toHttpStatus()
-    respondApiError(status, error.message ?: "语音识别失败", code = code)
+    respondApiError(status, error.message ?: "语音识别失败", code = code, rawCode = error.rawCode)
     null
 } catch (error: Exception) {
     respondApiError(HttpStatusCode.BadGateway, "语音识别调用失败", code = "ASR_NETWORK")

@@ -9,7 +9,7 @@ package com.ohmytv.phone
  */
 object AsrErrorMessages {
 
-    fun describe(code: String?, message: String?): String {
+    fun describe(code: String?, message: String?, rawCode: String? = null): String {
         val base = when (code) {
             "ASR_NOT_CONFIGURED" -> "未配置语音识别，请在网页端填写腾讯云密钥"
             "ASR_UNSUPPORTED_PROVIDER" -> "暂不支持该语音识别服务"
@@ -23,6 +23,7 @@ object AsrErrorMessages {
             "ASR_UNSUPPORTED_MEDIA_TYPE", -> "录音上传失败，请稍后再试"
             else -> message?.takeIf { it.isNotBlank() } ?: "识别失败"
         }
-        return if (code.isNullOrBlank()) base else "$base（$code）"
+        val rawSuffix = rawCode?.takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
+        return if (code.isNullOrBlank()) base + rawSuffix else "$base（$code）$rawSuffix"
     }
 }

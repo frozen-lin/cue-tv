@@ -7,8 +7,8 @@
 **Status:** ready-for-human
 
 - [x] 全部自动化测试与构建通过
-- [ ] 真机：扫码配对与 WebSocket 文本回显正常
-- [ ] 真机：手机麦克风键语音输入正常
+- [x] 真机：扫码配对与 WebSocket 文本回显正常
+- [x] 真机：手机麦克风键语音输入正常
 - [x] 验收结论写入 Comments
 
 ## Comments
