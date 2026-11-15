@@ -9,7 +9,8 @@ const props = defineProps<{
 const color = computed(
   () =>
     ({
-      ok: 'bg-accent',
+      // ok 是状态语义（绿），不占用品牌 accent（蓝）；accent 只标记“活着的”内容
+      ok: 'bg-positive',
       warn: 'bg-warning',
       error: 'bg-negative',
       info: 'bg-faint',

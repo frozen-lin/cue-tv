@@ -108,7 +108,7 @@ function submitSearch() {
         maxlength="100"
         :placeholder="`在${activePlugin.displayName}中搜索`"
         :aria-label="`在${activePlugin.displayName}中搜索`"
-        class="h-10 min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-faint focus:outline-none"
+        class="h-10 min-w-0 flex-1 bg-transparent text-[16px] text-ink placeholder:text-faint focus:outline-none"
         @keydown.enter="submitSearch"
       />
       <button
@@ -130,7 +130,7 @@ function submitSearch() {
 
     <p
       v-if="searchError"
-      class="mt-3 whitespace-pre-line rounded-card bg-[#2c1a20] px-4 py-3 text-[13px] text-negative"
+      class="mt-3 whitespace-pre-line rounded-card bg-negative-tint px-4 py-3 text-[14px] text-negative"
     >
       {{ searchError }}
     </p>
@@ -145,7 +145,7 @@ function submitSearch() {
         <span v-else class="text-[12px] text-faint">{{ searchSummary }}</span>
       </div>
 
-      <p v-if="searching" class="mt-3 text-[13px] text-muted">
+      <p v-if="searching" class="mt-3 text-[12px] text-muted">
         正在搜索：{{ searchKeyword }}
       </p>
 
@@ -157,13 +157,13 @@ function submitSearch() {
         >
           <div class="min-w-0 flex-1">
             <p class="truncate text-[14px] text-ink">{{ result.title }}</p>
-            <p v-if="result.source || result.note" class="mt-0.5 truncate text-[13px] text-faint">
+            <p v-if="result.source || result.note" class="mt-0.5 truncate text-[12px] text-faint">
               {{ [result.source, result.note].filter(Boolean).join(' · ') }}
             </p>
           </div>
           <button
             type="button"
-            class="flex h-9 shrink-0 items-center gap-1 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
+            class="flex h-9 shrink-0 items-center gap-1 rounded-control border border-control px-3 text-[14px] text-muted hover:text-ink disabled:opacity-40"
             :disabled="!canControlDevice || !result.nodeId"
             @click="playResult(result, episode)"
           >
@@ -173,19 +173,19 @@ function submitSearch() {
         </li>
       </ul>
 
-      <p v-else-if="noResults" class="mt-3 text-[13px] text-faint">没有找到相关结果。</p>
+      <p v-else-if="noResults" class="mt-3 text-[12px] text-faint">没有找到相关结果。</p>
 
       <div v-if="searchResults.length" class="mt-3 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-3">
           <button
             type="button"
-            class="text-[13px] text-muted hover:text-ink disabled:opacity-40"
+            class="text-[14px] text-muted hover:text-ink disabled:opacity-40"
             :disabled="!canControlDevice"
             @click="playKeyword(searchKeyword, episode)"
           >
             播放第一个结果
           </button>
-          <label class="flex items-center gap-1.5 text-[13px] text-faint">
+          <label class="flex items-center gap-1.5 text-[12px] text-faint">
             集数
             <input
               v-model.number="episode"
@@ -194,14 +194,14 @@ function submitSearch() {
               max="500"
               inputmode="numeric"
               aria-label="播放集数"
-              class="h-8 w-14 rounded-control border border-control bg-transparent px-2 text-center text-[13px] text-ink focus:outline-none"
+              class="h-8 w-14 rounded-control border border-control bg-transparent px-2 text-center text-[16px] tabular-nums text-ink focus:outline-none"
             />
           </label>
         </div>
         <button
           v-if="searchResults.length > 3"
           type="button"
-          class="text-[13px] text-muted hover:text-ink"
+          class="text-[14px] text-muted hover:text-ink"
           @click="showAllResults = !showAllResults"
         >
           {{ showAllResults ? '收起' : `显示其余 ${searchResults.length - 3} 个` }}
@@ -209,7 +209,7 @@ function submitSearch() {
       </div>
     </div>
 
-    <div v-if="playback" class="mt-4 rounded-card bg-[#1a1a1a] p-3">
+    <div v-if="playback" class="mt-4 rounded-card bg-active p-3">
       <div class="flex items-center gap-2">
         <StatusDot :level="playbackLevel" />
         <span class="text-[12px]" :class="playback.state === 'error' ? 'text-negative' : 'text-accent'">
@@ -217,16 +217,16 @@ function submitSearch() {
         </span>
         <Clapperboard :size="13" :stroke-width="1.8" class="ml-auto text-faint" aria-hidden="true" />
       </div>
-      <p v-if="playback.title" class="mt-1 truncate text-[14px] font-medium">
+      <p v-if="playback.title" class="mt-1 truncate text-[16px] font-medium">
         {{ playback.title }}
       </p>
-      <p v-if="playback.episode || playback.source" class="mt-0.5 text-[13px] text-faint">
+      <p v-if="playback.episode || playback.source" class="mt-0.5 text-[12px] text-faint">
         {{ [playback.episode, playback.source].filter(Boolean).join(' · ') }}
       </p>
-      <p v-if="playback.error" class="mt-1 whitespace-pre-line text-[13px] text-negative">
+      <p v-if="playback.error" class="mt-1 whitespace-pre-line text-[14px] text-negative">
         {{ playback.error }}
       </p>
-      <p v-else-if="playback.detail" class="mt-1 text-[13px] text-faint">
+      <p v-else-if="playback.detail" class="mt-1 text-[12px] text-faint">
         {{ playback.detail }}
       </p>
     </div>

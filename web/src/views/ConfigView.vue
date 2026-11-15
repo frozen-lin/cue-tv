@@ -107,7 +107,7 @@ async function confirmDelete() {
     <div class="flex items-start justify-between gap-3">
       <div>
         <h1 class="text-[20px] font-semibold">模型配置</h1>
-        <p class="mt-1 text-[13px] text-faint">Agent 当前使用的模型档案</p>
+        <p class="mt-1 text-[14px] text-muted">Agent 当前使用的模型档案</p>
       </div>
       <button
         v-if="!loading && profiles.length"
@@ -122,7 +122,7 @@ async function confirmDelete() {
 
     <div
       v-if="error"
-      class="mt-4 flex items-start justify-between gap-3 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+      class="mt-4 flex items-start justify-between gap-3 rounded-card bg-negative-tint px-3 py-2 text-[14px] text-negative"
     >
       <span>{{ error }}</span>
       <button
@@ -134,25 +134,25 @@ async function confirmDelete() {
       </button>
     </div>
 
-    <p v-if="loading" class="mt-4 text-[13px] text-faint">正在读取配置…</p>
+    <p v-if="loading" class="mt-4 text-[12px] text-faint">正在读取配置…</p>
 
-    <section v-else-if="activeProfile" class="mt-4 rounded-card bg-[#1a1a1a] p-4">
+    <section v-else-if="activeProfile" class="mt-4 rounded-card bg-active p-4">
       <div class="flex items-center gap-2">
         <span class="size-1.5 rounded-full bg-accent" aria-hidden="true" />
         <span class="text-[12px] text-accent">当前生效</span>
       </div>
-      <h2 class="mt-1 text-[17px] font-semibold">{{ activeProfile.name }}</h2>
+      <h2 class="mt-1 text-[16px] font-semibold">{{ activeProfile.name }}</h2>
       <p class="mt-1 text-[14px] text-muted">
         {{ providerName(activeProfile) }} · {{ activeProfile.model }}
       </p>
-      <p class="mt-1 truncate text-[13px] text-faint">{{ activeProfile.endpoint }}</p>
+      <p class="mt-1 truncate text-[12px] text-faint">{{ activeProfile.endpoint }}</p>
       <div class="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3">
         <span class="truncate text-[12px] text-faint">
           {{ activeProfile.hasApiKey ? activeProfile.maskedApiKey : '无 API Key' }}
         </span>
         <button
           type="button"
-          class="shrink-0 text-[13px] text-muted hover:text-ink"
+          class="shrink-0 text-[14px] text-muted hover:text-ink"
           @click="openEdit(activeProfile)"
         >
           编辑
@@ -165,7 +165,7 @@ async function confirmDelete() {
       class="mt-4 rounded-card border border-dashed border-control p-5 text-center"
     >
       <p class="text-[14px] text-muted">还没有配置档案</p>
-      <p class="mt-1 text-[13px] text-faint">选一个厂商，填 Key，再选模型</p>
+      <p class="mt-1 text-[12px] text-faint">选一个厂商，填 Key，再选模型</p>
       <button
         type="button"
         class="mt-3 h-10 rounded-control bg-ink px-4 text-[14px] font-medium text-ground"
@@ -178,7 +178,7 @@ async function confirmDelete() {
     <template v-if="otherProfiles.length">
       <div class="mt-6 flex items-center justify-between">
         <h2 class="text-[14px] font-medium text-muted">其他档案</h2>
-        <span class="text-[12px] text-faint">{{ otherProfiles.length }} 份</span>
+        <span class="text-[12px] tabular-nums text-faint">{{ otherProfiles.length }} 份</span>
       </div>
       <div class="mt-3 space-y-2">
         <ProfileCard

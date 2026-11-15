@@ -34,13 +34,14 @@ watch(questionRequest, (request) => {
 })
 
 /**
- * 常用指令只是输入示例，不代表具体应用；具体能力由插件区块承载。
+ * 常用指令只是输入示例，不代表具体应用；卡片直接展示真实命令文本，
+ * 不再用“填入搜索指令”这类元描述；具体能力由插件区块承载。
  */
 const quickActions = [
-  { id: 'search', label: '搜索影片', hint: '填入搜索指令', text: '搜索庆余年' },
-  { id: 'play', label: '播放第一集', hint: '填入播放指令', text: '播放庆余年第一集' },
-  { id: 'pause', label: '暂停 / 继续', hint: '填入控制指令', text: '暂停' },
-  { id: 'home', label: '回到主页', hint: '填入控制指令', text: '回到主页' },
+  { id: 'search', text: '搜索庆余年' },
+  { id: 'play', text: '播放庆余年第一集' },
+  { id: 'pause', text: '暂停' },
+  { id: 'home', text: '回到主页' },
 ]
 
 function useQuickAction(text: string) {
@@ -137,11 +138,11 @@ function submitAnswer() {
   <div>
     <div class="mb-4">
       <h1 class="text-[20px] font-semibold">控制</h1>
-      <p class="mt-1 text-[14px] text-faint">说一句话，电视会去做</p>
+      <p class="mt-1 text-[14px] text-muted">说一句话，电视会去做</p>
     </div>
 
     <section class="rounded-card bg-surface p-4">
-      <label for="task-input" class="text-[13px] text-faint">对电视说</label>
+      <label for="task-input" class="text-[12px] text-faint">对电视说</label>
       <textarea
         id="task-input"
         ref="taskInput"
@@ -149,12 +150,12 @@ function submitAnswer() {
         rows="2"
         maxlength="1000"
         placeholder="例如：搜索庆余年并播放第一集"
-        class="mt-2 w-full resize-none bg-transparent text-[15px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"
+        class="mt-2 w-full resize-none bg-transparent text-[16px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"
         @keydown.meta.enter="submitTask"
         @keydown.ctrl.enter="submitTask"
       />
       <div class="mt-2 flex items-center justify-between gap-3">
-        <p class="text-[12px] leading-relaxed text-faint">点输入框用手机键盘的语音键，或安装 Cue App 点麦克风说话</p>
+        <p class="text-[12px] leading-relaxed text-muted">点输入框用手机键盘的语音键，或安装 Cue App 点麦克风说话</p>
         <button
           type="button"
           class="flex h-10 shrink-0 items-center gap-1.5 rounded-control bg-ink px-4 text-[14px] font-medium text-ground disabled:opacity-40"
@@ -175,15 +176,15 @@ function submitAnswer() {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <StatusDot :level="taskLevel" />
-            <span class="text-[13px] text-muted">{{ stateLabel }}</span>
+            <span class="text-[12px] text-muted">{{ stateLabel }}</span>
           </div>
-          <p class="mt-1 text-[15px] font-medium">{{ task.text }}</p>
-          <p class="mt-1 text-[13px] text-faint">{{ task.detail }}</p>
+          <p class="mt-1 text-[16px] font-medium">{{ task.text }}</p>
+          <p class="mt-1 text-[12px] text-faint">{{ task.detail }}</p>
         </div>
         <button
           v-if="task.state === 'running'"
           type="button"
-          class="shrink-0 text-[13px] text-muted hover:text-ink"
+          class="shrink-0 text-[14px] text-muted hover:text-ink"
           @click="cancelTask"
         >
           取消
@@ -199,7 +200,7 @@ function submitAnswer() {
           </span>
           <div class="min-w-0">
             <p class="text-[14px] text-ink">{{ step.label }}</p>
-            <p v-if="step.detail" class="mt-0.5 whitespace-pre-line text-[13px] text-faint">
+            <p v-if="step.detail" class="mt-0.5 whitespace-pre-line text-[12px] text-faint">
               {{ step.detail }}
             </p>
           </div>
@@ -207,7 +208,7 @@ function submitAnswer() {
       </ol>
     </section>
 
-    <section v-if="playback" class="mt-4 rounded-card bg-[#1a1a1a] p-4">
+    <section v-if="playback" class="mt-4 rounded-card bg-active p-4">
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
@@ -216,16 +217,16 @@ function submitAnswer() {
               {{ playbackLabel }}
             </span>
           </div>
-          <p v-if="playback.title" class="mt-1 truncate text-[15px] font-medium">
+          <p v-if="playback.title" class="mt-1 truncate text-[16px] font-medium">
             {{ playback.title }}
           </p>
-          <p v-if="playback.episode || playback.source" class="mt-0.5 text-[13px] text-faint">
+          <p v-if="playback.episode || playback.source" class="mt-0.5 text-[12px] text-faint">
             {{ [playback.episode, playback.source].filter(Boolean).join(' · ') }}
           </p>
-          <p v-if="playback.error" class="mt-1 whitespace-pre-line text-[13px] text-negative">
+          <p v-if="playback.error" class="mt-1 whitespace-pre-line text-[12px] text-negative">
             {{ playback.error }}
           </p>
-          <p v-else-if="playback.detail" class="mt-1 text-[13px] text-faint">
+          <p v-else-if="playback.detail" class="mt-1 text-[12px] text-faint">
             {{ playback.detail }}
           </p>
         </div>
@@ -234,7 +235,7 @@ function submitAnswer() {
       <div class="mt-3 grid grid-cols-3 gap-2">
         <button
           type="button"
-          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="h-10 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice"
           @click="playbackAction('play_pause')"
         >
@@ -242,7 +243,7 @@ function submitAnswer() {
         </button>
         <button
           type="button"
-          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="h-10 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice"
           @click="playbackAction('volume_up')"
         >
@@ -250,7 +251,7 @@ function submitAnswer() {
         </button>
         <button
           type="button"
-          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="h-10 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice"
           @click="playbackAction('volume_down')"
         >
@@ -258,7 +259,7 @@ function submitAnswer() {
         </button>
         <button
           type="button"
-          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="h-10 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || playback.fastForwardSupported === false"
           @click="playbackAction('fast_forward')"
         >
@@ -272,7 +273,7 @@ function submitAnswer() {
         </button>
         <button
           type="button"
-          class="h-10 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="h-10 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice"
           @click="stopPlayback"
         >
@@ -284,23 +285,22 @@ function submitAnswer() {
     <section v-if="!task && !playback" class="mt-4">
       <div class="flex items-center justify-between gap-3">
         <h2 class="text-[14px] font-medium text-muted">常用指令</h2>
-        <span class="text-[13px] text-faint">点一下填入输入框</span>
+        <span class="text-[12px] text-faint">点一下填入输入框</span>
       </div>
       <div class="mt-3 grid grid-cols-2 gap-2">
         <button
           v-for="action in quickActions"
           :key="action.id"
           type="button"
-          class="rounded-card bg-surface p-3 text-left transition-colors hover:bg-[#181818]"
+          class="rounded-card bg-surface px-3 py-3 text-left transition-colors hover:bg-hover"
           @click="useQuickAction(action.text)"
         >
-          <span class="block text-[14px] text-ink">{{ action.label }}</span>
-          <span class="mt-0.5 block text-[13px] text-faint">{{ action.hint }}</span>
+          <span class="block truncate text-[14px] text-ink">{{ action.text }}</span>
         </button>
       </div>
     </section>
 
-    <p v-if="!connected" class="mt-4 text-[13px] text-warning">
+    <p v-if="!connected" class="mt-4 text-[12px] text-faint">
       连接建立后才能发送指令；激活插件的搜索与播放需要连接。
     </p>
 
@@ -338,7 +338,7 @@ function submitAnswer() {
           <input
             v-model="answerDraft"
             type="text"
-            class="mt-3 h-10 w-full rounded-control border border-control bg-transparent px-3 text-[14px] focus:outline-none"
+            class="mt-3 h-10 w-full rounded-control border border-control bg-transparent px-3 text-[16px] focus:outline-none"
             aria-label="回答"
             @keydown.enter.prevent="submitAnswer"
           />

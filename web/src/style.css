@@ -4,6 +4,10 @@
   --color-ground: #000000;
   --color-surface: #111111;
   --color-raised: #2a2a2a;
+  /* live 卡片：surface 之上一步，只给“活着的/当前的”内容（播放中、生效档案） */
+  --color-active: #1a1a1a;
+  /* 卡片 hover：surface 与 active 之间 */
+  --color-hover: #181818;
   --color-line: #1a1a1a;
   --color-rule: #161616;
   --color-control: #444444;
@@ -14,11 +18,14 @@
   --color-positive: #3fc07a;
   --color-negative: #e5484d;
   --color-warning: #e5a93b;
+  --color-warning-tint: #2b2414;
+  --color-negative-tint: #2c1a20;
 
   --radius-card: 20px;
   --radius-control: 999px;
 
-  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* 中文优先字体栈：国产手机优先命中自带 sans（华为/小米），避免回落到衬线感更重的默认字 */
+  --font-sans: "Inter Variable", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
 
 @layer base {

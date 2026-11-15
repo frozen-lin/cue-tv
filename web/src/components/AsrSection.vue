@@ -55,15 +55,15 @@ async function submit() {
 </script>
 
 <template>
-  <section class="mt-6 rounded-card bg-[#1a1a1a] p-4">
+  <section class="mt-6 rounded-card bg-surface p-4">
     <div class="flex items-center justify-between gap-3">
       <div>
-        <h2 class="text-[15px] font-semibold">语音识别</h2>
-        <p class="mt-1 text-[13px] text-faint">{{ providerName }} · 一句话识别</p>
+        <h2 class="text-[16px] font-semibold">语音识别</h2>
+        <p class="mt-1 text-[12px] text-faint">{{ providerName }} · 一句话识别</p>
       </div>
       <span
         class="shrink-0 rounded-control border px-2 py-0.5 text-[12px]"
-        :class="configured ? 'border-accent text-accent' : 'border-control text-faint'"
+        :class="configured ? 'border-positive text-positive' : 'border-control text-faint'"
       >
         {{ configured ? '已配置' : '未配置' }}
       </span>
@@ -80,7 +80,7 @@ async function submit() {
 
     <div class="mt-3 space-y-3">
       <div>
-        <label for="asr-secret-id" class="text-[13px] text-faint">SecretId</label>
+        <label for="asr-secret-id" class="text-[12px] text-faint">SecretId</label>
         <input
           id="asr-secret-id"
           v-model="secretId"
@@ -90,13 +90,13 @@ async function submit() {
           autocapitalize="off"
           spellcheck="false"
           placeholder="腾讯云控制台获取"
-          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
         />
         <p v-if="errors.secretId" class="mt-1 text-[12px] text-negative">{{ errors.secretId }}</p>
       </div>
 
       <div>
-        <label for="asr-secret-key" class="text-[13px] text-faint">SecretKey</label>
+        <label for="asr-secret-key" class="text-[12px] text-faint">SecretKey</label>
         <input
           id="asr-secret-key"
           v-model="secretKey"
@@ -106,7 +106,7 @@ async function submit() {
           autocapitalize="off"
           spellcheck="false"
           placeholder="只写不读，保存后不显示明文"
-          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
         />
         <p v-if="errors.secretKey" class="mt-1 text-[12px] text-negative">{{ errors.secretKey }}</p>
       </div>

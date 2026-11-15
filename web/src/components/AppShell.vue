@@ -25,11 +25,11 @@ defineEmits<{
         <div class="flex items-center gap-2.5">
           <BrandMark class="size-6 shrink-0 text-accent" />
           <div class="leading-tight">
-            <p class="text-[15px] font-semibold">Cue</p>
+            <p class="text-[16px] font-semibold">Cue</p>
             <p class="text-[12px] text-faint">手机遥控 · 局域网</p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 text-[13px] text-muted">
+        <div class="flex items-center gap-1.5 text-[12px] text-muted">
           <StatusDot :level="statusLevel" />
           <span>{{ statusText }}</span>
         </div>
@@ -38,12 +38,12 @@ defineEmits<{
 
     <div
       v-if="connectionPhase !== 'connected'"
-      class="border-b border-line bg-[#1a1510]"
+      class="border-b border-line bg-warning-tint"
       role="status"
       aria-live="polite"
     >
       <p
-        class="mx-auto max-w-[480px] px-4 py-2 text-[13px]"
+        class="mx-auto max-w-[480px] px-4 py-2 text-[14px]"
         :class="connectionPhase === 'auth-error' ? 'text-negative' : 'text-warning'"
       >
         {{ connectionMessage }}
