@@ -135,6 +135,40 @@ class TvAgentServerTest {
     }
 
     @Test
+    fun `清除本机配对只清 Cookie 不吊销电视端设备`() = testApplication {
+        val controller = startAgent()
+        val cookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+
+        val response = pairingClient().clearPairing()
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val setCookie = response.headers.getAll(HttpHeaders.SetCookie).orEmpty().joinToString(";")
+        assertTrue(
+            setCookie.startsWith("${TvAgentConfig().sessionCookieName}="),
+            "必须清除同名设备 Cookie，实际为 $setCookie",
+        )
+        assertTrue(
+            setCookie.contains("Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+            "清除配对必须让 Cookie 立即过期，实际为 $setCookie",
+        )
+        assertEquals("客厅手机", controller.pairedDevices.value.single().name)
+
+        // 电视端设备记录未变，原凭据仍能建连；移除设备只能走电视主页。
+        val ws = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
+        ws.close()
+    }
+
+    @Test
+    fun `清除配对缺少 Origin 时被拒绝`() = testApplication {
+        startAgent()
+
+        val response = pairingClient().post("/api/pair/clear")
+
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
     fun `配对时设备名为空返回 400`() = testApplication {
         val controller = startAgent()
         val pairingToken = controller.issuePairingToken().token
@@ -587,6 +621,12 @@ internal suspend fun HttpClient.pair(token: String, deviceName: String): HttpRes
         header(HttpHeaders.Origin, "http://localhost:8080")
         contentType(ContentType.Application.Json)
         setBody(routeJson.encodeToString(PairRequest(token = token, deviceName = deviceName)))
+    }
+
+/** 清除本机配对：只要求局域网与同源，不需要令牌或设备名。 */
+internal suspend fun HttpClient.clearPairing(): HttpResponse =
+    post("/api/pair/clear") {
+        header(HttpHeaders.Origin, "http://localhost:8080")
     }
 
 internal fun HttpResponse.sessionCookie(): String? {

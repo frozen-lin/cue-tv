@@ -170,7 +170,8 @@ export function classifyHttpError(status: number, body?: string): string {
   return parseErrorBody(body) ?? `请求失败（${status}）`
 }
 
-function parseErrorBody(body?: string): string | null {
+/** 取出接口错误响应体里的 error 文案；非 JSON 或没有 error 字段时返回 null。 */
+export function parseErrorBody(body?: string): string | null {
   if (!body) {
     return null
   }

@@ -10,6 +10,7 @@ import {
   Circle,
   CornerDownLeft,
   Home,
+  LogOut,
   Pause,
   RefreshCw,
   VolumeX,
@@ -18,6 +19,7 @@ import {
 import StatusDot from '../components/StatusDot.vue'
 import DebugView from './DebugView.vue'
 import { useApp } from '../stores/app'
+import { usePairing } from '../stores/pairing'
 import { formatRelative } from '../lib/time'
 
 const {
@@ -40,7 +42,25 @@ const {
   deviceAction,
 } = useApp()
 
+const { clearLocalPairing } = usePairing()
+
 const showDebug = ref(false)
+const clearingPairing = ref(false)
+const pairingNotice = ref('')
+
+/** 清除本机 Cookie 后 App 会切到配对页，这里只负责提示失败。 */
+async function clearPairing() {
+  clearingPairing.value = true
+  pairingNotice.value = ''
+  try {
+    await clearLocalPairing()
+  } catch (cause) {
+    pairingNotice.value = cause instanceof Error ? cause.message : '清除配对失败，请重试'
+  } finally {
+    clearingPairing.value = false
+  }
+}
+
 
 const SHIZUKU_LABELS: Record<string, string> = {
   detecting: '检测中',
@@ -201,6 +221,23 @@ function refreshAll() {
       >
         下载手机 App
       </a>
+    </section>
+
+    <section class="mt-4 rounded-card bg-surface p-4">
+      <h2 class="text-[16px] font-semibold">本机配对</h2>
+      <p class="mt-2 text-[14px] text-muted">
+        清除后本机需要重新扫描电视上的二维码。电视端的已配对设备不受影响，可在电视主页逐个移除。
+      </p>
+      <button
+        type="button"
+        class="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-negative hover:text-ink disabled:opacity-40"
+        :disabled="clearingPairing"
+        @click="clearPairing"
+      >
+        <LogOut :size="14" :stroke-width="1.8" aria-hidden="true" />
+        {{ clearingPairing ? '正在清除' : '清除本机配对' }}
+      </button>
+      <p v-if="pairingNotice" class="mt-2 text-[14px] text-negative">{{ pairingNotice }}</p>
     </section>
 
     <section class="mt-4 rounded-card bg-surface p-4">

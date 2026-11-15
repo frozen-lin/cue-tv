@@ -6,6 +6,8 @@ export interface RequestOptions {
   body?: unknown
   /** 响应不是 JSON 时的提示；默认「配置响应格式错误」。 */
   responseError?: string
+  /** 覆盖错误文案映射；配对接口的 403 表示二维码失效，语义与配置接口不同。 */
+  errorMapper?: (status: number, body: string) => string
 }
 
 /**
@@ -38,7 +40,8 @@ export async function requestJson<T>(
 
   if (!response.ok) {
     const text = await response.text().catch(() => '')
-    throw new HttpStatusError(classifyHttpError(response.status, text), response.status)
+    const mapper = options.errorMapper ?? classifyHttpError
+    throw new HttpStatusError(mapper(response.status, text), response.status)
   }
 
   try {

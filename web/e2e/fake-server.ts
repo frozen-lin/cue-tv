@@ -25,6 +25,11 @@ export interface AsrState {
   hasSecretKey: boolean
 }
 
+export interface PairedDevice {
+  deviceId: string
+  deviceName: string
+}
+
 export interface FakeServerOptions {
   profiles?: FakeProfile[]
   /** 覆盖模型目录响应；默认返回三个可选中模型。 */
@@ -36,12 +41,16 @@ export interface FakeServerOptions {
   pluginResponse?: () => Record<string, unknown>
   /** /api/plugin 的 HTTP 状态码，用于模拟接口尚未部署。 */
   pluginStatus?: number
+  /** 让配对接口返回指定状态码，用于验证 400/403/429 提示。 */
+  pairStatus?: number
+  pairError?: string
 }
 
 export interface FakeServer {
   requests: RecordedRequest[]
   profiles: () => FakeProfile[]
   asr: () => AsrState
+  paired: () => PairedDevice | null
 }
 
 const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
@@ -105,12 +114,14 @@ export async function installFakeServer(
   let profiles = (options.profiles ?? []).map((profile) => ({ ...profile }))
   let sequence = 0
   let asr: AsrState = { provider: 'tencent', hasSecretId: false, hasSecretKey: false }
+  let paired: PairedDevice | null = null
   const requests: RecordedRequest[] = []
 
   const server: FakeServer = {
     requests,
     profiles: () => profiles.map((profile) => ({ ...profile })),
     asr: () => ({ ...asr }),
+    paired: () => (paired ? { ...paired } : null),
   }
 
   await page.route('**/api/**', async (route) => {
@@ -123,6 +134,24 @@ export async function installFakeServer(
 
     if (path === '/api/status' && method === 'GET') {
       return json(route, STATUS_BODY)
+    }
+
+    if (path === '/api/pair' && method === 'POST') {
+      const input = body ?? {}
+      const deviceName = String(input.deviceName ?? '').trim()
+      if (options.pairStatus) {
+        return json(route, { error: options.pairError ?? '配对失败' }, options.pairStatus)
+      }
+      if (!deviceName) {
+        return json(route, { error: '设备名不能为空，且不超过 24 个字符' }, 400)
+      }
+      paired = { deviceId: 'd-1', deviceName }
+      return json(route, { ...paired, credential: 'cred-e2e' })
+    }
+
+    if (path === '/api/pair/clear' && method === 'POST') {
+      paired = null
+      return json(route, { cleared: true })
     }
 
     if (path === '/api/plugin' && method === 'GET') {

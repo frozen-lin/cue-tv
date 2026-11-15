@@ -1,6 +1,7 @@
 import type { PlaybackStateDto, ServerMessage } from '../../api/protocol'
 import { ACTION_LABELS, PLAYBACK_ACTION_LABELS } from '../../lib/actions'
 import { requestNativePairing } from '../../lib/nativeShell'
+import { authExpiredMessage, hasPairedBefore } from '../../lib/pairing'
 import {
   describeServerMessageForLog,
   mapAgentStep,
@@ -69,8 +70,11 @@ export function handleConnectionState(snapshot: ClientStateSnapshot): void {
     addLog('system', snapshot.message)
   }
   if (snapshot.phase === 'auth-error') {
-    addLog('system', snapshot.message)
-    toast.show(snapshot.message)
+    // 本机曾配对成功却拿到 4401，说明是电视端把本机移除了，提示与首次失效不同。
+    const message = authExpiredMessage(hasPairedBefore())
+    connectionMessage.value = message
+    addLog('system', message)
+    toast.show(message)
     // 原生手机壳内直接回到配对面板；浏览器里没有这个桥，用户自行重新扫码。
     void requestNativePairing()
   }

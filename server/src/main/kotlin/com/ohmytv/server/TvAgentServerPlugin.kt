@@ -32,6 +32,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSocketUpgrade
 import io.ktor.server.websocket.WebSockets
+import io.ktor.util.date.GMTDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 
@@ -151,6 +152,12 @@ internal data class PairResponse(
     val credential: String,
 )
 
+/** 清除本机配对的结果：只表示本机 Cookie 已删除，不涉及电视端设备。 */
+@Serializable
+internal data class PairClearedResponse(
+    val cleared: Boolean,
+)
+
 private fun Route.installPairingRoutes(controller: TvAgentController, config: TvAgentConfig) {
     // 第一步：校验二维码令牌并返回手机网页外壳，不消费令牌也不下发凭据。
     get("/") {
@@ -220,6 +227,20 @@ private fun Route.installPairingRoutes(controller: TvAgentController, config: Tv
             is PairingOutcome.Failure -> call.respondApiError(HttpStatusCode.Forbidden, outcome.message)
         }
     }
+
+    // 第三步（可选）：清除本机凭据。Cookie 是 HttpOnly，页面脚本删不掉，
+    // 只能由服务端下发同名过期 Cookie；电视端的已配对设备保持不动，移除设备仍走电视主页。
+    post("/api/pair/clear") {
+        val clientIp = call.request.local.remoteAddress
+        if (call.rejectIfNotLan(clientIp)) {
+            return@post
+        }
+        if (!call.validateOrigin(config.port)) {
+            return@post
+        }
+        call.clearSessionCookie(config)
+        call.respondJson(HttpStatusCode.OK, PairClearedResponse(cleared = true))
+    }
 }
 
 /**
@@ -234,6 +255,25 @@ private fun ApplicationCall.applySessionCookie(config: TvAgentConfig, credential
             name = config.sessionCookieName,
             value = credential,
             maxAge = PERSISTENT_SESSION_MAX_AGE_SECONDS,
+            path = "/",
+            httpOnly = true,
+            extensions = mapOf("SameSite" to "Strict"),
+        ),
+    )
+    response.headers.append(HttpHeaders.CacheControl, NO_STORE)
+}
+
+/**
+ * 同名 Cookie 改为空值并立即过期，浏览器会丢弃凭据；电视端设备记录不受影响。
+ *
+ * 只能用 Expires 而不能用 Max-Age=0：Ktor 只在 maxAge > 0 时才输出 Max-Age 属性。
+ */
+private fun ApplicationCall.clearSessionCookie(config: TvAgentConfig) {
+    response.cookies.append(
+        Cookie(
+            name = config.sessionCookieName,
+            value = "",
+            expires = GMTDate.START,
             path = "/",
             httpOnly = true,
             extensions = mapOf("SameSite" to "Strict"),
