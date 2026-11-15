@@ -207,6 +207,11 @@ export interface ClientCancelMessage {
   type: 'cancel'
 }
 
+/** 连接心跳。浏览器发不了原生 Ping 帧，网页定期发这条轻量消息给服务端续命。 */
+export interface ClientPingMessage {
+  type: 'ping'
+}
+
 export type ClientMessage =
   | ClientTextMessage
   | ClientSearchMessage
@@ -216,6 +221,7 @@ export type ClientMessage =
   | ClientConfirmMessage
   | ClientAnswerMessage
   | ClientCancelMessage
+  | ClientPingMessage
 
 /**
  * 已知客户端消息 type 集合，与 protocol 模块的 golden fixture 对应。
@@ -230,6 +236,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'confirm',
   'answer',
   'cancel',
+  'ping',
 ] as const
 
 export type ClientMessageTypeName = (typeof CLIENT_MESSAGE_TYPES)[number]
@@ -333,6 +340,11 @@ export interface ServerPlaybackStateMessage extends ServerMessageBase {
   state: PlaybackStateDto
 }
 
+/** 心跳应答。网页据此判断连接是否还活着，断网时主动重连而不是干等。 */
+export interface ServerPongMessage extends ServerMessageBase {
+  type: 'pong'
+}
+
 export type ServerMessage =
   | ServerStateMessage
   | ServerConfirmRequestMessage
@@ -349,6 +361,7 @@ export type ServerMessage =
   | ServerMediaStateMessage
   | ServerSearchResultMessage
   | ServerPlaybackStateMessage
+  | ServerPongMessage
 
 /** 已知服务端消息 type 集合，与 protocol 模块的 golden fixture 对应。 */
 export const SERVER_MESSAGE_TYPES = [
@@ -367,6 +380,7 @@ export const SERVER_MESSAGE_TYPES = [
   'media_state',
   'search_result',
   'playback_state',
+  'pong',
 ] as const
 
 export type ServerMessageTypeName = (typeof SERVER_MESSAGE_TYPES)[number]

@@ -21,6 +21,18 @@ data class TvAgentConfig(
     val pairingTtlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
     /** WebSocket 建立后等待认证消息的时限。 */
     val authTimeoutMillis: Long = 5_000L,
+    /**
+     * 服务端检查连接心跳的时间粒度，应不大于 [webSocketHeartbeatTimeoutMillis]。
+     * 手机网页按同样的节奏发送 [com.ohmytv.protocol.ClientMessage.Ping]。
+     */
+    val webSocketHeartbeatIntervalMillis: Long = 20_000L,
+    /**
+     * 多久收不到任何入站帧就判定连接已僵死并关闭。
+     *
+     * 取 3 个心跳周期：能容忍手机端定时器被浏览器节流一两拍，又不至于让已经断网的连接长期占着连接表。
+     * 关闭后由手机端的指数退避重连接管，用户不需要重新扫码。
+     */
+    val webSocketHeartbeatTimeoutMillis: Long = 60_000L,
     val sessionCookieName: String = DEFAULT_SESSION_COOKIE_NAME,
     /**
      * 激活插件对应的目标包名。
@@ -62,6 +74,10 @@ data class TvAgentConfig(
         require(remoteSearchPort == 0 || remoteSearchPort in 1..65535) { "搜索端口必须在 1..65535 之间或为 0" }
         require(pairingTtlMillis > 0) { "配对令牌有效期必须大于 0" }
         require(authTimeoutMillis > 0) { "认证超时时间必须大于 0" }
+        require(webSocketHeartbeatIntervalMillis > 0) { "心跳检查间隔必须大于 0" }
+        require(webSocketHeartbeatTimeoutMillis > webSocketHeartbeatIntervalMillis) {
+            "心跳超时时间必须大于检查间隔"
+        }
         require(sessionCookieName.isNotBlank()) { "会话 Cookie 名称不能为空" }
         require(agentMaxSteps > 0) { "Agent 最大步数必须大于 0" }
         require(agentTimeoutMillis > 0) { "Agent 总超时必须大于 0" }

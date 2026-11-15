@@ -125,6 +125,9 @@ export function handleServerMessage(message: ServerMessage): void {
     case 'media_state':
       mediaState.value = message.mediaState
       break
+    case 'pong':
+      // 心跳应答只用于判断连接是否还活着，界面无需反应。
+      break
     case 'action_result':
       handleActionResult(message.action, message.success, message.error ?? '')
       break

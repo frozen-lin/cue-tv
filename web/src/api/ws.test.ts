@@ -12,13 +12,18 @@ class FakeSocket {
 
   constructor(readonly url: string) {}
 
+  lastCloseCode: number | null = null
+  lastCloseReason = ''
+
   send(data: string): void {
     this.sent.push(data)
   }
 
-  close(): void {
+  close(code = 1000, reason = ''): void {
+    this.lastCloseCode = code
+    this.lastCloseReason = reason
     this.readyState = 3
-    this.onclose?.({ code: 1000, reason: '' } as CloseEvent)
+    this.onclose?.({ code, reason } as CloseEvent)
   }
 
   open(): void {
@@ -36,12 +41,19 @@ class FakeSocket {
   }
 }
 
+interface ScheduledTask {
+  id: number
+  callback: () => void
+  delayMs: number
+}
+
 function setup() {
   const sockets: FakeSocket[] = []
   const snapshots: ConnectionSnapshot[] = []
   const messages: ServerMessage[] = []
-  let scheduled: (() => void) | null = null
-  let scheduledDelay = 0
+  let tasks: ScheduledTask[] = []
+  let nextTaskId = 1
+  let currentTime = 0
 
   const client = new TvWebSocket(
     {
@@ -56,13 +68,17 @@ function setup() {
         return socket as unknown as WebSocket
       },
       schedule: (callback, delayMs) => {
-        scheduled = callback
-        scheduledDelay = delayMs
-        return 1
+        const id = nextTaskId
+        nextTaskId += 1
+        tasks.push({ id, callback, delayMs })
+        return id
       },
-      cancelSchedule: () => {
-        scheduled = null
+      cancelSchedule: (handle) => {
+        tasks = tasks.filter((task) => task.id !== handle)
       },
+      heartbeatIntervalMs: 20_000,
+      heartbeatTimeoutMs: 60_000,
+      now: () => currentTime,
     },
   )
 
@@ -71,11 +87,22 @@ function setup() {
     sockets,
     snapshots,
     messages,
-    getDelay: () => scheduledDelay,
+    /** 最近一次排期的延迟，用于断言退避间隔。 */
+    getDelay: () => tasks[tasks.length - 1]?.delayMs ?? 0,
     runScheduled: () => {
-      const callback = scheduled
-      scheduled = null
-      callback?.()
+      const task = tasks[tasks.length - 1]
+      tasks = tasks.slice(0, -1)
+      task?.callback()
+    },
+    /** 只跑心跳定时器（20 秒那个），不碰重连退避。 */
+    runHeartbeat: () => {
+      const task = tasks.find((item) => item.delayMs === 20_000)
+      tasks = tasks.filter((item) => item !== task)
+      task?.callback()
+    },
+    pendingHeartbeat: () => tasks.some((task) => task.delayMs === 20_000),
+    advanceTime: (ms: number) => {
+      currentTime += ms
     },
   }
 }
@@ -147,6 +174,47 @@ describe('TvWebSocket 重连状态机', () => {
     const snapshot = lastSnapshot(harness.snapshots)
     expect(snapshot.phase).toBe('auth-error')
     expect(snapshot.message).toContain('已有其他设备')
+  })
+
+  it('连接后按周期发送心跳 ping', () => {
+    const harness = setup()
+    harness.client.start()
+    harness.sockets[0]!.open()
+
+    harness.runHeartbeat()
+    expect(harness.sockets[0]!.sent).toEqual(['{"type":"ping"}'])
+    // 心跳是周期任务：跑完一次会排下一次，连接一直有入站帧可等。
+    expect(harness.pendingHeartbeat()).toBe(true)
+  })
+
+  it('收到服务端消息会刷新心跳时限', () => {
+    const harness = setup()
+    harness.client.start()
+    harness.sockets[0]!.open()
+
+    // 先过 50 秒，再收到一条 pong，之后又过 30 秒仍未超过 60 秒时限。
+    harness.advanceTime(50_000)
+    harness.sockets[0]!.deliver('{"type":"pong"}')
+    harness.advanceTime(30_000)
+
+    harness.runHeartbeat()
+    expect(harness.sockets[0]!.sent).toEqual(['{"type":"ping"}'])
+    expect(harness.sockets[0]!.lastCloseCode).toBeNull()
+  })
+
+  it('心跳超时后主动断开并由退避重连接管', () => {
+    const harness = setup()
+    harness.client.start()
+    harness.sockets[0]!.open()
+
+    // 一整个心跳周期都没收到任何服务端消息，超过 60 秒时限。
+    harness.advanceTime(60_000)
+    harness.runHeartbeat()
+
+    expect(harness.sockets[0]!.lastCloseCode).toBe(1001)
+    expect(harness.sockets[0]!.lastCloseReason).toContain('心跳')
+    expect(lastSnapshot(harness.snapshots).phase).toBe('reconnecting')
+    expect(harness.getDelay()).toBe(500)
   })
 
   it('stop 后不再重连', () => {

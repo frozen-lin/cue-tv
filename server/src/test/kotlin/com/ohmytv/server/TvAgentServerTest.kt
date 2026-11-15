@@ -198,7 +198,8 @@ class TvAgentServerTest {
     @Test
     fun `满额后第十一台配对会淘汰最久未连接的设备并断开它的连接`() = testApplication {
         val clock = FakeClock()
-        val controller = startAgent(clock)
+        // 本用例只验证淘汰：配对限流要求推进九分钟假时间，把心跳清理时限调到远超过该时长。
+        val controller = startAgent(clock, heartbeatTimeoutMillis = 24L * 60 * 60 * 1000L)
         val wsClient = websocketClient()
 
         // 第一台先配对并连接；之后每台连接都会刷新序号，所以它是最久未连接的那台。
@@ -326,24 +327,6 @@ class TvAgentServerTest {
         assertIs<ServerMessage.Error>(ws.receiveMessage())
         val reason = withTimeout(5_000) { ws.closeReason.await() }
         assertEquals(4401.toShort(), reason?.code)
-    }
-
-    @Test
-    fun `长连接不会因为时间流逝被服务端踢掉`() = testApplication {
-        val clock = FakeClock()
-        val controller = startAgent(clock)
-        val cookie = pairingClient().pairAndGetCookie(controller)
-        val ws = websocketClient().openSession(cookie)
-        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
-
-        // 凭据长期有效：时间推进不再触发 4401，僵死连接交给 Ping 探活与手机端重连。
-        clock.advanceBy(30L * 24 * 60 * 60 * 1000L)
-        ws.sendClientMessage(ClientMessage.Text("很久以后仍然可用"))
-        assertEquals(
-            ServerMessage.State(state = "received", detail = "很久以后仍然可用"),
-            ws.receiveMessage(),
-        )
-        ws.close()
     }
 
     @Test
@@ -493,6 +476,8 @@ class TvAgentServerTest {
 internal fun ApplicationTestBuilder.startAgent(
     clock: FakeClock = FakeClock(),
     authTimeoutMillis: Long = 1_000L,
+    heartbeatIntervalMillis: Long = 20_000L,
+    heartbeatTimeoutMillis: Long = 60_000L,
     deviceGateway: DeviceGateway? = null,
     llmClient: LlmClient? = null,
     searchGateway: SearchGateway? = null,
@@ -513,6 +498,8 @@ internal fun ApplicationTestBuilder.startAgent(
     auditLogger: com.ohmytv.core.audit.AuditLogger = com.ohmytv.core.audit.NoopAuditLogger,
     config: TvAgentConfig = TvAgentConfig(
         authTimeoutMillis = authTimeoutMillis,
+        webSocketHeartbeatIntervalMillis = heartbeatIntervalMillis,
+        webSocketHeartbeatTimeoutMillis = heartbeatTimeoutMillis,
         // 模拟生产装配：目标包名由激活插件注入，不再使用写死默认值。
         targetPackageName = "com.huawei.himovceie",
     ),

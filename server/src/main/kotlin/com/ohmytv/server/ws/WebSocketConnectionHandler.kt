@@ -48,8 +48,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_TEXT_LENGTH: Int = 1_000
 private const val MAX_DEVICE_COMMANDS_PER_SECOND: Int = 10
-private const val WS_PING_PERIOD_MILLIS: Long = 10_000L
-private const val WS_TIMEOUT_MILLIS: Long = 30_000L
+
+/** 心跳无应答时使用的关闭码：可重连，不影响已配对凭据。 */
+private const val HEARTBEAT_CLOSE_CODE: Short = 1001
 
 /** 会话失效或认证失败使用的私有关闭码。 */
 internal const val UNAUTHORIZED_CLOSE_CODE: Short = 4401
@@ -94,7 +95,13 @@ internal class WebSocketConnectionHandler(
         remote = directRemoteGate,
         local = controller.localConfirmationGate,
     )
-    private val lastActivityMillis = AtomicLong(System.currentTimeMillis())
+    /**
+     * 最近一次入站帧的时间，用于判定僵死连接。
+     *
+     * Ktor 的 DefaultWebSocketSession 会在内部消耗原生 Ping/Pong 帧，应用层看不到 Pong，
+     * 所以手机网页改用 [ClientMessage.Ping] 心跳帧，服务端每收到一帧就刷新这里。
+     */
+    private val lastActivityMillis = AtomicLong(controller.clock.nowMillis())
     /** 连接自身的作用域；设备被移除时用它主动关闭连接。 */
     private var connectionScope: CoroutineScope? = null
     private var opened = false
@@ -190,7 +197,7 @@ internal class WebSocketConnectionHandler(
 
     private suspend fun runMessageLoop(playScope: CoroutineScope) {
         for (frame in session.incoming) {
-            lastActivityMillis.set(System.currentTimeMillis())
+            lastActivityMillis.set(controller.clock.nowMillis())
             if (!controller.isControlOwner(connectionId)) {
                 rejectAndClose("控制权已被同一设备的新连接接管")
                 break
@@ -269,6 +276,8 @@ internal class WebSocketConnectionHandler(
             null -> sendMessage(ServerMessage.Error("无法识别的消息"))
             // 已认证后重复 auth 直接忽略，避免旧客户端误判状态。
             is ClientMessage.Auth -> Unit
+            // 心跳只回 pong：活动时间已在消息循环里刷新，不进入业务处理也不写日志。
+            is ClientMessage.Ping -> sendMessage(ServerMessage.Pong)
             is ClientMessage.Text -> handleText(message.text, scope)
             is ClientMessage.Cancel -> {
                 controller.onCancelRequested(clientIp)
@@ -600,13 +609,21 @@ internal class WebSocketConnectionHandler(
         }
     }
 
+    /**
+     * 心跳循环：只要还收到入站帧就不踢人，超过 [TvAgentConfig.webSocketHeartbeatTimeoutMillis] 无帧则关闭。
+     *
+     * 不再按「无业务帧」判空闲：手机放着不动也会按间隔发 [ClientMessage.Ping]，
+     * 而真正断网的连接会因为心跳消失被这里清掉，之后由手机端退避重连。
+     */
     private suspend fun keepAliveLoop() {
         while (true) {
-            delay(WS_PING_PERIOD_MILLIS)
-            if (System.currentTimeMillis() - lastActivityMillis.get() >= WS_TIMEOUT_MILLIS) {
-                runCatching { rejectAndClose("连接超时，已关闭") }
+            delay(config.webSocketHeartbeatIntervalMillis)
+            val idleMillis = controller.clock.nowMillis() - lastActivityMillis.get()
+            if (idleMillis >= config.webSocketHeartbeatTimeoutMillis) {
+                runCatching { rejectAndClose("连接心跳超时，已关闭", HEARTBEAT_CLOSE_CODE) }
                 break
             }
+            // 顺带发一帧原生 Ping，让还在但没发流的对端及时暴露 TCP 层断开。
             runCatching { session.send(Frame.Ping(ByteArray(0))) }
         }
     }

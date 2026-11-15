@@ -83,10 +83,18 @@ describe('classifyCloseEvent', () => {
     expect(result.message).toContain('新连接接管')
   })
 
-  it('1008 连接超时仍可重连', () => {
-    const result = classifyCloseEvent(1008, '连接超时，已关闭')
+  it('1001 心跳超时仍可重连', () => {
+    const result = classifyCloseEvent(1001, '连接心跳超时，已关闭')
     expect(result.kind).toBe('reconnect')
     expect(result.retry).toBe(true)
+    expect(result.message).toContain('心跳')
+  })
+
+  it('1013 连接数已满仍可重连', () => {
+    const result = classifyCloseEvent(1013, '未认证连接数过多，请稍后再试')
+    expect(result.kind).toBe('reconnect')
+    expect(result.retry).toBe(true)
+    expect(result.message).toContain('连接数已满')
   })
 
   it('普通断开进入重连', () => {

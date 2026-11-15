@@ -38,6 +38,14 @@ sealed interface ClientMessage {
     @SerialName("cancel")
     data object Cancel : ClientMessage
 
+    /**
+     * 连接心跳。浏览器无法发送原生 Ping 帧，只能由网页定期发这条轻量消息；
+     * 服务端只回 [ServerMessage.Pong] 并刷新活动时间，不进入业务处理。
+     */
+    @Serializable
+    @SerialName("ping")
+    data object Ping : ClientMessage
+
     /** 搜索影视仓。关键词由服务端再次校验长度和字符。 */
     @Serializable
     @SerialName("search")
@@ -272,6 +280,11 @@ sealed interface ServerMessage {
     @Serializable
     @SerialName("playback_state")
     data class PlaybackState(val state: PlaybackStateDto) : ServerMessage
+
+    /** 心跳应答。手机端据此判断连接是否仍然活着，见 [ClientMessage.Ping]。 */
+    @Serializable
+    @SerialName("pong")
+    data object Pong : ServerMessage
 }
 
 /** 屏幕坐标，单位为像素。 */

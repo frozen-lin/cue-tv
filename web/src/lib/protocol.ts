@@ -128,17 +128,26 @@ export function classifyCloseEvent(code: number, reason: string): CloseClassific
         message: '控制权已被新连接接管，本页已停止连接',
       }
     }
-    if (reason.includes('连接超时')) {
-      return {
-        kind: 'reconnect',
-        retry: true,
-        message: '连接超时，正在重连',
-      }
-    }
     return {
       kind: 'unauthorized',
       retry: false,
       message: '未被授权，请重新扫描电视上的二维码',
+    }
+  }
+  if (code === 1013) {
+    // 未认证连接配额已满：等别的连接释放槽位后即可连上，属于可重连。
+    return {
+      kind: 'reconnect',
+      retry: true,
+      message: '电视当前连接数已满，正在重试',
+    }
+  }
+  if (code === 1001 && reason.includes('心跳')) {
+    // 心跳没有应答：服务端或网络已把连接丢掉，重新建链即可，凭据仍然有效。
+    return {
+      kind: 'reconnect',
+      retry: true,
+      message: '连接心跳超时，正在重连',
     }
   }
   return { kind: 'reconnect', retry: true, message: '连接已断开，正在重连' }
@@ -483,6 +492,7 @@ export function describeServerMessageForLog(message: ServerMessage): string | nu
     case 'observation':
     case 'screenshot':
     case 'media_state':
+    case 'pong':
       return null
     default:
       return assertNeverServerMessage(message)

@@ -40,6 +40,9 @@
             "durationMs": 500,
             "reason": "搜索"
         },
+        "ping": {
+            "type": "ping"
+        },
         "play": {
             "type": "play",
             "keyword": "庆余年",
@@ -210,6 +213,9 @@
                 ],
                 "finalSource": "天堂影院"
             }
+        },
+        "pong": {
+            "type": "pong"
         },
         "question_request": {
             "type": "question_request",

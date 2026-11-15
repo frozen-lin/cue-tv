@@ -26,6 +26,7 @@ val clientMessageSamples: Map<KClass<out ClientMessage>, ClientMessage> = mapOf(
     ClientMessage.Confirm::class to ClientMessage.Confirm(id = "confirm-1", approved = true),
     ClientMessage.Answer::class to ClientMessage.Answer(id = "question-1", answer = "第一季"),
     ClientMessage.Cancel::class to ClientMessage.Cancel,
+    ClientMessage.Ping::class to ClientMessage.Ping,
     ClientMessage.Search::class to ClientMessage.Search(keyword = "庆余年"),
     ClientMessage.Play::class to ClientMessage.Play(
         keyword = "庆余年",
@@ -198,6 +199,7 @@ val serverMessageSamples: Map<KClass<out ServerMessage>, ServerMessage> = mapOf(
             finalSource = "天堂影院",
         ),
     ),
+    ServerMessage.Pong::class to ServerMessage.Pong,
 )
 
 /** 读取子类上的协议判别字段名；缺少注解视为协议定义错误。 */
