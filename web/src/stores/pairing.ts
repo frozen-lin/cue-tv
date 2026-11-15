@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import * as api from '../api/pairing'
+import * as api from '../api/pairingApi'
 import {
   clearPairedMark,
   markPaired,

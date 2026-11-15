@@ -5,8 +5,8 @@ const api = vi.hoisted(() => ({
   clearPairing: vi.fn(),
 }))
 
-vi.mock('../api/pairing', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/pairing')>()
+vi.mock('../api/pairingApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/pairingApi')>()
   return {
     ...actual,
     submitPairing: api.submitPairing,
