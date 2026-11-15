@@ -139,14 +139,18 @@ class MainActivity : Activity() {
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(1, 1))
             .build()
-        val entered = runCatching { enterPictureInPictureMode(params) }
-            .getOrElse {
-                Log.w(TAG, "进入画中画失败", it)
-                false
+        // 透明背景与窗口 flag 要等一帧才在 Surface 上生效；同一帧进入画中画，
+        // MiUI 的进入动画仍会截到二维码页，形成灰色圆角边框残影。
+        window.decorView.post {
+            val entered = runCatching { enterPictureInPictureMode(params) }
+                .getOrElse {
+                    Log.w(TAG, "进入画中画失败", it)
+                    false
+                }
+            if (!entered) {
+                pipEnteredAt = 0L
+                applyPipAppearance(false)
             }
-        if (!entered) {
-            pipEnteredAt = 0L
-            applyPipAppearance(false)
         }
     }
 
