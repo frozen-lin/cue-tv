@@ -32,3 +32,7 @@
 ### 2026-11-15 第 11 项通过
 
 在 MiTV-MTEQ0 对照验证：旧版进入画中画时 PiP 区域出现浅灰白块（467/14400 白色像素），新版（提交 `1edd606`，延迟一帧进入）完全透出底层画面（0 白色像素）。
+
+### 2026-11-15 关联多品牌兼容 feature
+
+真机补验中遇到品牌/型号差异（保活、无障碍入口、Shizuku）时，按 `.scratch/multi-brand-compat/compatibility-matrix.md` 记录，规格见 `.scratch/multi-brand-compat/spec.md`。本工单保持 `ready-for-human`，不因文档工单完成而关闭。

@@ -202,6 +202,15 @@ Shizuku 用于提供启动应用、注入按键、UI dump、截图和媒体状�
 - 第一版只保证 Android Chrome 的局域网网页体验。
 - MVP 已按已知限制归档；真机未验项的后续补验清单见 `.scratch/tv-real-device-followup/spec.md`。
 
+### 多品牌/型号兼容
+
+TV 端系统能力因品牌、型号和系统版本而异。App 不读取 `Build.MANUFACTURER` / `Build.MODEL`，也不维护厂商兼容档案，而是按能力接口与运行时探测工作：
+
+- 能力探测：运行时检测目标应用包名与版本、Shizuku 状态、无障碍服务连接和网络状态，汇总到 `RuntimeStatus`；检测到什么能力就用什么能力，探测失败则回退到下一通道。
+- 画中画保活：默认保活策略为画中画（`PIP`）。MIUI TV 拒绝第三方应用启动前台服务，因此用透明、不可触摸的画中画窗口保持进程可见（`oom_score_adj=100`）；前台服务仅预留枚举，未实现。
+- 无障碍启用三段回退：`canWrite` 时直接写安全设置（`DirectSecureSettingsEnabler`）；未授权但 Shizuku 就绪时经 Shizuku 写入（`ShizukuAccessibilityEnabler`）；两者都不可用时返回手动 adb 授权指引（`ManualGuidanceEnabler`）。
+- 已知品牌差异只记在 `.scratch/multi-brand-compat/compatibility-matrix.md`；新增品牌/型号时只补矩阵条目或新增策略实现，不改通用层分支。
+
 ## 9. 电视恢复后的真机验证清单
 
 按顺序执行；每项记录结果、耗时和失败原因。任何一项未执行时不要勾选。
