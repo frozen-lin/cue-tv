@@ -6,7 +6,7 @@
 
 **Status:** ready-for-human
 
-- [x] 坏源黑屏后不自动换源：失败提示明确说明未自动换源，`attemptedSources` 为空，不点击其他来源。
+- [ ] 坏源黑屏后不自动换源：失败提示明确说明未自动换源，`attemptedSources` 为空，不点击其他来源。
 - [ ] VIP/登录源跳过：不点击购买或登录按钮。
 - [ ] 广告/更新/评分弹窗：只点击白名单按钮。
 - [ ] 确认层“允许”路径：后台或画中画时焦点正确，允许后只执行一次。
@@ -36,3 +36,7 @@
 ### 2026-11-15 关联多品牌兼容 feature
 
 真机补验中遇到品牌/型号差异（保活、无障碍入口、Shizuku）时，按 `.scratch/multi-brand-compat/compatibility-matrix.md` 记录，规格见 `.scratch/multi-brand-compat/spec.md`。本工单保持 `ready-for-human`，不因文档工单完成而关闭。
+
+### 2026-11-15 第 1 项回退为待补验
+
+代码决策已完成（自动换源停用、失败提示与 `attemptedSources` 口径已在实现与单测中固定），但真机补验尚未发生，`docs/REAL-DEVICE-VERIFICATION.md` 的 B7/B8 仍为「部分、未触发」，故第 1 项取消勾选，待人工真机执行后回填。

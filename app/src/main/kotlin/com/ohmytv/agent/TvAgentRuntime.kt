@@ -60,7 +60,7 @@ import com.ohmytv.core.settings.ProfileBackedSettingsRepository
 import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.AccessibilityEnabler
-import com.ohmytv.core.status.AccessibilityEnablerSelector
+import com.ohmytv.core.status.SelectingAccessibilityEnabler
 import com.ohmytv.core.status.KeepAliveStrategy
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
@@ -307,10 +307,10 @@ object TvAgentRuntime {
             TvAccessibilityService::class.java.name,
         ).flattenToString()
         val secureSettings = AndroidSecureSettings(appContext)
-        // 三种启用方式都构造出来，由纯逻辑选择器按 canWrite → Shizuku ready → Manual 决定实际执行者。
-        val accessibilityEnabler = AccessibilityEnablerSelector.select(
-            canWrite = secureSettings.canWrite(),
-            shizukuState = monitor.state.value,
+        // 三种启用方式都构造出来，每次点击「一键开启」都按当前 canWrite 与 Shizuku 状态重新选择执行者。
+        val accessibilityEnabler = SelectingAccessibilityEnabler(
+            canWriteProvider = secureSettings::canWrite,
+            shizukuStateProvider = { monitor.state.value },
             direct = DirectSecureSettingsEnabler(
                 componentName = componentName,
                 secureSettings = secureSettings,

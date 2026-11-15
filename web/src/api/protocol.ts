@@ -118,6 +118,7 @@ export interface PlaybackStateDto {
 export interface RuntimeStatusDto {
   shizukuState?: string | null
   accessibilityEnabled: boolean
+  keepAliveMode?: string | null
   targetAppDetected: boolean
   targetAppPackageName?: string | null
   targetAppVersion?: string | null

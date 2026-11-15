@@ -275,6 +275,7 @@ class ConfigCommandTest {
             RuntimeStatus(
                 shizukuState = "not_running",
                 accessibilityEnabled = true,
+                keepAliveMode = "pip",
                 targetAppDetected = true,
                 targetAppPackageName = "com.huawei.himovceie",
                 targetAppVersion = "5.0.46",
@@ -300,6 +301,8 @@ class ConfigCommandTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = response.bodyAsText()
         assertTrue(body.contains("not_running"))
+        assertTrue(body.contains("keepAliveMode"))
+        assertTrue(body.contains("pip"))
         assertTrue(body.contains("com.huawei.himovceie"))
         assertTrue(body.contains("5.0.46"))
         assertTrue(body.contains("192.168.1.5"))

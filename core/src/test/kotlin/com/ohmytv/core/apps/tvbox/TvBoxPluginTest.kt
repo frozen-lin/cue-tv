@@ -49,4 +49,12 @@ class TvBoxPluginTest {
         )
         assertEquals("tv", plugin.icon)
     }
+
+    @Test
+    fun `操作指南说明黑屏不自动换源`() {
+        val guide = TvBoxPlugin().guide
+
+        assertTrue(guide.contains("黑屏不自动换源"), "操作指南应说明黑屏不自动换源，实际：$guide")
+        assertFalse(guide.contains("黑屏会自动换源"), "操作指南不应再声称黑屏会自动换源")
+    }
 }

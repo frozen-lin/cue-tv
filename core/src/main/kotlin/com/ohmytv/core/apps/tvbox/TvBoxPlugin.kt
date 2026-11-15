@@ -48,7 +48,7 @@ class TvBoxPlugin : TvAppPlugin {
         - 搜索优先调用 search 工具（远程接口），失败会自动回退界面搜索。
         - 起播使用 play 工具，cardNodeId 只在刚观测到搜索结果时有效，
           提示过期后改用 keyword 重新搜索。
-        - 换源跳过 VIP、会员、登录、购买来源；黑屏会自动换源。
+        - 换源跳过 VIP、会员、登录、购买来源；黑屏不自动换源，请手动切换来源。
         - 追加指令（下一集、换源、暂停）优先复用上一轮片名，
           直接调用 play、switch_source 或 playback_action。
     """.trim()
