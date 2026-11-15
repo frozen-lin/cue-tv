@@ -32,13 +32,13 @@ function presetsIn(group: string) {
         >
           <ChevronLeft :size="20" :stroke-width="1.8" aria-hidden="true" />
         </button>
-        <h1 class="text-[15px] font-semibold">选择厂商</h1>
+        <h1 class="text-[16px] font-semibold">选择厂商</h1>
       </div>
     </header>
 
     <main class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[480px] px-4 pt-4 pb-8">
-        <p class="text-[13px] leading-relaxed text-faint">
+        <p class="text-[14px] leading-relaxed text-muted">
           选一个预设，端点会自动填好；模型可以从厂商接口拉取。
         </p>
 

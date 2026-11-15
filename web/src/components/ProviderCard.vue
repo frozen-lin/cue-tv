@@ -15,12 +15,12 @@ defineEmits<{
 <template>
   <button
     type="button"
-    class="flex w-full items-center gap-3 rounded-card bg-surface p-4 text-left transition-colors hover:bg-[#181818]"
+    class="flex w-full items-center gap-3 rounded-card bg-surface p-4 text-left transition-colors hover:bg-hover"
     @click="$emit('select')"
   >
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <span class="text-[15px] font-semibold">{{ preset.name }}</span>
+        <span class="text-[16px] font-semibold">{{ preset.name }}</span>
         <span
           v-if="preset.local"
           class="shrink-0 rounded-control border border-control px-1.5 py-0.5 text-[12px] leading-none text-faint"
@@ -28,10 +28,10 @@ defineEmits<{
           本地
         </span>
       </div>
-      <p class="mt-1 truncate text-[13px] text-faint">
+      <p class="mt-1 truncate text-[12px] text-faint">
         {{ preset.endpoint ? endpointHost(preset.endpoint) : '手动填写端点' }}
       </p>
-      <p v-if="preset.recommendedModel" class="mt-1 truncate text-[13px] text-muted">
+      <p v-if="preset.recommendedModel" class="mt-1 truncate text-[12px] text-muted">
         推荐 {{ preset.recommendedModel }}
       </p>
     </div>

@@ -234,14 +234,14 @@ function requestDelete() {
         >
           <ChevronLeft :size="20" :stroke-width="1.8" aria-hidden="true" />
         </button>
-        <h1 class="text-[15px] font-semibold">{{ isEdit ? '编辑档案' : '新增档案' }}</h1>
+        <h1 class="text-[16px] font-semibold">{{ isEdit ? '编辑档案' : '新增档案' }}</h1>
       </div>
     </header>
 
     <main class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[480px] px-4 pt-4 pb-6">
         <section class="mt-4">
-          <label for="profile-name" class="text-[13px] text-faint">档案名</label>
+          <label for="profile-name" class="text-[12px] text-faint">档案名</label>
           <input
             id="profile-name"
             v-model="name"
@@ -249,7 +249,7 @@ function requestDelete() {
             maxlength="60"
             autocomplete="off"
             spellcheck="false"
-            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
           />
           <p v-if="errors.name" class="mt-1 text-[12px] text-negative">{{ errors.name }}</p>
           <div class="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-faint">
@@ -269,7 +269,7 @@ function requestDelete() {
         </section>
 
         <section class="mt-6">
-          <label for="profile-endpoint" class="text-[13px] text-faint">端点 base_url</label>
+          <label for="profile-endpoint" class="text-[12px] text-faint">端点 base_url</label>
           <input
             id="profile-endpoint"
             v-model="endpoint"
@@ -279,7 +279,7 @@ function requestDelete() {
             autocapitalize="off"
             spellcheck="false"
             placeholder="https://api.deepseek.com/v1"
-            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
           />
           <p v-if="errors.endpoint" class="mt-1 text-[12px] text-negative">
             {{ errors.endpoint }}
@@ -288,7 +288,7 @@ function requestDelete() {
             OpenAI 兼容地址，按厂商文档填写
           </p>
 
-          <label for="profile-key" class="mt-4 block text-[13px] text-faint">API Key</label>
+          <label for="profile-key" class="mt-4 block text-[12px] text-faint">API Key</label>
           <input
             id="profile-key"
             v-model="apiKey"
@@ -298,7 +298,7 @@ function requestDelete() {
             autocapitalize="off"
             spellcheck="false"
             :placeholder="keyPlaceholder"
-            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+            class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
           />
           <p v-if="errors.apiKey" class="mt-1 text-[12px] text-negative">
             {{ errors.apiKey }}
@@ -329,7 +329,7 @@ function requestDelete() {
             <h2 class="text-[14px] font-medium text-muted">连接测试</h2>
             <button
               type="button"
-              class="flex h-9 items-center gap-1.5 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
+              class="flex h-9 items-center gap-1.5 rounded-control border border-control px-3 text-[14px] text-muted hover:text-ink disabled:opacity-40"
               :disabled="testing"
               @click="runTest"
             >
@@ -345,8 +345,8 @@ function requestDelete() {
           </div>
           <p
             v-if="testResult"
-            class="mt-2 flex items-center gap-2 text-[13px]"
-            :class="testResult.success ? 'text-accent' : 'text-negative'"
+            class="mt-2 flex items-center gap-2 text-[14px]"
+            :class="testResult.success ? 'text-positive' : 'text-negative'"
           >
             <StatusDot :level="testResult.success ? 'ok' : 'error'" />
             {{ testResult.message }}
@@ -356,7 +356,7 @@ function requestDelete() {
         <section v-if="isEdit" class="mt-8 border-t border-rule pt-4">
           <button
             type="button"
-            class="text-[13px] text-negative hover:underline"
+            class="text-[14px] text-negative hover:underline"
             @click="requestDelete"
           >
             删除这份档案
@@ -370,7 +370,7 @@ function requestDelete() {
         <p
           v-if="errors.form"
           role="alert"
-          class="mb-2 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+          class="mb-2 rounded-card bg-negative-tint px-3 py-2 text-[14px] text-negative"
         >
           {{ errors.form }}
         </p>

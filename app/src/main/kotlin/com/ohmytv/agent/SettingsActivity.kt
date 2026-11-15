@@ -380,15 +380,16 @@ class SettingsActivity : Activity() {
     ).toInt()
 
     private companion object {
-        val COLOR_BACKGROUND: Int = Color.parseColor("#0D1117")
-        val COLOR_PANEL: Int = Color.parseColor("#161B22")
-        val COLOR_INPUT: Int = Color.parseColor("#0B0F14")
-        val COLOR_BORDER: Int = Color.parseColor("#30363D")
-        val COLOR_MUTED: Int = Color.parseColor("#8B949E")
-        val COLOR_INFO: Int = Color.parseColor("#58A6FF")
-        val COLOR_OK: Int = Color.parseColor("#3FB950")
-        val COLOR_WARN: Int = Color.parseColor("#D29922")
-        val COLOR_ERROR: Int = Color.parseColor("#F85149")
-        val COLOR_BUTTON: Int = Color.parseColor("#21262D")
+        // 配色与手机网页（web/src/style.css）的 true-black-flat token 保持一致。
+        val COLOR_BACKGROUND: Int = Color.parseColor("#000000")
+        val COLOR_PANEL: Int = Color.parseColor("#111111")
+        val COLOR_INPUT: Int = Color.parseColor("#000000")
+        val COLOR_BORDER: Int = Color.parseColor("#444444")
+        val COLOR_MUTED: Int = Color.parseColor("#B4B4B4")
+        val COLOR_INFO: Int = Color.parseColor("#4CB3F0")
+        val COLOR_OK: Int = Color.parseColor("#3FC07A")
+        val COLOR_WARN: Int = Color.parseColor("#E5A93B")
+        val COLOR_ERROR: Int = Color.parseColor("#E5484D")
+        val COLOR_BUTTON: Int = Color.parseColor("#2A2A2A")
     }
 }

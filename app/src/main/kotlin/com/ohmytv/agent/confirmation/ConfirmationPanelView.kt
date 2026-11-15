@@ -36,7 +36,7 @@ internal class ConfirmationPanelView(
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        setBackgroundColor(Color.argb(235, 13, 17, 23))
+        setBackgroundColor(Color.argb(235, 0, 0, 0))
         setPadding(dp(64), dp(40), dp(64), dp(40))
         isFocusable = true
         isFocusableInTouchMode = true
@@ -160,9 +160,11 @@ internal class ConfirmationPanelView(
     ).toInt()
 
     private companion object {
-        val COLOR_MUTED: Int = Color.parseColor("#C9D1D9")
-        val COLOR_INFO: Int = Color.parseColor("#58A6FF")
-        val COLOR_WARN: Int = Color.parseColor("#D29922")
+        // 配色与手机网页（web/src/style.css）保持一致；拒绝/允许两个按钮保留深色底配白字，
+        // 是 10 尺 UI 焦点可见性的需要，不并入浅色状态色。
+        val COLOR_MUTED: Int = Color.parseColor("#B4B4B4")
+        val COLOR_INFO: Int = Color.parseColor("#4CB3F0")
+        val COLOR_WARN: Int = Color.parseColor("#E5A93B")
         val COLOR_DENY: Int = Color.parseColor("#8B3A3A")
         val COLOR_APPROVE: Int = Color.parseColor("#2E7D32")
     }

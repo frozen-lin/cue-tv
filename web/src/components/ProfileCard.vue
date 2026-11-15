@@ -13,15 +13,15 @@ defineEmits<{
 </script>
 
 <template>
-  <article class="rounded-card p-4" :class="profile.active ? 'bg-[#1a1a1a]' : 'bg-surface'">
+  <article class="rounded-card p-4" :class="profile.active ? 'bg-active' : 'bg-surface'">
     <button type="button" class="block w-full text-left" @click="$emit('activate')">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <h3 class="truncate text-[15px] font-semibold">{{ profile.name }}</h3>
+          <h3 class="truncate text-[16px] font-semibold">{{ profile.name }}</h3>
           <p class="mt-1 truncate text-[14px] text-muted">
             {{ providerName }} · {{ profile.model }}
           </p>
-          <p class="mt-1 truncate text-[13px] text-faint">{{ profile.endpoint }}</p>
+          <p class="mt-1 truncate text-[12px] text-faint">{{ profile.endpoint }}</p>
         </div>
         <span
           v-if="profile.active"
@@ -39,7 +39,7 @@ defineEmits<{
       </span>
       <button
         type="button"
-        class="shrink-0 text-[13px] text-muted hover:text-ink"
+        class="shrink-0 text-[14px] text-muted hover:text-ink"
         @click="$emit('edit')"
       >
         编辑

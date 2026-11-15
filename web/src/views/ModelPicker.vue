@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
       </div>
       <button
         type="button"
-        class="flex h-9 shrink-0 items-center gap-1.5 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
+        class="flex h-9 shrink-0 items-center gap-1.5 rounded-control border border-control px-3 text-[14px] text-muted hover:text-ink disabled:opacity-40"
         :disabled="fetching || !canFetch"
         @click="loadModels(true)"
       >
@@ -225,16 +225,16 @@ onBeforeUnmount(() => {
 
     <p
       v-if="fetchError"
-      class="mt-3 rounded-[12px] bg-[#2c1a20] px-3 py-2 text-[13px] text-negative"
+      class="mt-3 rounded-card bg-negative-tint px-3 py-2 text-[14px] text-negative"
     >
       {{ fetchError }}
     </p>
 
-    <p v-if="fetching && !models.length" class="mt-3 text-[13px] text-faint">正在拉取模型…</p>
+    <p v-if="fetching && !models.length" class="mt-3 text-[12px] text-faint">正在拉取模型…</p>
 
     <p
       v-else-if="!models.length && !fetchError"
-      class="mt-3 text-[13px] text-faint"
+      class="mt-3 text-[12px] text-faint"
     >
       {{ canFetch ? '还没有模型，点右上角拉取' : '端点或 Key 准备好后会自动拉取' }}
     </p>
@@ -247,7 +247,7 @@ onBeforeUnmount(() => {
           type="search"
           placeholder="筛选模型"
           aria-label="筛选模型"
-          class="h-full min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-faint focus:outline-none"
+          class="h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink placeholder:text-faint focus:outline-none"
         />
       </div>
 
@@ -269,13 +269,13 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <p v-if="!filteredModels.length" class="mt-3 text-[13px] text-faint">
+      <p v-if="!filteredModels.length" class="mt-3 text-[12px] text-faint">
         没有匹配的模型
       </p>
 
       <div class="mt-3 flex items-center justify-between gap-3">
         <div>
-          <p class="text-[13px] text-muted">显示全部模型</p>
+          <p class="text-[14px] text-muted">显示全部模型</p>
           <p class="mt-0.5 text-[12px] text-faint">包含向量、语音等非对话模型</p>
         </div>
         <button
@@ -299,20 +299,20 @@ onBeforeUnmount(() => {
       <button
         v-if="!usingManual"
         type="button"
-        class="text-[13px] text-muted hover:text-ink"
+        class="text-[14px] text-muted hover:text-ink"
         @click="usingManual = true"
       >
         手动输入模型名
       </button>
       <div v-else>
-        <label for="manual-model" class="text-[13px] text-faint">模型名</label>
+        <label for="manual-model" class="text-[12px] text-faint">模型名</label>
         <input
           id="manual-model"
           :value="modelValue"
           type="text"
           placeholder="例如：deepseek-chat"
           maxlength="200"
-          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[14px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
+          class="mt-2 h-11 w-full rounded-[12px] border border-control bg-surface px-3 text-[16px] text-ink placeholder:text-faint focus:border-muted focus:outline-none"
           @input="onManualInput"
         />
       </div>

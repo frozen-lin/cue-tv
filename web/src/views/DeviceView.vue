@@ -1,28 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   Accessibility,
-  Activity,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Camera,
+  ChevronRight,
   Circle,
   CornerDownLeft,
-  Eye,
   Home,
-  ListTree,
   Pause,
-  Play,
   RefreshCw,
   VolumeX,
   Volume2,
 } from 'lucide-vue-next'
 import StatusDot from '../components/StatusDot.vue'
+import DebugView from './DebugView.vue'
 import { useApp } from '../stores/app'
 import { formatRelative } from '../lib/time'
-import type { UiNodeDto } from '../api/protocol'
 
 const {
   connected,
@@ -41,20 +37,10 @@ const {
   canControlDevice,
   agentRunning,
   actionNotice,
-  screenshot,
-  observation,
-  mediaText,
   deviceAction,
-  tapNode,
 } = useApp()
 
-const diagnostics = [
-  { id: 'launch', label: '启动目标应用', icon: Play, capability: 'launchApp' },
-  { id: 'observe', label: '读取界面', icon: Eye, capability: 'observe' },
-  { id: 'screenshot', label: '截图', icon: Camera, capability: 'screenshot' },
-  { id: 'dump', label: 'UI dump', icon: ListTree, capability: 'dumpUi' },
-  { id: 'media', label: '媒体状态', icon: Activity, capability: 'mediaState' },
-] as const
+const showDebug = ref(false)
 
 const SHIZUKU_LABELS: Record<string, string> = {
   detecting: '检测中',
@@ -98,53 +84,9 @@ const capabilityNames = computed(() => {
   return names
 })
 
-const screenshotSrc = computed(() => {
-  const shot = screenshot.value
-  if (!shot?.dataBase64) {
-    return ''
-  }
-  return `data:${shot.mimeType || 'image/png'};base64,${shot.dataBase64}`
-})
-
-const screenshotNote = computed(() => {
-  const shot = screenshot.value
-  if (!shot) {
-    return ''
-  }
-  if (shot.error) {
-    return `截图失败：${shot.error}`
-  }
-  if (!shot.dataBase64) {
-    return '没有获取到截图'
-  }
-  return shot.isBlack
-    ? '截图已获取；当前画面可能黑屏，常见于 Surface 渲染的视频源'
-    : '截图已获取'
-})
-
 function refreshAll() {
   void refreshRuntimeStatus()
   refreshDeviceStatus()
-}
-
-function nodeLabel(node: UiNodeDto): string {
-  return node.text || node.contentDescription || node.className || '(无文本)'
-}
-
-function nodeMeta(node: UiNodeDto): string {
-  const parts: string[] = []
-  if (node.resourceId) parts.push(node.resourceId)
-  if (node.className) parts.push(node.className)
-  parts.push(
-    `[${node.bounds.left},${node.bounds.top}][${node.bounds.right},${node.bounds.bottom}]`,
-  )
-  parts.push(`id=${node.nodeId}`)
-  if (node.focused) parts.push('已聚焦')
-  return parts.join(' · ')
-}
-
-function nodeIndent(node: UiNodeDto): string {
-  return `${Math.min(node.depth, 12) * 14 + 10}px`
 }
 </script>
 
@@ -152,12 +94,12 @@ function nodeIndent(node: UiNodeDto): string {
   <div>
     <div class="mb-4">
       <h1 class="text-[20px] font-semibold">设备</h1>
-      <p class="mt-1 text-[14px] text-faint">查看状态，直接控制电视</p>
+      <p class="mt-1 text-[14px] text-muted">查看状态，直接控制电视</p>
     </div>
 
     <p
       v-if="!connected"
-      class="mb-3 rounded-card bg-[#1a1510] px-4 py-3 text-[13px] text-warning"
+      class="mb-3 rounded-card bg-warning-tint px-4 py-3 text-[14px] text-warning"
     >
       连接断开，设备状态和控制暂不可用。请等待自动重连。
     </p>
@@ -167,7 +109,7 @@ function nodeIndent(node: UiNodeDto): string {
         <h2 class="text-[16px] font-semibold">运行状态</h2>
         <button
           type="button"
-          class="flex h-9 items-center gap-1.5 rounded-control border border-control px-3 text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-9 items-center gap-1.5 rounded-control border border-control px-3 text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="runtimeLoading || !connected"
           @click="refreshAll"
         >
@@ -181,7 +123,7 @@ function nodeIndent(node: UiNodeDto): string {
         </button>
       </div>
 
-      <div v-if="runtimeLoading && !runtimeItems.length" class="mt-3 flex items-center gap-2 text-[13px] text-faint">
+      <div v-if="runtimeLoading && !runtimeItems.length" class="mt-3 flex items-center gap-2 text-[12px] text-faint">
         <RefreshCw :size="14" :stroke-width="1.8" class="animate-spin" aria-hidden="true" />
         正在读取设备状态
       </div>
@@ -199,11 +141,11 @@ function nodeIndent(node: UiNodeDto): string {
         </div>
       </div>
 
-      <p v-else class="mt-3 text-[13px] text-faint">
+      <p v-else class="mt-3 text-[12px] text-faint">
         尚未读取到状态，连接建立后会自动刷新。
       </p>
 
-      <p v-if="runtimeError" class="mt-2 whitespace-pre-line text-[13px] text-negative">
+      <p v-if="runtimeError" class="mt-2 whitespace-pre-line text-[14px] text-negative">
         {{ runtimeError }}
       </p>
       <p v-else-if="runtimeUpdatedAt" class="mt-2 text-[12px] text-faint">
@@ -221,12 +163,12 @@ function nodeIndent(node: UiNodeDto): string {
           {{ accessibilityEnabled ? '已启用' : '未启用' }}
         </span>
       </div>
-      <p class="mt-2 text-[13px] text-faint">
+      <p class="mt-2 text-[14px] text-muted">
         电视重启后无障碍可能被系统关闭。点击下方按钮重新启用，优先直接写入安全设置，未授权时回退 Shizuku。
       </p>
       <button
         type="button"
-        class="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+        class="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
         :disabled="!connected"
         @click="requestAccessibilityEnable"
       >
@@ -235,7 +177,7 @@ function nodeIndent(node: UiNodeDto): string {
       </button>
       <p
         v-if="accessibilityNotice"
-        class="mt-2 whitespace-pre-line text-[13px]"
+        class="mt-2 whitespace-pre-line text-[14px]"
         :class="{
           'text-positive': accessibilityNotice.level === 'ok',
           'text-negative': accessibilityNotice.level === 'error',
@@ -249,13 +191,13 @@ function nodeIndent(node: UiNodeDto): string {
 
     <section class="mt-4 rounded-card bg-surface p-4">
       <h2 class="text-[16px] font-semibold">手机 App</h2>
-      <p class="mt-2 text-[13px] text-faint">
+      <p class="mt-2 text-[14px] text-muted">
         安装手机 App 后可用麦克风按钮语音输入；未安装时用输入法语音键。
       </p>
       <a
         href="/app.apk"
         download="cue-phone.apk"
-        class="mt-3 flex h-11 items-center justify-center rounded-control border border-control text-[13px] text-muted hover:text-ink"
+        class="mt-3 flex h-11 items-center justify-center rounded-control border border-control text-[14px] text-muted hover:text-ink"
       >
         下载手机 App
       </a>
@@ -272,27 +214,27 @@ function nodeIndent(node: UiNodeDto): string {
         </span>
       </div>
 
-      <p v-if="deviceStatus" class="mt-2 text-[13px] text-muted">
+      <p v-if="deviceStatus" class="mt-2 text-[12px] text-muted">
         {{ channelLabel }}{{ deviceStatus.message ? `：${deviceStatus.message}` : '' }}
       </p>
-      <p v-else class="mt-2 text-[13px] text-faint">尚未读取控制通道状态。</p>
+      <p v-else class="mt-2 text-[12px] text-faint">尚未读取控制通道状态。</p>
 
-      <p v-if="shizukuLabel" class="mt-1 text-[13px] text-faint">
+      <p v-if="shizukuLabel" class="mt-1 text-[12px] text-faint">
         Shizuku 状态：{{ shizukuLabel }}
       </p>
-      <p v-if="capabilityNames.length" class="mt-1 text-[13px] text-faint">
+      <p v-if="capabilityNames.length" class="mt-1 text-[12px] text-faint">
         当前能力：{{ capabilityNames.join('、') }}
       </p>
-      <p v-if="deviceStatus?.activationHint" class="mt-2 whitespace-pre-line text-[13px] text-warning">
+      <p v-if="deviceStatus?.activationHint" class="mt-2 whitespace-pre-line text-[14px] text-warning">
         {{ deviceStatus.activationHint }}
       </p>
-      <p v-if="agentRunning" class="mt-2 text-[13px] text-warning">
+      <p v-if="agentRunning" class="mt-2 text-[14px] text-warning">
         Agent 任务进行中，设备控制暂时禁用。
       </p>
 
       <p
         v-if="actionNotice"
-        class="mt-2 text-[13px]"
+        class="mt-2 text-[14px]"
         :class="{
           'text-positive': actionNotice.level === 'ok',
           'text-negative': actionNotice.level === 'error',
@@ -367,7 +309,7 @@ function nodeIndent(node: UiNodeDto): string {
       <div class="mt-4 grid grid-cols-3 gap-2">
         <button
           type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || !capabilities.pressKey"
           @click="deviceAction('back')"
         >
@@ -376,7 +318,7 @@ function nodeIndent(node: UiNodeDto): string {
         </button>
         <button
           type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || !capabilities.pressKey"
           @click="deviceAction('home')"
         >
@@ -385,7 +327,7 @@ function nodeIndent(node: UiNodeDto): string {
         </button>
         <button
           type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || !capabilities.pressKey"
           @click="deviceAction('playpause')"
         >
@@ -397,7 +339,7 @@ function nodeIndent(node: UiNodeDto): string {
       <div class="mt-2 grid grid-cols-2 gap-2">
         <button
           type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || !capabilities.pressKey"
           @click="deviceAction('volup')"
         >
@@ -406,7 +348,7 @@ function nodeIndent(node: UiNodeDto): string {
         </button>
         <button
           type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
+          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[14px] text-muted hover:text-ink disabled:opacity-40"
           :disabled="!canControlDevice || !capabilities.pressKey"
           @click="deviceAction('voldown')"
         >
@@ -416,86 +358,21 @@ function nodeIndent(node: UiNodeDto): string {
       </div>
     </section>
 
-    <section class="mt-4 rounded-card bg-surface p-4">
-      <h2 class="text-[16px] font-semibold">诊断</h2>
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <button
-          v-for="item in diagnostics"
-          :key="item.id"
-          type="button"
-          class="flex h-11 items-center justify-center gap-1.5 rounded-control border border-control text-[13px] text-muted hover:text-ink disabled:opacity-40"
-          :disabled="!canControlDevice || !capabilities[item.capability]"
-          @click="deviceAction(item.id)"
-        >
-          <component :is="item.icon" :size="14" :stroke-width="1.8" aria-hidden="true" />
-          {{ item.label }}
-        </button>
-      </div>
-    </section>
-
-    <section class="mt-4 rounded-card bg-surface p-4">
-      <h2 class="text-[16px] font-semibold">媒体状态</h2>
-      <p v-if="mediaText" class="mt-2 text-[13px] text-muted">{{ mediaText }}</p>
-      <p v-else class="mt-2 text-[13px] text-faint">尚未读取媒体状态。</p>
-    </section>
-
-    <section class="mt-4 rounded-card bg-surface p-4">
-      <h2 class="text-[16px] font-semibold">截图</h2>
-      <template v-if="screenshot">
-        <p class="mt-2 text-[13px] text-faint">{{ screenshotNote }}</p>
-        <img
-          v-if="screenshotSrc"
-          :src="screenshotSrc"
-          alt="电视截图"
-          class="mt-3 w-full rounded-[12px] border border-control"
-        />
-      </template>
-      <p v-else class="mt-2 text-[13px] text-faint">尚未获取截图。</p>
-    </section>
-
-    <section class="mt-4 rounded-card bg-surface p-4">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="text-[16px] font-semibold">界面节点</h2>
-        <span v-if="observation" class="text-[12px] text-faint">
-          {{ observation.nodes.length }} 个节点
+    <section class="mt-4 rounded-card bg-surface p-4 transition-colors hover:bg-hover">
+      <button
+        type="button"
+        class="flex w-full items-center justify-between gap-3 text-left"
+        aria-label="进入调试"
+        @click="showDebug = true"
+      >
+        <span class="min-w-0">
+          <h2 class="text-[16px] font-semibold">调试</h2>
+          <span class="mt-1 block text-[12px] text-faint">诊断、媒体状态、截图、界面节点</span>
         </span>
-      </div>
-
-      <p v-if="observation?.error" class="mt-2 whitespace-pre-line text-[13px] text-negative">
-        {{ observation.error }}
-      </p>
-      <ul v-else-if="observation?.nodes.length" class="mt-3 max-h-[360px] overflow-y-auto">
-        <li
-          v-for="node in observation.nodes"
-          :key="node.nodeId"
-          class="border-b border-rule py-2 last:border-b-0"
-          :style="{ paddingLeft: nodeIndent(node) }"
-        >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="truncate text-[13px] text-ink">{{ nodeLabel(node) }}</p>
-              <p class="mt-0.5 break-all text-[11px] text-faint">{{ nodeMeta(node) }}</p>
-            </div>
-            <button
-              v-if="node.clickable"
-              type="button"
-              class="shrink-0 rounded-control border border-control px-2 py-1 text-[12px] text-muted hover:text-ink disabled:opacity-40"
-              :disabled="!canControlDevice || !capabilities.tap"
-              @click="tapNode(node)"
-            >
-              点击
-            </button>
-          </div>
-        </li>
-      </ul>
-      <p v-else-if="observation" class="mt-2 text-[13px] text-faint">
-        当前界面没有可读节点。
-      </p>
-      <p v-else class="mt-2 text-[13px] text-faint">尚未读取界面节点。</p>
-
-      <p v-if="observation?.truncated" class="mt-2 text-[12px] text-faint">
-        节点过多，已截断显示。
-      </p>
+        <ChevronRight :size="16" :stroke-width="1.6" class="shrink-0 text-faint" aria-hidden="true" />
+      </button>
     </section>
+
+    <DebugView v-if="showDebug" @back="showDebug = false" />
   </div>
 </template>
