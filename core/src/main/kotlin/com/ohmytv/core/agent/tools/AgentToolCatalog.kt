@@ -40,7 +40,7 @@ object AgentToolCatalog {
         AgentToolDefinition(ScreenshotTool.SPEC) { ScreenshotTool(it.device, it.vision) },
         AgentToolDefinition(MediaStateTool.SPEC) { MediaStateTool(it.device) },
         AgentToolDefinition(AskUserTool.SPEC) { AskUserTool(it.questionGate) },
-        AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.activePlugin) },
+        AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.activePlugin, it.device) },
         AgentToolDefinition(FinishTool.SPEC) { FinishTool(it.lastPlayback, it.device, it.launches) },
         AgentToolDefinition(FailTool.SPEC) { FailTool() },
     )

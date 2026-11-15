@@ -35,8 +35,11 @@ class PluginToolExposureTest {
             listOf { AgentToolDefinition(FakePluginTool().spec) { FakePluginTool() } }
     }
 
-    private fun context(plugin: TvAppPlugin?) = AgentToolContext(
-        device = StubDevice(),
+    private fun context(
+        plugin: TvAppPlugin?,
+        device: StubDevice = StubDevice(),
+    ) = AgentToolContext(
+        device = device,
         activePlugin = plugin,
     )
 
@@ -87,6 +90,17 @@ class PluginToolExposureTest {
 
         assertFalse(result.success)
         assertTrue(result.summary.contains("没有已激活的应用插件"))
+    }
+
+    @Test
+    fun `app_guide 在前台是其他应用时返回通用说明`() = runTest {
+        val device = StubDevice(foregroundPackageValue = "com.other.app")
+        val registry = AgentToolRegistry.create(context(FakePlugin(), device))
+        val result = registry.execute(toolCall("app_guide"), observation())
+
+        assertTrue(result.success)
+        assertTrue(result.summary.contains("不是假应用"))
+        assertTrue(result.summary.contains("通用界面"))
     }
 
     @Test

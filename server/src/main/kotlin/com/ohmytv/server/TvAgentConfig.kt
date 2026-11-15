@@ -40,7 +40,7 @@ data class TvAgentConfig(
     val fastForwardSupported: Boolean? = null,
     val agentMaxSteps: Int = 30,
     val agentTimeoutMillis: Long = 300_000L,
-    val agentLlmTimeoutMillis: Long = 30_000L,
+    val agentLlmTimeoutMillis: Long = 60_000L,
     val agentMaxConsecutiveNoChange: Int = 3,
     val agentMaxConsecutiveFailure: Int = 3,
     val agentConfirmationTimeoutMillis: Long = 15_000L,

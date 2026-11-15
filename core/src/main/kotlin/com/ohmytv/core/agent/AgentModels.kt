@@ -20,7 +20,8 @@ data class AgentConfig(
     val maxConsecutiveFailure: Int = 3,
     val maxObservationHistory: Int = 8,
     val maxTurns: Int = 6,
-    val llmTimeoutMs: Long = 30_000L,
+    /** 推理模型单步耗时更长，超时需留足思考与工具调用时间。 */
+    val llmTimeoutMs: Long = 60_000L,
     val confirmationTimeoutMs: Long = 15_000L,
     val plannerEnabled: Boolean = true,
     val notetakerEnabled: Boolean = false,

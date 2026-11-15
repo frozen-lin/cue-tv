@@ -23,6 +23,9 @@ internal class StepPostProcessor(
         val launchWithoutObservation = call.name == LAUNCH_APP_NAME &&
             context.observation == null &&
             result.observation == null
+        // 启动类动作已由工具校验前台包名：动作后界面读不到时不判动作失败，
+        // 部分电视应用首页是 Surface 渲染，dump 不到节点属正常现象。
+        val launchSucceeded = call.name == LAUNCH_APP_NAME && result.success
 
         val after: Observation
         val afterMedia: MediaState?
@@ -41,14 +44,18 @@ internal class StepPostProcessor(
                 ?: context.observation?.copy(error = "动作后读取界面失败")
                 ?: Observation(error = "动作后读取界面失败")
             afterMedia = result.mediaState ?: context.safeMediaState()
-            reflection = reflector.reflect(
-                task = context.task,
-                before = context.observation ?: Observation(),
-                after = after,
-                toolResult = result,
-                beforeMediaState = context.mediaState,
-                afterMediaState = afterMedia,
-            )
+            reflection = if (launchSucceeded && after.error != null) {
+                AgentReflection(outcome = AgentOutcome.A, noChange = true)
+            } else {
+                reflector.reflect(
+                    task = context.task,
+                    before = context.observation ?: Observation(),
+                    after = after,
+                    toolResult = result,
+                    beforeMediaState = context.mediaState,
+                    afterMediaState = afterMedia,
+                )
+            }
         }
 
         if (!result.success || reflection.outcome != AgentOutcome.A) {
