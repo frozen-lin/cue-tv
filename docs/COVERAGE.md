@@ -63,6 +63,7 @@
 - `TvAgentService`、`BootCompletedReceiver`、`TvAccessibilityService`。
 - `ConfirmationPanelView`、`AccessibilityOverlayConfirmationUi`、`FallbackConfirmationUi`、`AndroidTvConfirmationUi`。
 - `TvAgentRuntime`：装配根只做 wiring，依赖 `Context`、`PackageManager` 与系统服务，属于胶水层；工单 09 已把其中的纯逻辑下沉到 core。
+- `MainActivity` 的「已配对设备」区域与「取消任务」入口：只负责把 `buildPairedDeviceList`、`buildLocalCancelEntry` 的结果塞进控件，判定逻辑已在 server/app 的纯函数里，随 `MainActivity` 一起排除。
 - 生成类 `R`、`BuildConfig`。
 
 排除后 app 行覆盖为 60.0%，达到规格中 app 逻辑层 50% 的目标。
@@ -70,6 +71,17 @@
 ### core / server
 
 core 与 server 未排除生产类；测试本身不计入覆盖率。
+
+### 持久配对与多设备连接新增模块
+
+本次改动新增或改写的模块仍按上面的口径统计，未新增任何排除项：
+
+- `core/pairing/`：`PairedDeviceStore`、`PairedDeviceRegistry`、`DeviceCredential`、`PairingUrl` 由 core JVM 测试覆盖（`PairedDeviceRegistryTest`、`PairedDeviceAuthenticationTest`、`PairingUrlTest`、`InMemoryPairedDeviceStore` 夹具），计入 core 行覆盖。`PairingTokenStore` 的行为由 server 的 `PairingTokenStoreTest` 覆盖，那份测试不计入 core 的行覆盖。
+- `core/session/DeviceConnectionRegistry`：设备级连接表，由 `DeviceConnectionRegistryTest` 覆盖。
+- `server` 侧的 `TvAgentController` 配对/连接/任务槽逻辑、`DeviceAgentTask`、`DeviceTaskSlot`、`buildLocalCancelEntry`：由 `TvAgentControllerTest`、`DeviceTaskScopeTest`、`LocalCancelEntryTest`、`TvAgentServerTest`、`OfflineE2E*` 覆盖，计入 server 行覆盖。
+- `app/ui/PairedDeviceList`：纯函数，计入 app 逻辑覆盖率（不在排除清单里），由 `PairedDeviceListTest` 覆盖。
+
+本次收尾修复没有重跑覆盖率报告，数字仍按 2026-11-14 基线口径，不额外声明新数字。
 
 ## 未覆盖部分
 
