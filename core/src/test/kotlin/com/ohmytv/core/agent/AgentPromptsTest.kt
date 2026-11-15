@@ -83,6 +83,36 @@ class AgentPromptsTest {
     }
 
     @Test
+    fun `已知应用渲染导航要点`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = observation(
+                node("0.0", text = "首页"),
+                packageName = "com.xiaodianshi.tv.yst",
+            ),
+            mediaState = null,
+            tools = AgentToolCatalog.commonSpecs,
+        )
+
+        assertTrue(prompt.contains("### 当前应用操作要点 ###"))
+        assertTrue(prompt.contains("退出预览"))
+    }
+
+    @Test
+    fun `未知应用不渲染导航要点`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = observation(node("0.0", text = "首页")),
+            mediaState = null,
+            tools = AgentToolCatalog.commonSpecs,
+        )
+
+        assertFalse(prompt.contains("### 当前应用操作要点 ###"))
+    }
+
+    @Test
     fun `系统提示包含失败恢复矩阵`() {
         val prompt = AgentPrompts.systemPrompt()
 

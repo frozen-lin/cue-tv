@@ -141,6 +141,11 @@ object AgentPrompts {
         appendLine("### 已完成子目标 ###")
         appendLine(state.completedPlan.ifEmpty { listOf("无") }.joinToString("\n"))
         appendLine()
+        AppNavigationGuides.forPackage(observation?.packageName)?.let { guide ->
+            appendLine("### 当前应用操作要点 ###")
+            appendLine(guide)
+            appendLine()
+        }
         appendLine("### 当前界面 ###")
         if (observation == null) {
             appendLine("尚未读取界面。需要界面信息时先调用 observe。")
