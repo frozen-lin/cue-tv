@@ -129,6 +129,27 @@ class AgentReflectorTest {
     }
 
     @Test
+    fun `只有音量变化时也算界面有变化`() = runTest {
+        val page = observation(node("0.0", text = "播放页"))
+
+        val result = reflector.reflect(
+            task = task(),
+            before = page,
+            after = page,
+            toolResult = AgentToolResult(
+                toolName = "set_volume",
+                success = true,
+                summary = "已把媒体音量设置为 30%",
+                mediaState = MediaState(volume = 30),
+            ),
+            beforeMediaState = MediaState(volume = 10),
+            afterMediaState = MediaState(volume = 30),
+        )
+
+        assertFalse(result.noChange)
+    }
+
+    @Test
     fun `动作前后都有错误文本时不重复判定为 B`() = runTest {
         val before = observation(node("0.0", text = "网络错误"))
         val after = observation(node("0.0", text = "网络错误 详情"))

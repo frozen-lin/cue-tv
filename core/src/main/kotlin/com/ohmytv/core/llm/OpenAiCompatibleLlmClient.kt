@@ -41,6 +41,8 @@ class OpenAiCompatibleLlmClient(
     private val model: String,
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    /** 是否请求模型开启深度思考；端点不支持时自动回退一次。 */
+    private val reasoningEnabled: Boolean = false,
 ) : LlmClient {
 
     private val endpoint: String = baseUrl.trimEnd('/') + "/chat/completions"
@@ -58,7 +60,7 @@ class OpenAiCompatibleLlmClient(
     override suspend fun complete(request: LlmRequest): LlmResponse =
         runInterruptible(Dispatchers.IO) { execute(request) }
 
-    private fun execute(request: LlmRequest): LlmResponse {
+    private fun execute(request: LlmRequest, includeReasoning: Boolean = reasoningEnabled): LlmResponse {
         val startedAt = System.nanoTime()
         var connection: HttpURLConnection? = null
         try {
@@ -76,7 +78,7 @@ class OpenAiCompatibleLlmClient(
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
             }
-            val body = buildRequestBody(request)
+            val body = buildRequestBody(request, includeReasoning)
             connection.outputStream.use { output ->
                 output.write(body.toByteArray(Charsets.UTF_8))
             }
@@ -85,6 +87,10 @@ class OpenAiCompatibleLlmClient(
             val responseBody = readBody(connection, status)
             if (status !in 200..299) {
                 logFailure(status, elapsedMs)
+                // 端点不认思考参数时去掉它重试一次，避免增强参数导致整个任务失败。
+                if (includeReasoning && status == 400 && mentionsThinking(responseBody)) {
+                    return execute(request, includeReasoning = false)
+                }
                 throw mapHttpError(status, responseBody)
             }
             val parsed = parseResponse(responseBody)
@@ -127,9 +133,15 @@ class OpenAiCompatibleLlmClient(
         }
     }
 
-    private fun buildRequestBody(request: LlmRequest): String = buildJsonObject {
+    private fun buildRequestBody(request: LlmRequest, includeReasoning: Boolean): String = buildJsonObject {
         put("model", model)
         put("temperature", 0)
+        if (includeReasoning) {
+            // 火山方舟等端点用 thinking 开关启用深度思考；不支持的端点由调用方回退。
+            putJsonObject("thinking") {
+                put("type", "enabled")
+            }
+        }
         put(
             "messages",
             buildJsonArray {
@@ -222,6 +234,9 @@ class OpenAiCompatibleLlmClient(
         val content = (message["content"] as? JsonPrimitive)
             ?.takeIf { it !is JsonNull }
             ?.contentOrNull
+        val reasoning = (message["reasoning_content"] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.contentOrNull
         val toolCalls = (message["tool_calls"] as? JsonArray)
             ?.mapNotNull { element -> (element as? JsonObject)?.toToolCall() }
             .orEmpty()
@@ -238,6 +253,7 @@ class OpenAiCompatibleLlmClient(
                     toolCalls = toolCalls,
                 ),
                 finishReason = finishReason,
+                reasoning = reasoning,
             ),
             promptTokens = (usage?.get("prompt_tokens") as? JsonPrimitive)?.contentOrNull,
             completionTokens = (usage?.get("completion_tokens") as? JsonPrimitive)?.contentOrNull,
@@ -288,6 +304,12 @@ class OpenAiCompatibleLlmClient(
             LlmErrorCode.BAD_RESPONSE,
             "LLM 请求失败（HTTP $status）",
         )
+    }
+
+    /** 判断 400 响应是否在抱怨思考参数；只用于决定是否回退。 */
+    private fun mentionsThinking(body: String): Boolean {
+        val lower = body.lowercase()
+        return "thinking" in lower || "reasoning" in lower
     }
 
     private fun isToolCallUnsupported(body: String): Boolean {

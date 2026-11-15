@@ -1,6 +1,7 @@
 package com.ohmytv.core.agent
 
 import com.ohmytv.core.agent.tools.AgentToolCatalog
+import com.ohmytv.core.device.LaunchableApp
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.UiNode
 import kotlin.test.Test
@@ -60,6 +61,34 @@ class AgentPromptsTest {
         assertTrue(prompt.contains("launch_app"))
         assertTrue(prompt.contains("观测失败且目标应用不在前台时"))
         assertTrue(prompt.contains("app_guide"))
+    }
+
+    @Test
+    fun `执行提示渲染可启动应用清单`() {
+        val prompt = AgentPrompts.executorPrompt(
+            task = task(),
+            state = AgentState(),
+            observation = observation(node("0.0", text = "首页")),
+            mediaState = null,
+            tools = AgentToolCatalog.commonSpecs,
+            installedApps = listOf(
+                LaunchableApp("云视听", "com.ktcp.video"),
+                LaunchableApp("影视仓", "com.huawei.himovceie"),
+            ),
+        )
+
+        assertTrue(prompt.contains("### 可启动应用 ###"))
+        assertTrue(prompt.contains("云视听：com.ktcp.video"))
+        assertTrue(prompt.contains("影视仓：com.huawei.himovceie"))
+    }
+
+    @Test
+    fun `系统提示包含失败恢复矩阵`() {
+        val prompt = AgentPrompts.systemPrompt()
+
+        assertTrue(prompt.contains("### 失败恢复 ###"))
+        assertTrue(prompt.contains("play 失败"))
+        assertTrue(prompt.contains("switch_source 失败"))
     }
 
     @Test

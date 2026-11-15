@@ -30,6 +30,8 @@ data class LlmRequest(
 data class LlmResponse(
     val message: LlmMessage,
     val finishReason: String? = null,
+    /** 推理模型返回的思考内容；只用于展示与审计摘要，不进入协议。 */
+    val reasoning: String? = null,
 )
 
 /** OpenAI 兼容的 LLM 客户端抽象。 */

@@ -57,7 +57,11 @@ internal object ObservationFingerprintBuilder {
             .sorted()
             .take(MAX_FINGERPRINT_NODES)
             .toList()
-        val media = mediaState?.playbackState?.name?.lowercase() ?: ""
+        val media = buildString {
+            append(mediaState?.playbackState?.name?.lowercase() ?: "")
+            // 音量变化不改变界面结构，但确实改变了设备状态，必须计入指纹。
+            mediaState?.volume?.let { append("|volume=").append(it) }
+        }
         return ObservationFingerprint(
             packageName = observation.packageName,
             signature = (listOf(observation.packageName ?: "") + entries + media).joinToString("\n"),

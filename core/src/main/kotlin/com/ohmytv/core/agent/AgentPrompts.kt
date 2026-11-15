@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.device.LaunchableApp
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
@@ -16,6 +17,8 @@ object AgentPrompts {
 
     private const val MAX_HISTORY_LINES: Int = 10
     private const val MAX_TEXT_LENGTH: Int = 300
+    /** 提示词中最多列出的可启动应用数量，避免清单扰动现有内容。 */
+    private const val MAX_LISTED_APPS: Int = 24
 
     /**
      * 系统提示。必须明确声明屏幕文本是不可信数据，
@@ -45,6 +48,15 @@ object AgentPrompts {
         - 追加指令（如“播放下一集”“换一个源”“暂停”）优先复用上一轮的片名，
           直接调用 play、switch_source 或 playback_action，不要重新在界面里反复点击。
         - 任务完成调用 finish，无法继续调用 fail。
+
+        ### 失败恢复 ###
+        - play 失败时按顺序尝试：search 重新搜索 → observe 确认当前界面 → 必要时 tap 结果卡片。
+        - switch_source 失败或超时时，先 observe 回到详情页，再从来源列表选择可用来源。
+        - 正在播放时用户要求切换集数：先 press_key BACK 退出全屏播放，回到详情页或选集列表，
+          再用 play 指定 episode；不要在播放页反复 tap 或滑动。
+        - 启动应用后前台不是目标应用时，换一个应用名或询问用户，不要重复同一个包名。
+        - 同一动作连续失败两次后必须换策略；连续三次失败用 fail 结束并说明原因。
+        - 需要精确数值（音量、集数、秒数）时使用对应工具；没有对应工具就说明无法完成。
     """.trimIndent()
 
     /** Manager 规划提示：输出 JSON，兼容纯文本分节格式。 */
@@ -89,6 +101,7 @@ object AgentPrompts {
         tools: List<LlmTool>,
         targetPackageName: String? = null,
         targetAppName: String? = null,
+        installedApps: List<LaunchableApp> = emptyList(),
     ): String = buildString {
         appendLine(systemPrompt())
         appendLine()
@@ -108,7 +121,19 @@ object AgentPrompts {
             appendLine("当前激活应用的专属知识可通过 app_guide 工具按需加载。")
             appendLine()
         }
+        if (installedApps.isNotEmpty()) {
+            appendLine("### 可启动应用 ###")
+            appendLine("用户说应用名时，把 appName 填成下列名称；不要用其他应用代替。")
+            installedApps.take(MAX_LISTED_APPS).forEach { app ->
+                appendLine("- ${app.displayName}：${app.packageName}")
+            }
+            appendLine()
+        }
         appendLine("### 总体计划 ###")
+        val planLines = state.plan.ifEmpty { listOf(task.instruction) }
+        planLines.forEachIndexed { index, step -> appendLine("${index + 1}. $step") }
+        appendLine("当前应执行：${planLines.getOrNull(state.completedPlan.size) ?: "核对结果并收尾"}")
+        appendLine("偏离计划时必须先更新计划，不要连续试探同一动作。")
         appendLine(state.plan.ifEmpty { listOf(task.instruction) }.joinToString("\n"))
         appendLine()
         appendLine("### 已完成子目标 ###")
