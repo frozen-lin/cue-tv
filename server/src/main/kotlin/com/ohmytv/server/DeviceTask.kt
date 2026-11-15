@@ -50,3 +50,30 @@ class DeviceTaskSlot internal constructor(
         action?.invoke()
     }
 }
+
+/**
+ * 电视本地取消入口的展示状态。
+ *
+ * 只在设备级任务槽被占用时出现：没有任务时留一个恒在的按钮会让遥控器多走一步，
+ * 也分不清到底有没有东西可停。
+ */
+data class LocalCancelEntry(
+    val visible: Boolean,
+    val label: String,
+)
+
+/** 由任务槽占用者推导取消入口；[DeviceTaskOwner.deviceName] 已经过脱敏器。 */
+fun buildLocalCancelEntry(owner: DeviceTaskOwner?): LocalCancelEntry {
+    if (owner == null) {
+        return LocalCancelEntry(visible = false, label = "取消任务")
+    }
+    val ownerName = owner.deviceName
+    if (ownerName == null) {
+        return LocalCancelEntry(visible = true, label = "取消当前任务")
+    }
+    val label = when (owner.kind) {
+        DeviceTaskKind.AGENT -> "取消「$ownerName」的 Agent 任务"
+        DeviceTaskKind.PLAY -> "取消「$ownerName」的播放任务"
+    }
+    return LocalCancelEntry(visible = true, label = label)
+}

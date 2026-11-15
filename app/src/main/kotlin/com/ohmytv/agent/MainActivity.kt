@@ -30,7 +30,9 @@ import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.PairingAddress
 import com.ohmytv.core.pairing.PairedDevice
 import com.ohmytv.server.AutoEvictionNotice
+import com.ohmytv.server.DeviceTaskOwner
 import com.ohmytv.server.TvConnectionState
+import com.ohmytv.server.buildLocalCancelEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +57,8 @@ class MainActivity : Activity() {
     private lateinit var shizukuButton: Button
     private lateinit var settingsButton: Button
     private lateinit var pairedDevicesContainer: LinearLayout
+    /** 电视本地取消入口：只在有设备级任务在跑时出现。 */
+    private lateinit var localCancelButton: Button
 
     private var networkMonitor: NetworkAddressMonitor? = null
     private var currentIp: String? = null
@@ -66,6 +70,7 @@ class MainActivity : Activity() {
     private var currentShizukuState: ShizukuState? = null
     private var currentPairedDevices: List<PairedDevice> = emptyList()
     private var currentAutoEvictionNotice: AutoEvictionNotice? = null
+    private var currentTaskOwner: DeviceTaskOwner? = null
     /** 设备列表的渲染签名；相同就不重建，否则重建会抢走遥控器焦点。 */
     private var renderedPairedDevices: String? = null
     /** 当前列表里的移除按钮，按行序；重建后用它把焦点放回原来的位置。 */
@@ -300,6 +305,12 @@ class MainActivity : Activity() {
                 renderPairedDevices()
             }
         }
+        scope.launch {
+            controller.activeDeviceTask.collect { owner ->
+                currentTaskOwner = owner
+                renderLocalCancel()
+            }
+        }
     }
 
     private fun observeShizuku() {
@@ -459,6 +470,15 @@ class MainActivity : Activity() {
             )
         }
         panel.addView(settingsButton)
+        // 电视本地取消入口：手机锁屏或走开时，遥控器也能停下正在跑的任务。
+        localCancelButton = TvControls.button(this, getString(R.string.task_cancel_local)) {
+            val kind = TvAgentRuntime.controller.cancelActiveDeviceTask(canceller = null)
+            val message = if (kind == null) R.string.task_cancel_local_none else R.string.task_cancel_local_done
+            Toast.makeText(this@MainActivity, getString(message), Toast.LENGTH_SHORT).show()
+        }.apply {
+            visibility = View.GONE
+        }
+        panel.addView(localCancelButton)
         lastTextView = TvControls.label(
             this@MainActivity,
             getString(R.string.last_text_none),
@@ -472,7 +492,24 @@ class MainActivity : Activity() {
         }
         panel.addView(pairedDevicesContainer)
         return panel
-        return panel
+    }
+
+    /**
+     * 渲染电视本地取消入口。
+     *
+     * 入口消失时把焦点交给「设置与自检」，避免任务结束后遥控器焦点留在不可见按钮上。
+     */
+    private fun renderLocalCancel() {
+        val entry = buildLocalCancelEntry(currentTaskOwner)
+        localCancelButton.text = entry.label
+        if (entry.visible) {
+            localCancelButton.visibility = View.VISIBLE
+        } else {
+            if (localCancelButton.hasFocus()) {
+                settingsButton.requestFocus()
+            }
+            localCancelButton.visibility = View.GONE
+        }
     }
 
 

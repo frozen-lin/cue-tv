@@ -31,6 +31,9 @@
     <string name="notification_text">局域网服务运行中，等待手机连接</string>
     <string name="notification_text_boot">电视已重启，请在设置页重新激活 Shizuku</string>
     <string name="settings_open">设置与自检</string>
+    <string name="task_cancel_local">取消任务</string>
+    <string name="task_cancel_local_done">已取消正在执行的任务</string>
+    <string name="task_cancel_local_none">当前没有进行中的任务</string>
     <string name="settings_title">设置与自检</string>
     <string name="settings_subtitle">Shizuku、无障碍、影视仓、网络、LLM 和 Agent 状态</string>
     <string name="settings_recheck">重新检测</string>
