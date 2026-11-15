@@ -56,9 +56,33 @@ class AgentTools(
 
     private val registry = AgentToolRegistry.create(context)
 
-    /** 当前激活插件对应的工具规格，供 Executor 注入提示词。 */
-    val specs: List<com.ohmytv.core.llm.LlmTool> =
+    private val allSpecs: List<com.ohmytv.core.llm.LlmTool> =
         com.ohmytv.core.agent.tools.AgentToolCatalog.specsFor(context)
+
+    private val pluginSpecs: List<com.ohmytv.core.llm.LlmTool> = run {
+        val pluginNames = AgentToolCatalog.pluginToolNames(context)
+        allSpecs.filter { it.name in pluginNames }
+    }
+
+    /**
+     * 当前可用的工具规格。
+     *
+     * 当前前台不是插件应用时隐藏插件工具，避免模型用影视仓的 play/search
+     * 去操作其他应用。
+     */
+    fun specs(observation: com.ohmytv.core.device.Observation?): List<com.ohmytv.core.llm.LlmTool> =
+        if (isPluginAppForeground(observation)) {
+            allSpecs
+        } else {
+            allSpecs - pluginSpecs.toSet()
+        }
+
+    /** 前台包名落在插件候选内时才允许插件工具。 */
+    private fun isPluginAppForeground(observation: com.ohmytv.core.device.Observation?): Boolean {
+        val plugin = context.activePlugin ?: return true
+        val foreground = observation?.packageName ?: return true
+        return foreground in plugin.packageCandidates
+    }
 
     /** 具备起播/换源能力的工具名；缓存模板化按此识别。 */
     val playbackToolNames: Set<String> =
@@ -68,8 +92,18 @@ class AgentTools(
     val dangerousSemantics: List<DangerousActionSemantics> =
         activePlugin?.dangerousSemantics.orEmpty()
 
-    suspend fun execute(call: AgentToolCall, observation: Observation): AgentToolResult =
-        registry.execute(call, observation)
+    suspend fun execute(call: AgentToolCall, observation: Observation): AgentToolResult {
+        val pluginTool = pluginSpecs.any { it.name == call.name }
+        if (pluginTool && !isPluginAppForeground(observation)) {
+            return AgentToolResult(
+                toolName = call.name,
+                success = false,
+                summary = "当前前台是 ${observation.packageName}，不是" +
+                    "${context.activePlugin?.displayName ?: "插件应用"}；该工具不可用，请用通用界面操作。",
+            )
+        }
+        return registry.execute(call, observation)
+    }
 
     /** 生成可写入提示词和审计日志的参数摘要；已脱敏。 */
     fun argumentsSummary(call: AgentToolCall): String {

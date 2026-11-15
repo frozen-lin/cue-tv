@@ -213,7 +213,7 @@ class CompositeDeviceGatewayTest {
     fun `无障碍返回受保护错误时不回退 Shizuku`() = runBlocking {
         val protectedError = Observation(
             packageName = "com.ohmytv.agent",
-            error = "不允许读取电视端设置页",
+            error = "不允许读取本机应用界面",
         )
         val shizuku = FakeGateway(shizukuReadyStatus)
         val accessibility = FakeGateway(accessibilityStatus, observation = protectedError)
@@ -221,7 +221,7 @@ class CompositeDeviceGatewayTest {
             shizuku = shizuku,
             accessibility = accessibility,
             shizukuStateProvider = { ShizukuState.READY },
-            protectedPackageProvider = { "com.ohmytv.agent" },
+            protectedPackagesProvider = { setOf("com.ohmytv.agent") },
         )
 
         val observation = composite.observe()
@@ -463,7 +463,7 @@ class CompositeDeviceGatewayTest {
             shizuku = shizuku,
             accessibility = accessibility,
             shizukuStateProvider = { ShizukuState.READY },
-            protectedPackageProvider = { "com.ohmytv.agent" },
+            protectedPackagesProvider = { setOf("com.ohmytv.agent") },
         )
 
         val observation = composite.observe()
@@ -494,7 +494,7 @@ class CompositeDeviceGatewayTest {
             shizuku = shizuku,
             accessibility = accessibility,
             shizukuStateProvider = { ShizukuState.READY },
-            protectedPackageProvider = { "com.ohmytv.agent" },
+            protectedPackagesProvider = { setOf("com.ohmytv.agent") },
         )
 
         composite.observe()

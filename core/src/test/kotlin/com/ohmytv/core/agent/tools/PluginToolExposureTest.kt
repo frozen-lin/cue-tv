@@ -1,7 +1,9 @@
 package com.ohmytv.core.agent.tools
 
 import com.ohmytv.core.agent.AgentToolResult
+import com.ohmytv.core.agent.AgentTools
 import com.ohmytv.core.agent.StubDevice
+import com.ohmytv.core.agent.node
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.toolCall
 import com.ohmytv.core.apps.TvAppPlugin
@@ -90,6 +92,38 @@ class PluginToolExposureTest {
 
         assertFalse(result.success)
         assertTrue(result.summary.contains("没有已激活的应用插件"))
+    }
+
+    @Test
+    fun `前台不是插件应用时不暴露插件工具`() {
+        val tools = AgentTools(
+            device = StubDevice(),
+            activePlugin = FakePlugin(),
+        )
+        val otherApp = observation(node("0.0", text = "首页")).copy(
+            packageName = "com.other.app",
+        )
+
+        val names = tools.specs(otherApp).map { it.name }
+
+        assertFalse("fake_action" in names)
+        assertTrue("observe" in names)
+    }
+
+    @Test
+    fun `前台不是插件应用时拒绝执行插件工具`() = runTest {
+        val tools = AgentTools(
+            device = StubDevice(),
+            activePlugin = FakePlugin(),
+        )
+        val otherApp = observation(node("0.0", text = "首页")).copy(
+            packageName = "com.other.app",
+        )
+
+        val result = tools.execute(toolCall("fake_action"), otherApp)
+
+        assertFalse(result.success)
+        assertTrue(result.summary.contains("不是假应用"))
     }
 
     @Test

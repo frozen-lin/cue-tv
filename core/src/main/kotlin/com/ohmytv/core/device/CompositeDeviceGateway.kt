@@ -15,7 +15,8 @@ class CompositeDeviceGateway(
     private val accessibility: DeviceGateway,
     private val shizukuStateProvider: () -> ShizukuState,
     /** 受保护的本应用包名；命中时禁止任何操作、截图和敏感观测。 */
-    private val protectedPackageProvider: () -> String? = { null },
+    /** 本机应用包名集合；命中时禁止远程读取与操作。 */
+    private val protectedPackagesProvider: () -> Set<String> = { emptySet() },
     /** 媒体音量控制；为 null 时 setVolume 返回不支持。 */
     private val volumeController: VolumeController? = null,
 ) : DeviceGateway {
@@ -371,8 +372,11 @@ class CompositeDeviceGateway(
     }
 
     private fun isProtected(packageName: String?): Boolean {
-        val protected = protectedPackageProvider() ?: return false
-        return packageName != null && packageName == protected
+        val protected = protectedPackagesProvider()
+        if (protected.isEmpty()) {
+            return false
+        }
+        return packageName != null && packageName in protected
     }
 
     /** 当前前台包受保护时，所有动作统一返回结构化错误。 */
@@ -449,6 +453,6 @@ class CompositeDeviceGateway(
 
     private companion object {
         const val PROTECTED_MESSAGE: String =
-            "不允许读取或操作电视端设置页，请在电视上手动修改配置"
+            "当前前台是本机应用，不允许远程读取或操作；请先启动目标应用"
     }
 }

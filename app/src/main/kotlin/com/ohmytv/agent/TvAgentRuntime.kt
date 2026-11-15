@@ -86,6 +86,9 @@ import java.io.File
  * 使用 generation 计数避免服务重建时旧的异步 stop 误停新服务器。
  */
 object TvAgentRuntime {
+    /** 可选手机网页壳的包名；它以画中画/浮层运行，不能当作目标应用界面。 */
+    private const val PHONE_APP_PACKAGE_NAME: String = "com.ohmytv.phone"
+
     private const val CACHE_FILE_NAME: String = "task-cache.json"
 
     private val lock = Any()
@@ -294,7 +297,9 @@ object TvAgentRuntime {
             shell = shizukuShell,
             screenSizeProvider = { displaySize(appContext) },
             targetPackage = config.targetPackageName,
-            protectedPackageProvider = { config.protectedPackageName },
+            protectedPackagesProvider = {
+                setOfNotNull(config.protectedPackageName, PHONE_APP_PACKAGE_NAME)
+            },
             volumeReader = { volumeReader.read() },
             blackScreenDetector = { bytes -> blackScreenDetector.isBlack(bytes) },
         )
@@ -329,7 +334,9 @@ object TvAgentRuntime {
             shizuku = shizukuGateway,
             accessibility = accessibilityGateway,
             shizukuStateProvider = { monitor.state.value },
-            protectedPackageProvider = { config.protectedPackageName },
+            protectedPackagesProvider = {
+                setOfNotNull(config.protectedPackageName, PHONE_APP_PACKAGE_NAME)
+            },
             volumeController = AndroidVolumeController(appContext),
         )
         return DeviceGateways(

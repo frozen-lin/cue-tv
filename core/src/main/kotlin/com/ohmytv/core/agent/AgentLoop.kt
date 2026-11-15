@@ -262,7 +262,7 @@ class AgentLoop(
                         context.state,
                         context.observation,
                         context.mediaState,
-                        tools.specs,
+                        tools.specs(context.observation),
                     )
                 } catch (error: LlmException) {
                     return context.llmFailure(error)

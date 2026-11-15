@@ -26,7 +26,8 @@ class ShizukuDeviceGateway(
     private val screenSizeProvider: suspend () -> ScreenSize?,
     private val targetPackage: String? = null,
     /** 受保护的本应用包名；命中时拒绝观测和操作该界面。 */
-    private val protectedPackageProvider: () -> String? = { null },
+    /** 本机应用包名集合；命中时禁止远程读取与操作。 */
+    private val protectedPackagesProvider: () -> Set<String> = { emptySet() },
     private val volumeReader: () -> Int? = { null },
     private val blackScreenDetector: (ByteArray) -> Boolean = { false },
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -118,7 +119,7 @@ class ShizukuDeviceGateway(
                         return Observation(
                             packageName = observation.packageName,
                             timestampMs = clock(),
-                            error = "不允许读取电视端设置页",
+                            error = "不允许读取本机应用界面",
                         )
                     }
                     if (observation.error == null) {
@@ -155,7 +156,7 @@ class ShizukuDeviceGateway(
     ): ActionResult {
         readyError()?.let { return failure(it) }
         if (isProtected(lastObservedPackage)) {
-            return failure("不允许操作电视端设置页，请在电视上手动修改配置")
+            return failure("不允许操作本机应用界面，请在电视上手动操作")
         }
         if (nodeId == null) {
             if (x == null || y == null) {
@@ -260,7 +261,7 @@ class ShizukuDeviceGateway(
     }
 
     private fun isProtected(packageName: String?): Boolean =
-        packageName != null && packageName == protectedPackageProvider()
+        packageName != null && packageName in protectedPackagesProvider()
 
     override suspend fun mediaState(): MediaState {
         val volume = volumeReader()

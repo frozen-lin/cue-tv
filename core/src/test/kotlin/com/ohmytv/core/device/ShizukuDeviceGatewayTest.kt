@@ -277,7 +277,7 @@ class ShizukuDeviceGatewayTest {
             stateProvider = { ShizukuState.READY },
             shell = runner,
             screenSizeProvider = { ScreenSize(1920, 1080) },
-            protectedPackageProvider = { "com.test" },
+            protectedPackagesProvider = { setOf("com.test") },
         )
 
         val observation = gateway.dumpUi()

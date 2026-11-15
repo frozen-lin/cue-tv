@@ -57,6 +57,18 @@ object AgentToolCatalog {
     fun specsFor(context: AgentToolContext): List<LlmTool> =
         definitionsFor(context).map { it.spec }
 
+    /**
+     * 插件专属工具名集合。
+     *
+     * 当前前台不是插件应用时，这些工具既不应进入 Schema，也不应被执行，
+     * 否则模型会用影视仓的 play/search 去操作其他应用。
+     */
+    fun pluginToolNames(context: AgentToolContext): Set<String> {
+        val plugin = context.activePlugin ?: return emptySet()
+        val pluginSpecs = plugin.toolDefinitions().map { it(context).spec.name }.toSet()
+        return pluginSpecs - commonDefinitions.map { it.spec.name }.toSet()
+    }
+
     /** 工具名到能力标签的映射；通用工具为 [AgentToolCapability.Generic]。 */
     fun capabilitiesFor(context: AgentToolContext): Map<String, AgentToolCapability> =
         definitionsFor(context).associate { it.spec.name to it.capability }
