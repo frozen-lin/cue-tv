@@ -12,6 +12,8 @@ import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.EmptyInstalledAppsProvider
+import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.ModelCatalogCache
 import com.ohmytv.core.llm.ModelCatalogGateway
@@ -146,6 +148,8 @@ class TvAgentController(
     visionClient: VisionClient? = null,
     /** 当前激活的应用插件；为 null 时 Agent 只有通用工具。 */
     val activeAppPlugin: TvAppPlugin? = null,
+    /** 已安装可启动应用清单；为 null 时 launch_app 只能按包名启动。 */
+    val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
 ) {
     @Volatile
     var visionClient: VisionClient? = visionClient

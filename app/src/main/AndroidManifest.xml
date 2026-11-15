@@ -10,6 +10,8 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- 用于手机页面一键启用无障碍服务；只能由 adb 授予，未授权时回退 Shizuku。 -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- 用于 Agent 精确设置媒体音量；普通权限，安装时自动授予。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-feature
         android:name="android.software.leanback"

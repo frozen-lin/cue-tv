@@ -183,4 +183,21 @@ interface DeviceGateway {
     suspend fun mediaState(): MediaState
 
     suspend fun waitFor(ms: Long)
+
+    /**
+     * 读取当前前台包名，用于校验启动结果。
+     * 默认复用 [observe]；读取失败时返回 null，调用方应视为“无法确认”而不是失败。
+     */
+    suspend fun foregroundPackage(): String? =
+        runCatching { observe().packageName }.getOrNull()
+
+    /**
+     * 设置媒体音量到指定档位。
+     * 只有平台层实现的音频控制才能提供；默认返回不支持，避免伪成功。
+     */
+    suspend fun setVolume(level: Int): ActionResult = ActionResult(
+        success = false,
+        unsupported = true,
+        reason = "当前控制通道不支持精确设置音量",
+    )
 }

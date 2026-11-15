@@ -54,7 +54,10 @@ class AgentLoopTest {
         val result = run(device = device, responses = emptyList(), llm = llm)
 
         assertTrue(result.success)
-        assertEquals(listOf("launch:com.huawei.himovceie"), device.actions)
+        assertEquals(
+            listOf("launch:com.huawei.himovceie"),
+            device.actions.filterNot { it.startsWith("wait:") },
+        )
         assertEquals(2, result.steps.size)
         val firstPrompt = llm.requests.first().messages.last().content.orEmpty()
         assertTrue(firstPrompt.contains("### 目标应用 ###"))

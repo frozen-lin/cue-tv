@@ -41,6 +41,8 @@ sealed interface DeviceAction {
 
     data object ReadMediaState : DeviceAction
 
+    data class SetVolume(val level: Int) : DeviceAction
+
     data class Wait(val ms: Long) : DeviceAction
 }
 
@@ -53,6 +55,8 @@ class FakeDeviceGateway(
     @Volatile var screenshot: Screenshot = Screenshot(bytes = null, isBlack = true),
     @Volatile var failNext: ActionResult? = null,
     @Volatile var deviceStatus: DeviceStatus = DEFAULT_STATUS,
+    /** 非空时覆盖 foregroundPackage 返回值；为空则回退观测到的包名。 */
+    @Volatile var foregroundPackageOverride: String? = null,
 ) : DeviceGateway {
     private val recorded = mutableListOf<DeviceAction>()
 
@@ -128,6 +132,12 @@ class FakeDeviceGateway(
         synchronized(recorded) { recorded += DeviceAction.ReadMediaState }
         return mediaState
     }
+
+    override suspend fun foregroundPackage(): String? =
+        foregroundPackageOverride ?: observation.packageName
+
+    override suspend fun setVolume(level: Int): ActionResult =
+        record(DeviceAction.SetVolume(level))
 
     override suspend fun waitFor(ms: Long) {
         synchronized(recorded) { recorded += DeviceAction.Wait(ms) }

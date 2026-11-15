@@ -6,6 +6,8 @@ import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolRegistry
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.EmptyInstalledAppsProvider
+import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.playback.PlaybackRunner
@@ -26,6 +28,8 @@ class AgentTools(
     playback: PlaybackRunner? = null,
     config: AgentConfig = AgentConfig(),
     deniedLaunchPackages: Set<String> = emptySet(),
+    /** 已安装可启动应用清单；平台层未注入时 launch_app 只能按包名启动。 */
+    installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
     isActive: () -> Boolean = { true },
     /** 可选视觉模型；未配置时截图和观测仍返回结构化说明。 */
     vision: VisionClient? = null,
@@ -42,6 +46,7 @@ class AgentTools(
         playback = playback,
         config = config,
         deniedLaunchPackages = deniedLaunchPackages,
+        installedApps = installedApps,
         isActive = isActive,
         vision = vision,
         questionGate = questionGate,

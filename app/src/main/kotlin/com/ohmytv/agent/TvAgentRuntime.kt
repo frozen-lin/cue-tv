@@ -10,11 +10,13 @@ import com.ohmytv.agent.accessibility.ManualGuidanceEnabler
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
 import com.ohmytv.agent.accessibility.ShizukuAccessibilityEnabler
 import com.ohmytv.agent.accessibility.TvAccessibilityService
+import com.ohmytv.agent.audio.AndroidVolumeController
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
 import com.ohmytv.agent.confirmation.TvConfirmationGate
 import com.ohmytv.agent.settings.ASR_KEY_ALIAS
 import com.ohmytv.agent.settings.AndroidAppPackageProvider
+import com.ohmytv.agent.settings.AndroidInstalledAppsProvider
 import com.ohmytv.agent.settings.AndroidKeystoreSettingsCipher
 import com.ohmytv.agent.settings.EncryptedProfileRepository
 import com.ohmytv.agent.settings.SharedPreferencesAsrStore
@@ -328,6 +330,7 @@ object TvAgentRuntime {
             accessibility = accessibilityGateway,
             shizukuStateProvider = { monitor.state.value },
             protectedPackageProvider = { config.protectedPackageName },
+            volumeController = AndroidVolumeController(appContext),
         )
         return DeviceGateways(
             composite = composite,
@@ -437,6 +440,10 @@ object TvAgentRuntime {
         auditLogger = auditLogger,
         visionClient = visionClientRef,
         activeAppPlugin = activePlugin?.plugin,
+        installedApps = AndroidInstalledAppsProvider(
+            context = appContext,
+            excludedPackages = config.deniedLaunchPackages + listOfNotNull(config.protectedPackageName),
+        ),
     )
 
     private fun buildLlmClient(profiles: ProfileRepository): OpenAiCompatibleLlmClient? {

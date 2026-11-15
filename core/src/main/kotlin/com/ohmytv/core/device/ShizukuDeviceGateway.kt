@@ -1,5 +1,6 @@
 package com.ohmytv.core.device
 
+import com.ohmytv.core.device.shell.ForegroundPackageParser
 import com.ohmytv.core.device.shell.ScreenSizeParser
 import com.ohmytv.core.device.shell.ShellCommandTemplates
 import com.ohmytv.core.device.shell.ShellFailure
@@ -88,6 +89,19 @@ class ShizukuDeviceGateway(
     }
 
     override suspend fun observe(): Observation = dumpUi()
+
+    /**
+     * 用 dumpsys 读取前台包名：比完整 UI dump 快，
+     * 也不受受保护界面限制（只返回包名，不含界面内容）。
+     */
+    override suspend fun foregroundPackage(): String? {
+        readyError()?.let { return lastObservedPackage }
+        val result = shell.run(ShellCommandTemplates.foregroundPackage(), COMMAND_TIMEOUT_MS)
+        if (!result.success) {
+            return lastObservedPackage
+        }
+        return ForegroundPackageParser.parse(result.stdoutText()) ?: lastObservedPackage
+    }
 
     override suspend fun dumpUi(reason: String?): Observation {
         readyError()?.let { return Observation(timestampMs = clock(), error = it) }

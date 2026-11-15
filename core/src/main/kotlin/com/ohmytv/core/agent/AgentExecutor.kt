@@ -1,5 +1,7 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.device.EmptyInstalledAppsProvider
+import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.llm.LlmClient
@@ -37,7 +39,10 @@ class AgentExecutor(
     /** 目标应用包名；写入提示词，避免模型猜测 launch_app 的参数。 */
     private val targetPackageName: String? = null,
     /** 目标应用显示名；来自激活插件，写入目标应用信息。 */
+    /** 目标应用显示名；来自激活插件，写入目标应用信息。 */
     private val targetAppName: String? = null,
+    /** 已安装可启动应用清单；写入提示词，避免模型猜其他应用的包名。 */
+    private val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
 ) {
 
     /** 模型已经明确返回“不支持工具调用”后，后续步骤直接走 JSON 模式。 */
@@ -63,6 +68,7 @@ class AgentExecutor(
                     tools,
                     targetPackageName,
                     targetAppName,
+                    installedApps.apps(),
                 ),
             ),
         )
@@ -96,6 +102,7 @@ class AgentExecutor(
     private fun parseResponse(response: LlmResponse): AgentDecision {
         val message = response.message
         val thought = message.content?.takeIf { it.isNotBlank() }
+            ?: response.reasoning?.takeIf { it.isNotBlank() }
         val toolCall = message.toolCalls.firstOrNull()
         if (toolCall != null) {
             if (toolCall.name.isBlank()) {

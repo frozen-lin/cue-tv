@@ -6,6 +6,7 @@ import com.ohmytv.core.agent.tools.device.ObserveTool
 import com.ohmytv.core.agent.tools.device.PressKeyTool
 import com.ohmytv.core.agent.tools.device.ScreenshotTool
 import com.ohmytv.core.agent.tools.device.SetTextTool
+import com.ohmytv.core.agent.tools.device.SetVolumeTool
 import com.ohmytv.core.agent.tools.device.SwipeTool
 import com.ohmytv.core.agent.tools.device.TapTool
 import com.ohmytv.core.agent.tools.device.WaitTool
@@ -32,14 +33,15 @@ object AgentToolCatalog {
         AgentToolDefinition(PressKeyTool.SPEC) { PressKeyTool(it.device) },
         AgentToolDefinition(SwipeTool.SPEC) { SwipeTool(it.device) },
         AgentToolDefinition(LaunchAppTool.SPEC) {
-            LaunchAppTool(it.device, it.deniedLaunchPackages)
+            LaunchAppTool(it.device, it.deniedLaunchPackages, it.installedApps, it.launches)
         },
+        AgentToolDefinition(SetVolumeTool.SPEC) { SetVolumeTool(it.device) },
         AgentToolDefinition(WaitTool.SPEC) { WaitTool(it.device) },
         AgentToolDefinition(ScreenshotTool.SPEC) { ScreenshotTool(it.device, it.vision) },
         AgentToolDefinition(MediaStateTool.SPEC) { MediaStateTool(it.device) },
         AgentToolDefinition(AskUserTool.SPEC) { AskUserTool(it.questionGate) },
         AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.activePlugin) },
-        AgentToolDefinition(FinishTool.SPEC) { FinishTool(it.lastPlayback) },
+        AgentToolDefinition(FinishTool.SPEC) { FinishTool(it.lastPlayback, it.device, it.launches) },
         AgentToolDefinition(FailTool.SPEC) { FailTool() },
     )
 

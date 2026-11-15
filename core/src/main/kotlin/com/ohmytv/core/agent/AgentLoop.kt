@@ -11,6 +11,8 @@ import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.cache.TaskIntentExtractor
 import com.ohmytv.core.cache.UiFingerprint
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.EmptyInstalledAppsProvider
+import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmException
@@ -42,6 +44,8 @@ class AgentLoop(
     private val playback: PlaybackRunner? = null,
     private val targetPackageName: String? = null,
     private val deniedLaunchPackages: Set<String> = emptySet(),
+    /** 已安装可启动应用清单；平台层未注入时 launch_app 只能按包名启动。 */
+    private val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
     private val confirmationGate: AgentConfirmationGate = DenyAllConfirmationGate,
     private val isCancelled: () -> Boolean = { false },
     private val onProgress: suspend (AgentProgress) -> Unit = {},
@@ -149,6 +153,7 @@ class AgentLoop(
             limits,
             targetPackageName,
             activePlugin?.displayName,
+            installedApps,
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
@@ -160,6 +165,7 @@ class AgentLoop(
             playback = playback,
             config = limits,
             deniedLaunchPackages = deniedLaunchPackages,
+            installedApps = installedApps,
             isActive = { !isCancelled() },
             vision = visionClient,
             questionGate = questionGate,

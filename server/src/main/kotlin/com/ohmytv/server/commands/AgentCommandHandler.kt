@@ -209,6 +209,7 @@ internal class AgentCommandHandler(
                 playback = controller.playbackRunner,
                 targetPackageName = config.targetPackageName,
                 deniedLaunchPackages = config.deniedLaunchPackages,
+                installedApps = controller.installedApps,
                 confirmationGate = confirmationGate,
                 // 控制权被同会话新连接接管后，旧连接必须立即停止操作电视。
                 isCancelled = { cancelled.get() || !controller.isControlOwner(connectionId) },

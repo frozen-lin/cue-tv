@@ -16,6 +16,8 @@ class CompositeDeviceGateway(
     private val shizukuStateProvider: () -> ShizukuState,
     /** 受保护的本应用包名；命中时禁止任何操作、截图和敏感观测。 */
     private val protectedPackageProvider: () -> String? = { null },
+    /** 媒体音量控制；为 null 时 setVolume 返回不支持。 */
+    private val volumeController: VolumeController? = null,
 ) : DeviceGateway {
 
     @Volatile
@@ -424,6 +426,22 @@ class CompositeDeviceGateway(
         val overlap = overlapWidth.toLong() * overlapHeight
         val expectedArea = expectedWidth.toLong() * expectedHeight
         return overlap * 2 >= expectedArea
+    }
+
+    override suspend fun foregroundPackage(): String? {
+        // 前台包名只是校验用的元数据，优先走轻量通道，避免额外一次完整 UI dump。
+        val fromShizuku = runCatching { shizuku.foregroundPackage() }.getOrNull()
+        if (fromShizuku != null) {
+            return fromShizuku
+        }
+        return runCatching { accessibility.foregroundPackage() }.getOrNull()
+            ?: lastObservedPackage
+    }
+
+    override suspend fun setVolume(level: Int): ActionResult {
+        val controller = volumeController
+            ?: return failure("当前控制通道不支持精确设置音量", unsupported = true)
+        return controller.setVolume(level)
     }
 
     private fun failure(message: String, unsupported: Boolean = false): ActionResult =

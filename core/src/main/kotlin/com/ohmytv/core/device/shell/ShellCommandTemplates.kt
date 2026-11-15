@@ -100,6 +100,11 @@ object ShellCommandTemplates {
 
     fun screenSize(): ShellCommand = ShellCommand(listOf("/system/bin/wm", "size"))
 
+    /** 轻量读取前台应用；比完整 UI dump 快，也不受受保护界面限制。 */
+    fun foregroundPackage(): ShellCommand = ShellCommand(
+        listOf("/system/bin/dumpsys", "activity", "activities"),
+    )
+
     fun tap(x: Int, y: Int): ShellCommand {
         require(x >= 0 && y >= 0) { "坐标不能为负数" }
         return ShellCommand(listOf("/system/bin/input", "tap", x.toString(), y.toString()))

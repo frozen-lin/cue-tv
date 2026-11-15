@@ -40,6 +40,10 @@ class ScriptedDeviceGateway(
     private var actionCursor = Cursor(script.actionResults, ActionResult(success = true))
     private val recorded = mutableListOf<DeviceAction>()
 
+    /** 最近一次观测；前台包名校验复用该值，不额外消耗脚本游标。 */
+    @Volatile
+    private var lastObservation: Observation = Observation()
+
     /**
      * 替换脚本并重置四类游标，已记录的动作序列保留。
      *
@@ -67,12 +71,17 @@ class ScriptedDeviceGateway(
 
     override suspend fun observe(): Observation = synchronized(lock) {
         recorded += DeviceAction.Observe
-        observationCursor.next()
+        observationCursor.next().also { lastObservation = it }
+    }
+
+    /** 前台包名不消耗观测游标：启动校验不应打乱脚本化的界面序列。 */
+    override suspend fun foregroundPackage(): String? = synchronized(lock) {
+        lastObservation.packageName
     }
 
     override suspend fun dumpUi(reason: String?): Observation = synchronized(lock) {
         recorded += DeviceAction.DumpUi(reason)
-        observationCursor.next()
+        observationCursor.next().also { lastObservation = it }
     }
 
     override suspend fun tap(

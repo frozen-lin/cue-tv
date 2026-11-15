@@ -198,7 +198,10 @@ class AgentToolsTest {
             page,
         )
         assertTrue(allowed.success)
-        assertEquals(listOf("launch:com.huawei.himovceie"), device.actions)
+        assertEquals(
+            listOf("launch:com.huawei.himovceie"),
+            device.actions.filterNot { it.startsWith("wait:") },
+        )
     }
 
     @Test
@@ -534,7 +537,10 @@ class AgentToolsTest {
         )
 
         assertTrue(result.success)
-        assertEquals(listOf("launch:com.example.app"), device.actions)
+        assertEquals(
+            listOf("launch:com.example.app"),
+            device.actions.filterNot { it.startsWith("wait:") },
+        )
     }
 
     @Test

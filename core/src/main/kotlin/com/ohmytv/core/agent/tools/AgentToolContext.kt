@@ -5,6 +5,8 @@ import com.ohmytv.core.agent.AgentQuestionGate
 import com.ohmytv.core.agent.UnavailableQuestionGate
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.device.EmptyInstalledAppsProvider
+import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.playback.PlaybackResult
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
@@ -22,6 +24,10 @@ class AgentToolContext(
     val playback: PlaybackRunner? = null,
     val config: AgentConfig = AgentConfig(),
     val deniedLaunchPackages: Set<String> = emptySet(),
+    /** 已安装可启动应用清单；平台层未注入时 launch_app 只能按包名启动。 */
+    val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
+    /** 最近一次启动记录；finish 据此校验任务是否真的完成。 */
+    val launches: LaunchTracker = LaunchTracker(),
     val isActive: () -> Boolean = { true },
     val vision: VisionClient? = null,
     val questionGate: AgentQuestionGate = UnavailableQuestionGate,

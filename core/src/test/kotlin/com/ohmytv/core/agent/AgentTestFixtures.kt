@@ -124,7 +124,11 @@ class StubDevice(
     var deviceStatus: DeviceStatus = DEFAULT_STATUS,
     var actionResult: ActionResult = ActionResult(success = true),
     var screenshotResult: Screenshot = Screenshot(bytes = null, isBlack = false),
+    /** 非空时作为 foregroundPackage 的返回值；为空表示无法确认前台。 */
+    var foregroundPackageValue: String? = null,
+    var volumeResult: ActionResult = ActionResult(success = true),
 ) : DeviceGateway {
+    val volumeLevels = mutableListOf<Int>()
     val actions = mutableListOf<String>()
     private val observationQueue = ArrayDeque<Observation>()
 
@@ -187,6 +191,14 @@ class StubDevice(
     override suspend fun mediaState(): MediaState {
         actions += "media_state"
         return mediaState
+    }
+
+    override suspend fun foregroundPackage(): String? = foregroundPackageValue
+
+    override suspend fun setVolume(level: Int): ActionResult {
+        volumeLevels += level
+        actions += "set_volume:$level"
+        return volumeResult
     }
 
     override suspend fun waitFor(ms: Long) {
