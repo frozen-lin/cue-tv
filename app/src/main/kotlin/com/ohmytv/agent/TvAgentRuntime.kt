@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.ohmytv.agent.accessibility.AccessibilityDeviceGateway
 import com.ohmytv.agent.accessibility.AndroidSecureSettings
+import com.ohmytv.agent.accessibility.DirectSecureSettingsEnabler
+import com.ohmytv.agent.accessibility.ManualGuidanceEnabler
 import com.ohmytv.agent.accessibility.ServiceAccessibilitySession
-import com.ohmytv.agent.accessibility.SettingsAccessibilityEnabler
+import com.ohmytv.agent.accessibility.ShizukuAccessibilityEnabler
 import com.ohmytv.agent.accessibility.TvAccessibilityService
 import com.ohmytv.agent.audit.FileAuditLogger
 import com.ohmytv.agent.confirmation.AndroidTvConfirmationUi
@@ -57,6 +59,8 @@ import com.ohmytv.core.settings.LlmTestResult
 import com.ohmytv.core.settings.ProfileBackedSettingsRepository
 import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.core.status.AccessibilityEnabler
+import com.ohmytv.core.status.AccessibilityEnablerSelector
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.vision.VisionClient
@@ -294,15 +298,26 @@ object TvAgentRuntime {
             },
             config = config,
         )
-        val accessibilityEnabler = SettingsAccessibilityEnabler(
-            componentName = ComponentName(
-                appContext.packageName,
-                TvAccessibilityService::class.java.name,
-            ).flattenToString(),
-            secureSettings = AndroidSecureSettings(appContext),
-            shellRunner = shizukuShell,
-            shizukuStateProvider = { monitor.state.value },
-            serviceConnectedProvider = { TvAccessibilityService.current() != null },
+        val componentName = ComponentName(
+            appContext.packageName,
+            TvAccessibilityService::class.java.name,
+        ).flattenToString()
+        val secureSettings = AndroidSecureSettings(appContext)
+        // 三种启用方式都构造出来，由纯逻辑选择器按 canWrite → Shizuku ready → Manual 决定实际执行者。
+        val accessibilityEnabler = AccessibilityEnablerSelector.select(
+            canWrite = secureSettings.canWrite(),
+            shizukuState = monitor.state.value,
+            direct = DirectSecureSettingsEnabler(
+                componentName = componentName,
+                secureSettings = secureSettings,
+                serviceConnectedProvider = { TvAccessibilityService.current() != null },
+            ),
+            shizuku = ShizukuAccessibilityEnabler(
+                componentName = componentName,
+                shellRunner = shizukuShell,
+                serviceConnectedProvider = { TvAccessibilityService.current() != null },
+            ),
+            manual = ManualGuidanceEnabler(componentName = componentName),
         )
         val composite = CompositeDeviceGateway(
             shizuku = shizukuGateway,
@@ -383,7 +398,7 @@ object TvAgentRuntime {
         searchGateway: RemoteThenUiSearchGateway,
         playbackOrchestrator: PlaybackOrchestratorPort?,
         statusProvider: RuntimeStatusProvider,
-        accessibilityEnabler: SettingsAccessibilityEnabler,
+        accessibilityEnabler: AccessibilityEnabler,
         taskCache: TaskCache?,
         auditLogger: AuditLogger,
         activePlugin: ActiveAppPlugin?,
@@ -501,7 +516,7 @@ object TvAgentRuntime {
     private data class DeviceGateways(
         val composite: CompositeDeviceGateway,
         val shizuku: ShizukuDeviceGateway,
-        val accessibilityEnabler: SettingsAccessibilityEnabler,
+        val accessibilityEnabler: AccessibilityEnabler,
     )
 
     /** 搜索网关与播放编排端口的配对结果。 */
