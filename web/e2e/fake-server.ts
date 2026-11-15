@@ -49,6 +49,7 @@ const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
 const STATUS_BODY: RuntimeStatusDto = {
   shizukuState: 'ready',
   accessibilityEnabled: true,
+  keepAliveMode: 'pip',
   targetAppDetected: true,
   targetAppPackageName: 'com.fongmi.android.tv',
   targetAppVersion: '3.1.2',

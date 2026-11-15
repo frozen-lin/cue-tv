@@ -61,6 +61,7 @@ internal data class LlmTestResponse(
 internal data class RuntimeStatusDto(
     val shizukuState: String? = null,
     val accessibilityEnabled: Boolean = false,
+    val keepAliveMode: String? = null,
     val targetAppDetected: Boolean = false,
     val targetAppPackageName: String? = null,
     val targetAppVersion: String? = null,
@@ -189,6 +190,7 @@ internal fun Route.installConfigRoutes(controller: TvAgentController, config: Tv
             RuntimeStatusDto(
                 shizukuState = snapshot.shizukuState,
                 accessibilityEnabled = snapshot.accessibilityEnabled,
+                keepAliveMode = snapshot.keepAliveMode,
                 targetAppDetected = snapshot.targetAppDetected,
                 targetAppPackageName = snapshot.targetAppPackageName,
                 targetAppVersion = snapshot.targetAppVersion,
