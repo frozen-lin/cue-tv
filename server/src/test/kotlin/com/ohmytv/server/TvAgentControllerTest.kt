@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TvAgentControllerTest {
@@ -203,5 +204,43 @@ class TvAgentControllerTest {
         val owner = controller.activeDeviceTaskOwner()
         assertEquals(DeviceTaskKind.PLAY, owner?.kind)
         assertEquals("客厅手机", owner?.deviceName)
+    }
+
+    @Test
+    fun `移除设备时审计里的设备名先脱敏`() {
+        val audit = InMemoryAuditLogger()
+        val audited = TvAgentController(clock = clock, auditLogger = audit)
+        val success = assertIs<PairingOutcome.Success>(
+            audited.redeemPairing(
+                audited.issuePairingToken().token,
+                "10.0.0.2",
+                "客厅手机 https://example.com/a.m3u8",
+            ),
+        )
+
+        assertTrue(audited.revokeDevice(success.deviceId))
+
+        val detail = audit.events().single { it.type == AuditEventType.DEVICE_REMOVED }.detail!!
+        assertTrue(detail.contains("客厅手机"), detail)
+        assertTrue(detail.contains("已隐藏"), "设备名里的播放地址要脱敏：$detail")
+        assertFalse(detail.contains("m3u8"), detail)
+    }
+
+    @Test
+    fun `电视本地取消会写取消审计并清空取消入口`() {
+        val audit = InMemoryAuditLogger()
+        val audited = TvAgentController(clock = clock, auditLogger = audit)
+        val success = assertIs<PairingOutcome.Success>(
+            audited.redeemPairing(audited.issuePairingToken().token, "10.0.0.2", "客厅手机"),
+        )
+        val slot = assertNotNull(audited.acquireDeviceTask(success.deviceId, DeviceTaskKind.AGENT))
+        assertEquals(DeviceTaskKind.AGENT, audited.activeDeviceTask.value?.kind)
+
+        assertEquals(DeviceTaskKind.AGENT, audited.cancelActiveDeviceTask(canceller = null))
+
+        val cancelled = audit.events().single { it.type == AuditEventType.TASK_CANCELLED }
+        assertEquals("电视本地取消", cancelled.detail)
+        audited.releaseDeviceTask(slot)
+        assertNull(audited.activeDeviceTask.value)
     }
 }

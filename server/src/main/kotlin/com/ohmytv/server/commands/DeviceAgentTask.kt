@@ -47,12 +47,15 @@ internal class DeviceAgentTask(
     private val clock: Clock,
     /** 按设备投递：设备离线时静默丢弃，任务结果不受影响。 */
     private val send: suspend (ServerMessage) -> Unit,
+    /** 只投递给发起任务的连接；连接已不在时返回 false，确认请求随连接失效。 */
+    private val sendToOrigin: suspend (ServerMessage) -> Boolean,
 ) {
     private var job: Job? = null
     private val cancelled = AtomicBoolean(false)
     private val cancelNoticeSent = AtomicBoolean(false)
+    private val originDisconnected = AtomicBoolean(false)
     private val remoteConfirmationGate = DeferredConfirmationGate(
-        send = send,
+        send = sendToOrigin,
         timeoutMs = config.agentConfirmationTimeoutMillis,
     )
 
@@ -131,6 +134,33 @@ internal class DeviceAgentTask(
                 job = null
             }
         }
+    }
+
+    /**
+     * 发起任务的连接断开：待确认请求随连接失效，按拒绝收尾并写审计。
+     *
+     * 不能等超时：那条连接已经收不到 confirm，同一设备重连的新连接也批不了。
+     * 任务本身仍挂在设备上继续跑，之后的确认请求因找不到发起连接而直接判拒绝。
+     */
+    fun onOriginDisconnected() {
+        if (!originDisconnected.compareAndSet(false, true)) {
+            return
+        }
+        if (remoteConfirmationGate.abortPending() == 0) {
+            return
+        }
+        controller.updateTaskStatus("running", "发起设备已断开，待确认的危险操作已作废", deviceId)
+        controller.auditLogger.log(
+            AuditEvent(
+                timestampMs = clock.nowMillis(),
+                path = AuditPath.SLOW,
+                type = AuditEventType.CONFIRM_RESULT,
+                tool = "confirm",
+                resultSummary = "发起设备已断开",
+                success = false,
+                detail = "待确认的危险操作随发起连接失效，按拒绝处理",
+            ),
+        )
     }
 
     /** 取消任务；任一已配对设备或电视本地都能触发，收尾由任务自己上报。 */
@@ -246,10 +276,12 @@ internal class DeviceAgentTask(
 
         when {
             result.errorCode == AgentErrorCode.CANCELLED -> {
-                controller.updateTaskStatus("cancelled", redact(result.summary), deviceId)
+                // 状态与推送用同一个脱敏值，避免两侧文案不一致。
+                val summary = redact(result.summary)
+                controller.updateTaskStatus("cancelled", summary, deviceId)
                 if (cancelNoticeSent.compareAndSet(false, true)) {
                     runCatching {
-                        send(ServerMessage.State(state = "cancelled", detail = result.summary))
+                        send(ServerMessage.State(state = "cancelled", detail = summary))
                     }
                 }
             }

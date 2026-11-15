@@ -265,6 +265,15 @@ class TvAgentController(
     private val _taskStatus = MutableStateFlow(TaskStatusSnapshot())
     val taskStatus: StateFlow<TaskStatusSnapshot> = _taskStatus.asStateFlow()
 
+    /**
+     * 当前占用设备任务槽的任务；电视主页据此决定本地取消入口是否出现。
+     *
+     * 不用 [TaskStatusSnapshot.state] 推导：那是展示状态，任务结束后仍停在 done/error，
+     * 槽是否被占用才是「现在能不能停」的唯一事实。
+     */
+    private val _activeDeviceTask = MutableStateFlow<DeviceTaskOwner?>(null)
+    val activeDeviceTask: StateFlow<DeviceTaskOwner?> = _activeDeviceTask.asStateFlow()
+
     /** 配置测试器；未注入时使用真实的 OpenAI 兼容实现。 */
     val llmConfigTester: LlmConfigTester =
         llmConfigTester ?: OpenAiCompatibleConfigTester()
@@ -358,21 +367,30 @@ class TvAgentController(
      * 槽是整台电视的单任务位：第二台设备下任务时槽已被第一台设备占用，
      * 因此并发设备之间靠它串行，而不是各自跑一个任务。
      */
-    fun acquireDeviceTask(deviceId: String, kind: DeviceTaskKind): DeviceTaskSlot? =
-        synchronized(deviceTasks) {
+    fun acquireDeviceTask(deviceId: String, kind: DeviceTaskKind): DeviceTaskSlot? {
+        val slot = synchronized(deviceTasks) {
             if (deviceTasks.isNotEmpty()) {
-                null
-            } else {
-                DeviceTaskSlot(deviceId, kind).also { deviceTasks[deviceId] = it }
+                return null
             }
+            DeviceTaskSlot(deviceId, kind).also { deviceTasks[deviceId] = it }
         }
+        // 设备名要在锁外解析：首次调用会解密整份存储。
+        _activeDeviceTask.value = DeviceTaskOwner(kind = kind, deviceName = deviceName(deviceId))
+        return slot
+    }
 
     /** 任务结束时释放槽；只有仍属于该任务时才移除，避免误删后来者的槽。 */
     fun releaseDeviceTask(slot: DeviceTaskSlot) {
-        synchronized(deviceTasks) {
+        val released = synchronized(deviceTasks) {
             if (deviceTasks[slot.deviceId] === slot) {
                 deviceTasks.remove(slot.deviceId)
+                true
+            } else {
+                false
             }
+        }
+        if (released) {
+            _activeDeviceTask.value = null
         }
     }
 
@@ -501,8 +519,18 @@ class TvAgentController(
     /** 把消息发给设备当前连接；设备离线时静默丢弃，任务继续跑。 */
     suspend fun sendToDevice(deviceId: String, message: ServerMessage) {
         val connectionId = deviceConnections.connectionOf(deviceId) ?: return
-        val sender = synchronized(connectionSenders) { connectionSenders[connectionId] } ?: return
-        runCatching { sender(message) }
+        sendToConnection(connectionId, message)
+    }
+
+    /**
+     * 把消息发给指定连接；连接已不在登记表里时返回 false。
+     *
+     * 危险动作确认只走这条通道：请求必须落回发起任务的那条连接，
+     * 同一设备重连后的新连接收不到也批不了，因此连接不在就当作请求失效。
+     */
+    suspend fun sendToConnection(connectionId: String, message: ServerMessage): Boolean {
+        val sender = synchronized(connectionSenders) { connectionSenders[connectionId] } ?: return false
+        return runCatching { sender(message) }.isSuccess
     }
 
     /** 当前连接是否仍是其设备的当前连接；被同设备新连接接管后返回 false。 */
@@ -543,11 +571,7 @@ class TvAgentController(
     }
 
     /** 当前占用设备任务槽的设备与设备名；没有任务时返回 null。 */
-    fun activeDeviceTaskOwner(): DeviceTaskOwner? = synchronized(deviceTasks) {
-        deviceTasks.entries.firstOrNull()?.let { entry ->
-            DeviceTaskOwner(kind = entry.value.kind, deviceName = deviceName(entry.key))
-        }
-    }
+    fun activeDeviceTaskOwner(): DeviceTaskOwner? = _activeDeviceTask.value
 
     fun onConnectionOpened() {
         _connection.value = TvConnectionState.CONNECTED

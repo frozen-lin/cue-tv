@@ -6,6 +6,7 @@ import com.ohmytv.core.audit.InMemoryAuditLogger
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.LlmRequest
 import com.ohmytv.core.llm.LlmResponse
+import com.ohmytv.core.pairing.MAX_PAIRED_DEVICES
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.testkit.DeviceAction
@@ -222,6 +223,146 @@ class DeviceTaskScopeTest : AgentCommandTestSupport() {
         val detail = removed.single().detail!!
         assertTrue(detail.contains("客厅手机"), detail)
         assertTrue(detail.contains("取消"), detail)
+    }
+
+    @Test
+    fun `同一设备重连后待确认请求随发起连接失效`() = testApplication {
+        val device = FakeDeviceGateway(observation = paymentPage())
+        val llm = FakeLlm().apply {
+            enqueue(
+                toolResponse("observe"),
+                toolResponse("tap", """{"nodeId":"0.1"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已跳过付费"}"""),
+            )
+        }
+        val audit = InMemoryAuditLogger()
+        val controller = startAgent(
+            deviceGateway = device,
+            llmClient = llm,
+            // 确认超时远大于测试上限：走超时分支会直接超时失败。
+            config = agentConfig(confirmationTimeout = 30_000L),
+            localConfirmationGate = ImmediateDecisionGate(AgentConfirmationDecision.APPROVED),
+            auditLogger = audit,
+        )
+        val cookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+        val first = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), first.receiveMessage())
+
+        first.sendClientMessage(ClientMessage.Text("打开影视仓"))
+        var request: ServerMessage.ConfirmRequest? = null
+        withTimeout(10_000) {
+            while (request == null) {
+                val message = first.receiveMessage()
+                if (message is ServerMessage.ConfirmRequest) {
+                    request = message
+                }
+            }
+        }
+        val pending = checkNotNull(request)
+
+        // 同一设备重连顶替旧连接：待确认请求没有别的连接能批，必须立即作废。
+        val second = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), second.receiveMessage())
+        val requestsOnSecond = mutableListOf<String>()
+        val messages = second.receiveAgent { requestsOnSecond += it.id }
+        assertIs<ServerMessage.TaskDone>(messages.last())
+        assertTrue(requestsOnSecond.isEmpty(), "重连后的连接不应收到确认请求：$requestsOnSecond")
+        assertTrue(device.actions.none { it is DeviceAction.Tap }, "确认作废后危险动作不应执行")
+        assertTrue(
+            audit.events().any {
+                it.type == AuditEventType.CONFIRM_RESULT && it.resultSummary == "发起设备已断开"
+            },
+            "确认作废要写审计：${audit.events().map { it.detail }}",
+        )
+
+        // 重连后的连接也批不了旧请求。
+        second.sendClientMessage(ClientMessage.Confirm(pending.id, approved = true))
+        val rejected = assertIs<ServerMessage.Error>(second.receiveMessage())
+        assertEquals("NO_PENDING_CONFIRMATION", rejected.code)
+        second.close()
+    }
+
+    @Test
+    fun `第 11 台配对自动淘汰正在跑任务的设备并写审计`() = testApplication {
+        val llm = GatedLlm(toolResponse("finish", """{"success":true,"summary":"完成"}"""))
+        val audit = InMemoryAuditLogger()
+        val controller = startAgent(
+            deviceGateway = FakeDeviceGateway(observation = page("首页")),
+            llmClient = llm,
+            config = agentConfig(),
+            auditLogger = audit,
+        )
+        val cookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+        val ws = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓"))
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        withTimeout(5_000) { llm.called.await() }
+
+        // 再配对 9 台凑满 10 台：最久未连接的正是正在跑任务的「客厅手机」。
+        // 这里直接走控制器：配对接口按 IP 限流，11 次 HTTP 配对会先撞上 429。
+        repeat(MAX_PAIRED_DEVICES - 1) { index ->
+            controller.redeemPairing(
+                controller.issuePairingToken().token,
+                "10.0.0.${index + 3}",
+                "手机${index + 2}",
+            )
+        }
+        assertEquals("客厅手机", controller.pairedDevices.value.minByOrNull { it.lastConnectedSeq }?.name)
+
+        assertIs<PairingOutcome.Success>(
+            controller.redeemPairing(controller.issuePairingToken().token, "10.0.0.99", "新手机"),
+        )
+
+        withTimeout(5_000) {
+            while (controller.taskStatus.value.state != "cancelled") {
+                delay(20)
+            }
+        }
+        assertNull(controller.activeDeviceTaskOwner())
+        assertTrue(controller.pairedDevices.value.none { it.name == "客厅手机" })
+        val reason = withTimeout(5_000) { ws.closeReason.await() }
+        assertEquals(4401.toShort(), reason?.code)
+        val removed = audit.events().filter { it.type == AuditEventType.DEVICE_REMOVED }
+        assertEquals(1, removed.size)
+        val detail = removed.single().detail!!
+        assertTrue(detail.contains("客厅手机"), detail)
+        assertTrue(detail.contains("取消"), detail)
+    }
+
+    @Test
+    fun `取消任务推送的文案与状态中心一致`() = testApplication {
+        val llm = GatedLlm(toolResponse("finish", """{"success":true,"summary":"完成"}"""))
+        val controller = startAgent(
+            deviceGateway = FakeDeviceGateway(observation = page("首页")),
+            llmClient = llm,
+            config = agentConfig(),
+        )
+        val cookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+        val ws = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
+        ws.sendClientMessage(ClientMessage.Text("打开影视仓"))
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        assertIs<ServerMessage.State>(ws.receiveMessage())
+        withTimeout(5_000) { llm.called.await() }
+
+        ws.sendClientMessage(ClientMessage.Cancel)
+
+        var pushed: ServerMessage.State? = null
+        withTimeout(5_000) {
+            while (pushed == null) {
+                val message = ws.receiveMessage()
+                if (message is ServerMessage.State &&
+                    message.state == "cancelled" &&
+                    message.detail == "任务已取消"
+                ) {
+                    pushed = message
+                }
+            }
+        }
+        assertEquals(controller.taskStatus.value.detail, checkNotNull(pushed).detail)
+        ws.close()
     }
 
     /** 停在第一次模型调用上的假模型：任务保持「正在执行」，直到测试放行或取消。 */

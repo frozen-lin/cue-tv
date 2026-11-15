@@ -89,7 +89,7 @@ internal class WebSocketConnectionHandler(
     private val deviceCommandMutex = Mutex()
     /** 直控危险动作确认门；电视本地确认是必需条件，手机可以补充或否决。 */
     private val directRemoteGate = DeferredConfirmationGate(
-        send = ::sendMessage,
+        send = ::sendToSelf,
         timeoutMs = config.agentConfirmationTimeoutMillis,
     )
     private val directConfirmationGate = CompositeConfirmationGate(
@@ -193,6 +193,8 @@ internal class WebSocketConnectionHandler(
             deviceId = device.id,
             clock = controller.clock,
             send = ::sendToDevice,
+            // 确认请求只落回这条连接：设备重连后的新连接收不到也批不了。
+            sendToOrigin = { message -> controller.sendToConnection(connectionId, message) },
         )
         releaseUnauthenticatedSlot()
         controller.onConnectionOpened()
@@ -611,9 +613,12 @@ internal class WebSocketConnectionHandler(
             deviceJobs.clear()
         }
         // 任务挂在设备上：断开连接只撤销投递通道，不取消任务。
+        val task = agentTask
         agentTask = null
         releaseUnauthenticatedSlot()
         controller.endDeviceConnection(connectionId)
+        // 登记通道已摘除，待确认请求随发起连接失效，不等 15 秒超时。
+        task?.onOriginDisconnected()
         if (opened) {
             controller.onConnectionClosed("手机连接已断开")
         }
@@ -667,6 +672,10 @@ internal class WebSocketConnectionHandler(
     private suspend fun sendMessage(message: ServerMessage) {
         session.send(Frame.Text(ProtocolJson.encodeToString(ServerMessage.serializer(), message)))
     }
+
+    /** 直控确认只发给本连接；写不出去时返回 false，确认按拒绝收尾。 */
+    private suspend fun sendToSelf(message: ServerMessage): Boolean =
+        runCatching { sendMessage(message) }.isSuccess
 
     private suspend fun sendTaskStatus() {
         val status = controller.taskStatus.value
