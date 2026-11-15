@@ -87,7 +87,7 @@ caller=com.ohmytv.agent, isCallerSystem=false
 5. Shizuku 激活提示只给出 `start.sh`，本机该文件不存在。提示文本补充 `libshizuku.so` 启动方式。
 6. `tools/real-device-e2e.ps1` 的 `ConnectAsync` 返回值污染管道，导致 `Dispose` 调用失败。已补 `| Out-Null`。
 7. 黑屏后不自动换源。真实影视仓不注册媒体会话，媒体状态恒为 `unknown`；播放器已出现且截图持续全黑时，黑屏判定只拿到一个信号，确认超时后返回 `skipReason=null`，编排器视为不可重试，直接失败而不换源。已改为：确认窗口结束时播放器仍可见且最后一次截图全黑，返回 `BLACK_SCREEN`，进入换源流程；媒体状态确认为播放中时仍然不换源；播放器已消失时清空截图证据，不按黑屏换源，避免误按返回键。新增 `PlaybackVerifierTest` 与编排器级用例覆盖上述路径。真机复测说明见第 5 节。
-8. 画中画后重新打开应用无法全屏，且小窗偶发可见边框。`MainActivity` 增加 `singleTop` 与 `onNewIntent`/`onResume` 处理：仍在画中画时结束任务并重启全屏页面；进入画中画前先隐藏二维码页并让窗口透明，画中画期间不接收焦点，避免二维码白色边框被截进小窗。服务和配对状态在进程级运行时中，Activity 重启不影响手机连接。修复后尚未真机验证，补验项见 `.scratch/tv-real-device-followup/spec.md`。
+8. 画中画后重新打开应用无法全屏，且小窗偶发可见边框。`MainActivity` 增加 `singleTop` 与 `onNewIntent`/`onResume` 处理：仍在画中画时结束任务并重启全屏页面；进入画中画前先隐藏二维码页并让窗口透明，画中画期间不接收焦点。真机进一步定位到边框根因是同一帧内调用 `enterPictureInPictureMode`，MiUI 的进入动画仍截到二维码页；改为用 `window.decorView.post` 延迟一帧进入，让透明背景先渲染。2026-11-15 在 MiTV-MTEQ0 对照验证：旧版 PiP 中心为浅灰白（467/14400 白色像素），新版完全透出底层画面（0 白色像素）。服务和配对状态在进程级运行时中，Activity 重启不影响手机连接。
 
 ## 5. 未解决或需要后续工单
 
