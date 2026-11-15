@@ -138,8 +138,8 @@ data class PlaybackConfig(
     val sourceAttemptTimeoutMs: Long = 20_000L,
     /** 换源阶段的总超时，避免来源多时无限延长。 */
     val fallbackOverallTimeoutMs: Long = 120_000L,
-    /** 关闭后只保留原有单源行为，便于兼容和排查。 */
-    val sourceFallbackEnabled: Boolean = true,
+    /** 暂时停用自动换源（黑屏判定真机可靠性不足），可恢复；关闭后只保留单源行为。 */
+    val sourceFallbackEnabled: Boolean = false,
 ) {
     init {
         require(detailTimeoutMs > 0) { "详情页超时必须大于 0" }

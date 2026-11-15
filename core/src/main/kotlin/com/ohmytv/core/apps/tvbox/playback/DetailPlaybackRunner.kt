@@ -167,7 +167,7 @@ internal class DetailPlaybackRunner(
                 } else {
                     "未能确认节目已开始播放"
                 },
-                suggestion = "请检查电视画面；如果黑屏，请换一个来源后重试。",
+                suggestion = "未自动换源，请在影视仓手动切换来源后重试。",
                 mediaState = verification.mediaState,
                 retryable = verification.skipReason != null,
                 skipReason = verification.skipReason,

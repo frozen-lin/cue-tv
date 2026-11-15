@@ -33,6 +33,7 @@ abstract class PlaybackSourceFallbackTestSupport {
         maxSources = 3,
         sourceAttemptTimeoutMs = 3_000L,
         fallbackOverallTimeoutMs = 30_000L,
+        sourceFallbackEnabled = true,
     )
 
     protected fun successSearch() = com.ohmytv.core.search.SearchOutcome(
