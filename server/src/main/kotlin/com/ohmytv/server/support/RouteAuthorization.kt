@@ -2,7 +2,6 @@ package com.ohmytv.server.support
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
 
-import com.ohmytv.core.session.SessionValidation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -28,7 +27,7 @@ internal data class ApiError(
 )
 
 /**
- * 受保护接口共用的鉴权：局域网、同源、会话 Cookie 和按 IP 限流。
+ * 受保护接口共用的鉴权：局域网、同源、设备凭据 Cookie 和按 IP 限流。
  *
  * 配置档案、模型目录和后续管理接口都复用同一份实现，避免安全边界分叉。
  */
@@ -46,10 +45,10 @@ internal suspend fun ApplicationCall.authorizeProtectedRequest(
         respondApiError(HttpStatusCode.Forbidden, "来源站点不被允许")
         return false
     }
-    val token = request.cookies[config.sessionCookieName]
-    val validation = token?.let { controller.validateSession(it) }
-    if (validation !is SessionValidation.Valid) {
-        respondApiError(HttpStatusCode.Unauthorized, "未认证或会话已过期，请重新扫码")
+    // 长期凭据只读校验：这里不回写最近连接序号，避免每个配置请求都落盘一次。
+    val credential = request.cookies[config.sessionCookieName]
+    if (credential == null || controller.validateDeviceCredential(credential) == null) {
+        respondApiError(HttpStatusCode.Unauthorized, "未认证或设备已被移除，请重新扫码")
         return false
     }
     if (!controller.allowConfigRequest(clientIp)) {

@@ -11,6 +11,26 @@ interface PairedDeviceStore {
     fun save(snapshot: PairedDeviceSnapshot)
 
     fun clear()
+
+    /**
+     * 进程内实现：不落盘，重启后需要重新配对。
+     *
+     * 仅用于未注入持久化存储的宿主（JVM 测试与服务器默认装配）；
+     * 生产由 app 层注入 Keystore 加密实现。
+     */
+    class InMemory : PairedDeviceStore {
+        private var snapshot = PairedDeviceSnapshot()
+
+        override fun load(): PairedDeviceSnapshot = synchronized(this) { snapshot }
+
+        override fun save(snapshot: PairedDeviceSnapshot) {
+            synchronized(this) { this.snapshot = snapshot }
+        }
+
+        override fun clear() {
+            synchronized(this) { snapshot = PairedDeviceSnapshot() }
+        }
+    }
 }
 
 /**

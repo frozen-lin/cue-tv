@@ -9,7 +9,10 @@ import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrSettingsRepository
+import com.ohmytv.core.audit.AuditEvent
+import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.AuditLogger
+import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.audit.NoopAuditLogger
 import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.device.DeviceGateway
@@ -21,7 +24,11 @@ import com.ohmytv.core.llm.ModelCatalogGateway
 import com.ohmytv.core.llm.ModelCatalogService
 import com.ohmytv.core.llm.OpenAiCompatibleLlmClient
 import com.ohmytv.core.llm.OpenAiCompatibleModelCatalogClient
+import com.ohmytv.core.pairing.DeviceCredential
 import com.ohmytv.core.pairing.IssuedPairingToken
+import com.ohmytv.core.pairing.PairedDevice
+import com.ohmytv.core.pairing.PairedDeviceRegistry
+import com.ohmytv.core.pairing.PairedDeviceStore
 import com.ohmytv.core.pairing.PairingFailure
 import com.ohmytv.core.pairing.PairingResult
 import com.ohmytv.core.pairing.PairingTokenStore
@@ -29,9 +36,7 @@ import com.ohmytv.core.playback.PlaybackOrchestratorPort
 import com.ohmytv.core.playback.PlaybackRunner
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
-import com.ohmytv.core.session.ControlSessionRegistry
-import com.ohmytv.core.session.SessionStore
-import com.ohmytv.core.session.SessionValidation
+import com.ohmytv.core.session.DeviceConnectionRegistry
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.LlmSettings
 import com.ohmytv.core.settings.OpenAiCompatibleConfigTester
@@ -48,6 +53,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.InputStream
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** TV 端连接状态，供 Android UI 直接展示。 */
 enum class TvConnectionState {
@@ -73,9 +80,11 @@ sealed interface TvAgentEvent {
 }
 
 sealed interface PairingOutcome {
+    /** 配对成功：设备 ID 与长期凭据只在这条响应里下发，服务端只留凭据摘要。 */
     data class Success(
-        val sessionToken: String,
-        val sessionExpiresAtMillis: Long,
+        val deviceId: String,
+        val deviceName: String,
+        val credential: String,
     ) : PairingOutcome
 
     data class Failure(
@@ -89,6 +98,28 @@ enum class DeviceTaskKind {
     PLAY,
     AGENT,
 }
+
+/**
+ * 服务端主动断开设备连接的原因。
+ *
+ * 关闭码决定手机端的行为：设备被移除后必须重新扫码，被同设备新连接接管则不需要重连。
+ */
+enum class DeviceCloseReason(
+    val message: String,
+    val closeCode: Short,
+) {
+    /** 设备被电视端移除或超出上限被淘汰，凭据已失效。 */
+    DEVICE_REMOVED("设备已被电视端移除，请重新扫码", 4401),
+
+    /** 同一设备的新连接顶替了旧连接，旧连接直接关闭。 */
+    SUPERSEDED("控制权已被同一设备的新连接接管", 1008),
+}
+
+/** 当前占用设备任务的连接与设备名，让 DEVICE_BUSY 文案能指出是哪台设备。 */
+data class DeviceTaskOwner(
+    val kind: DeviceTaskKind,
+    val deviceName: String?,
+)
 
 /** 最近一次任务的展示状态，WebSocket 重连时推送给手机。 */
 data class TaskStatusSnapshot(
@@ -109,6 +140,8 @@ private const val MAX_AGENT_SESSIONS: Int = 32
 class TvAgentController(
     val clock: Clock,
     val config: TvAgentConfig = TvAgentConfig(),
+    /** 已配对设备存储；默认进程内实现，生产由 app 层注入 Keystore 加密存储。 */
+    pairedDeviceStore: PairedDeviceStore = PairedDeviceStore.InMemory(),
     /** 控制通道。网页设备指令和后续 Agent 循环共用同一个网关。 */
     val deviceGateway: DeviceGateway? = null,
     /** Agent 慢路径使用的 LLM；可在运行时替换。 */
@@ -175,12 +208,28 @@ class TvAgentController(
         }
 
     private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
-    private val sessionStore = SessionStore(clock, config.sessionTtlMillis)
-    private val controlRegistry = ControlSessionRegistry()
+    /** 已配对设备的长期登记簿，同时承担原 SessionStore 的凭据校验职责。 */
+    private val pairedDeviceRegistry = PairedDeviceRegistry(pairedDeviceStore, clock)
+    /** 设备级连接表，取代原单控制会话闸门；多台设备可同时在线。 */
+    private val deviceConnections = DeviceConnectionRegistry()
+    /** connectionId 到「服务端主动断开」回调；设备被吊销时用来断开它的连接。 */
+    private val connectionClosers = mutableMapOf<String, (DeviceCloseReason) -> Unit>()
+
+    /**
+     * 已配对设备列表读数，电视端设备列表（工单 05）直接订阅。
+     *
+     * 只在这里缓存一份，认证与配额都读它，避免每次 WebSocket 握手都解密整份存储。
+     * 初值为空，读取存储会解密凭据摘要，因此不在构造期做（app 层不允许主线程碰 Keystore）。
+     */
+    private val _pairedDevices = MutableStateFlow<List<PairedDevice>>(emptyList())
+    val pairedDevices: StateFlow<List<PairedDevice>> = _pairedDevices.asStateFlow()
+    private val pairedDevicesLoaded = AtomicBoolean(false)
+
     private val pairingRateLimiter = IpRateLimiter(clock, maxRequests = 10, windowMillis = 60_000L)
     private val webSocketRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
     private val configRateLimiter = IpRateLimiter(clock, maxRequests = 30, windowMillis = 60_000L)
-    private val unauthenticatedConnections = UnauthenticatedConnectionLimiter(maxConnections = 8)
+    // 未认证连接只是握手在途，配额跟已配对设备数联动，10 台冷启动不会溢出。
+    private val unauthenticatedConnections = UnauthenticatedConnectionLimiter { pairedDevices.value.size + 2 }
     private val agentTurns = mutableMapOf<String, List<AgentTurn>>()
     private val deviceTasks = mutableMapOf<String, DeviceTaskKind>()
 
@@ -266,7 +315,7 @@ class TvAgentController(
     }
 
 
-    /** 读取会话最近六轮 Agent 对话。 */
+    /** 读取设备最近六轮 Agent 对话；键是设备 ID，多设备各自独立。 */
     fun agentHistory(conversationId: String): List<AgentTurn> = synchronized(agentTurns) {
         agentTurns[conversationId].orEmpty()
     }
@@ -315,21 +364,51 @@ class TvAgentController(
         return issued
     }
 
-    /** 兑换配对令牌。成功后会创建 24 小时控制会话。 */
-    fun redeemPairing(rawToken: String, clientIp: String): PairingOutcome {
+    /**
+     * 预检配对令牌：只校验是否仍可用，不消费令牌。
+     *
+     * 配对页在提交设备名前用它判断二维码是否还有效；返回 null 表示可以继续兑换。
+     */
+    fun inspectPairingToken(rawToken: String): PairingOutcome.Failure? =
+        when (val result = pairingStore.inspect(rawToken)) {
+            is PairingResult.Success -> null
+            is PairingResult.Failure ->
+                PairingOutcome.Failure(result.reason, pairingFailureMessage(result.reason))
+        }
+
+    /**
+     * 兑换配对令牌并登记设备。
+     *
+     * 令牌仍是一次性：兑换成功后立即轮换二维码令牌。设备拿到的是长期凭据，
+     * 明文只在这条响应里下发一次，服务端只保存摘要。
+     */
+    fun redeemPairing(rawToken: String, clientIp: String, deviceName: String): PairingOutcome {
         return when (val result = pairingStore.redeem(rawToken, clientIp)) {
             is PairingResult.Success -> {
-                val session = sessionStore.create()
+                val credential = DeviceCredential.issue()
+                val registration = pairedDeviceRegistry.register(
+                    id = UUID.randomUUID().toString(),
+                    name = deviceName,
+                    credentialHash = DeviceCredential.hash(credential),
+                )
                 // 已使用的二维码立即换成新令牌，避免电视长时间展示失效二维码。
                 publishPairingToken(pairingStore.issue())
+                refreshPairedDevices()
+                // 满额时最久未连接的设备已被挤出登记簿，这里补上断连与审计。
+                registration.evicted?.let { evicted ->
+                    disconnectDevice(evicted.id, DeviceCloseReason.DEVICE_REMOVED)
+                    logDeviceAudit(AuditEventType.DEVICE_REMOVED, evicted, "设备数量超出上限")
+                }
+                logDeviceAudit(AuditEventType.DEVICE_PAIRED, registration.device, "来自 $clientIp")
                 // 已有手机在控制时，新设备的配对不能把界面状态改回“等待连接”。
                 if (_connection.value != TvConnectionState.CONNECTED) {
                     _connection.value = TvConnectionState.PAIRED
                 }
                 _events.tryEmit(TvAgentEvent.PairingSucceeded(clientIp))
                 PairingOutcome.Success(
-                    sessionToken = session.token,
-                    sessionExpiresAtMillis = session.expiresAtMillis,
+                    deviceId = registration.device.id,
+                    deviceName = registration.device.name,
+                    credential = credential,
                 )
             }
 
@@ -341,21 +420,68 @@ class TvAgentController(
         }
     }
 
-    fun validateSession(rawToken: String): SessionValidation = sessionStore.validate(rawToken)
+    /** 用长期凭据认证设备，并把该设备提升为最近使用；WebSocket 握手走这里。 */
+    fun authenticateDevice(rawCredential: String): PairedDevice? =
+        pairedDeviceRegistry.authenticate(rawCredential)?.also { refreshPairedDevices() }
 
-    fun revokeSession(rawToken: String) = sessionStore.revoke(rawToken)
+    /** 只读校验长期凭据；HTTP 接口每次请求都会走这里，不回写连接序号。 */
+    fun validateDeviceCredential(rawCredential: String): PairedDevice? =
+        pairedDeviceRegistry.find(rawCredential)
 
-    /** 尝试让某个 WebSocket 连接取得控制权。 */
-    fun beginControl(sessionId: String, connectionId: String): Boolean =
-        controlRegistry.tryAcquire(sessionId, connectionId)
+    /**
+     * 登记一条已认证的设备连接。
+     *
+     * 同一设备的新连接顶替旧连接（返回被顶替的 connectionId），不同设备互不影响；
+     * [closeConnection] 用于服务端主动断开，参数是给手机的关闭原因。
+     */
+    fun beginDeviceConnection(
+        deviceId: String,
+        connectionId: String,
+        closeConnection: (DeviceCloseReason) -> Unit,
+    ): String? {
+        val replaced = deviceConnections.connect(deviceId, connectionId)
+        val replacedCloser = synchronized(connectionClosers) {
+            val previous = replaced?.let { connectionClosers.remove(it) }
+            connectionClosers[connectionId] = closeConnection
+            previous
+        }
+        // 立即关掉被顶替的旧连接：手机切网时旧连接通常已成半开状态，
+        // 只靠旧连接自己发现失权会让它一直挂着。
+        replacedCloser?.invoke(DeviceCloseReason.SUPERSEDED)
+        return replaced
+    }
 
-    /** 当前连接是否仍持有控制权。同一会话的新连接接管后，旧连接会失去控制权。 */
+    /** 当前连接是否仍是其设备的当前连接；被同设备新连接接管后返回 false。 */
     fun isControlOwner(connectionId: String): Boolean =
-        controlRegistry.isActiveConnection(connectionId)
+        deviceConnections.isActiveConnection(connectionId)
 
-    /** 连接结束时释放控制权，只有持有者调用才会生效。 */
-    fun endControl(connectionId: String) {
-        controlRegistry.release(connectionId)
+    /** 连接结束时摘下登记，只有设备的当前连接会被移除。 */
+    fun endDeviceConnection(connectionId: String) {
+        deviceConnections.disconnect(connectionId)
+        synchronized(connectionClosers) { connectionClosers.remove(connectionId) }
+    }
+
+    /** 吊销一台已配对设备：移除凭据并断开它的连接；手动移除与自动淘汰共用。 */
+    fun revokeDevice(deviceId: String): Boolean {
+        val removed = pairedDeviceRegistry.remove(deviceId) ?: return false
+        refreshPairedDevices()
+        disconnectDevice(removed.id, DeviceCloseReason.DEVICE_REMOVED)
+        logDeviceAudit(AuditEventType.DEVICE_REMOVED, removed, "电视端主动移除")
+        return true
+    }
+
+    /** 连接所属的设备；用于把 DEVICE_BUSY 文案与审计归到具体设备。 */
+    fun deviceForConnection(connectionId: String): PairedDevice? {
+        val deviceId = deviceConnections.deviceOf(connectionId) ?: return null
+        ensurePairedDevicesLoaded()
+        return pairedDevices.value.firstOrNull { it.id == deviceId }
+    }
+
+    /** 当前占用设备任务槽的连接与设备名；没有任务时返回 null。 */
+    fun activeDeviceTaskOwner(): DeviceTaskOwner? = synchronized(deviceTasks) {
+        deviceTasks.entries.firstOrNull()?.let { entry ->
+            DeviceTaskOwner(kind = entry.value, deviceName = deviceForConnection(entry.key)?.name)
+        }
     }
 
     fun onConnectionOpened() {
@@ -363,11 +489,45 @@ class TvAgentController(
     }
 
     fun onConnectionClosed(reason: String) {
-        // 如果同一会话的新连接已经接管，旧连接的关闭不能把 UI 改回未连接。
-        if (!controlRegistry.isActive() && _connection.value == TvConnectionState.CONNECTED) {
+        // 多台设备可以同时在线：最后一台连接断开时才回到未连接。
+        // 被同设备新连接接管的旧连接不留在登记表里，因此它的关闭不会误判为断开。
+        if (!deviceConnections.isOnline() && _connection.value == TvConnectionState.CONNECTED) {
             _connection.value = TvConnectionState.DISCONNECTED
         }
         _events.tryEmit(TvAgentEvent.SessionClosed(reason))
+    }
+
+    /** 重新读取已配对设备列表；读取会解密凭据摘要，调用方应放在 IO 线程。 */
+    fun refreshPairedDevices() {
+        pairedDevicesLoaded.set(true)
+        _pairedDevices.value = pairedDeviceRegistry.list()
+    }
+
+    /** 未认证配额要用到设备数：首次用时在 WebSocket 工作线程里补一次读取。 */
+    private fun ensurePairedDevicesLoaded() {
+        if (pairedDevicesLoaded.compareAndSet(false, true)) {
+            _pairedDevices.value = pairedDeviceRegistry.list()
+        }
+    }
+
+    /** 断开设备当前连接；设备记录已不在登记簿里的淘汰路径也走这里。 */
+    private fun disconnectDevice(deviceId: String, reason: DeviceCloseReason) {
+        deviceConnections.remove(deviceId)?.let { connectionId ->
+            val close = synchronized(connectionClosers) { connectionClosers.remove(connectionId) }
+            close?.invoke(reason)
+        }
+    }
+
+    private fun logDeviceAudit(type: AuditEventType, device: PairedDevice, detail: String) {
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = type,
+                tool = "pairing",
+                detail = "设备「${device.name}」$detail",
+            ),
+        )
     }
 
     private fun publishPairingToken(issued: IssuedPairingToken) {
@@ -400,6 +560,12 @@ class TvAgentController(
     }
 
     fun unauthenticatedConnectionCount(): Int = unauthenticatedConnections.activeCount()
+
+    /** 未认证连接配额：已配对设备数 + 2。 */
+    fun unauthenticatedConnectionCapacity(): Int {
+        ensurePairedDevicesLoaded()
+        return pairedDevices.value.size + 2
+    }
 
     fun reportServerError(message: String) {
         _serverError.value = message

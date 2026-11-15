@@ -18,6 +18,10 @@ enum class AuditEventType {
     CONFIRM_RESULT,
     ERROR,
     POPUP_CLOSED,
+    /** 设备配对成功：写入设备名与来源地址，便于电视主人核对谁配了对。 */
+    DEVICE_PAIRED,
+    /** 设备被移除：电视端主动移除或超出上限被淘汰，两种原因写在 detail。 */
+    DEVICE_REMOVED,
 }
 
 /**

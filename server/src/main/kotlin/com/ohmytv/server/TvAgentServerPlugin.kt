@@ -7,6 +7,9 @@ import com.ohmytv.server.routes.installPluginRoutes
 import com.ohmytv.server.routes.installProfileRoutes
 import com.ohmytv.server.support.NetworkAccess
 import com.ohmytv.server.support.WebAssets
+import com.ohmytv.server.support.respondApiError
+import com.ohmytv.server.support.respondJson
+import com.ohmytv.server.support.routeJson
 import com.ohmytv.server.ws.WebSocketConnectionHandler
 
 import io.ktor.http.ContentType
@@ -18,20 +21,25 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.install
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
-import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSocketUpgrade
 import io.ktor.server.websocket.WebSockets
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 
 // 截图 base64 和大 UI 树会超过 64KB；局域网已配对的会话使用 4MB 上限。
 private const val MAX_FRAME_SIZE_BYTES: Long = 4L * 1024L * 1024L
 private const val NO_STORE = "no-store"
+/** 设备名上限；电视端设备列表与 DEVICE_BUSY 文案都要放得下。 */
+private const val MAX_DEVICE_NAME_LENGTH: Int = 24
 private const val CONTENT_SECURITY_POLICY =
     "default-src 'none'; style-src 'self'; script-src 'self'; " +
         "font-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; " +
@@ -50,7 +58,7 @@ fun Application.installTvAgent(
         maxFrameSize = MAX_FRAME_SIZE_BYTES
     }
     routing {
-        installHomeRoute(controller, config)
+        installPairingRoutes(controller, config)
         installAssetRoutes()
         installPhoneAppRoute(controller)
         installWebSocketRoute(controller, config)
@@ -128,7 +136,23 @@ private fun contentTypeFor(path: String): ContentType {
     }
 }
 
-private fun Route.installHomeRoute(controller: TvAgentController, config: TvAgentConfig) {
+/** 配对请求体：令牌来自二维码，设备名由手机提交，占用提示与移除列表都用它辨认设备。 */
+@Serializable
+internal data class PairRequest(
+    val token: String = "",
+    val deviceName: String = "",
+)
+
+/** 配对响应：凭据明文只在这里下发一次，手机自行保存后不再回传。 */
+@Serializable
+internal data class PairResponse(
+    val deviceId: String,
+    val deviceName: String,
+    val credential: String,
+)
+
+private fun Route.installPairingRoutes(controller: TvAgentController, config: TvAgentConfig) {
+    // 第一步：校验二维码令牌并返回手机网页外壳，不消费令牌也不下发凭据。
     get("/") {
         val clientIp = call.request.local.remoteAddress
         if (call.rejectIfNotLan(clientIp)) {
@@ -137,42 +161,85 @@ private fun Route.installHomeRoute(controller: TvAgentController, config: TvAgen
         val pairToken = call.request.queryParameters["pair"]
         if (pairToken == null) {
             call.respondWebPage()
+            return@get
+        }
+        if (!controller.allowPairingRequest(clientIp)) {
+            call.respondTooManyRequests()
+            return@get
+        }
+        val rejection = controller.inspectPairingToken(pairToken)
+        if (rejection == null) {
+            call.respondWebPage()
         } else {
-            call.redeemPairing(pairToken, clientIp, controller, config)
+            call.respondForbidden(rejection.message)
+        }
+    }
+
+    // 第二步：手机提交设备名后兑换令牌，服务端签发长期凭据并下发 Cookie。
+    post("/api/pair") {
+        val clientIp = call.request.local.remoteAddress
+        if (call.rejectIfNotLan(clientIp)) {
+            return@post
+        }
+        // 同源校验与 Cookie 的 SameSite=Strict 一起挡住跨站提交。
+        if (!call.validateOrigin(config.port)) {
+            return@post
+        }
+        if (!controller.allowPairingRequest(clientIp)) {
+            call.respondTooManyRequests()
+            return@post
+        }
+        val request = runCatching {
+            routeJson.decodeFromString<PairRequest>(call.receiveText())
+        }.getOrNull()
+        if (request == null) {
+            call.respondApiError(HttpStatusCode.BadRequest, "配对请求格式不正确")
+            return@post
+        }
+        val deviceName = request.deviceName.trim()
+        if (deviceName.isEmpty() || deviceName.length > MAX_DEVICE_NAME_LENGTH) {
+            call.respondApiError(
+                HttpStatusCode.BadRequest,
+                "设备名不能为空，且不超过 $MAX_DEVICE_NAME_LENGTH 个字符",
+            )
+            return@post
+        }
+        when (val outcome = controller.redeemPairing(request.token, clientIp, deviceName)) {
+            is PairingOutcome.Success -> {
+                call.applySessionCookie(config, outcome.credential)
+                call.respondJson(
+                    HttpStatusCode.OK,
+                    PairResponse(
+                        deviceId = outcome.deviceId,
+                        deviceName = outcome.deviceName,
+                        credential = outcome.credential,
+                    ),
+                )
+            }
+
+            is PairingOutcome.Failure -> call.respondApiError(HttpStatusCode.Forbidden, outcome.message)
         }
     }
 }
 
-private suspend fun ApplicationCall.redeemPairing(
-    pairToken: String,
-    clientIp: String,
-    controller: TvAgentController,
-    config: TvAgentConfig,
-) {
-    if (!controller.allowPairingRequest(clientIp)) {
-        respondTooManyRequests()
-        return
-    }
-    when (val outcome = controller.redeemPairing(pairToken, clientIp)) {
-        is PairingOutcome.Success -> {
-            response.cookies.append(
-                Cookie(
-                    name = config.sessionCookieName,
-                    value = outcome.sessionToken,
-                    maxAge = (config.sessionTtlMillis / 1000L)
-                        .coerceIn(0L, Int.MAX_VALUE.toLong())
-                        .toInt(),
-                    path = "/",
-                    httpOnly = true,
-                    extensions = mapOf("SameSite" to "Strict"),
-                ),
-            )
-            response.headers.append(HttpHeaders.CacheControl, NO_STORE)
-            respondRedirect("/", permanent = false)
-        }
-
-        is PairingOutcome.Failure -> respondForbidden(outcome.message)
-    }
+/**
+ * 下发长期凭据 Cookie。
+ *
+ * 用 10 年量级的 Max-Age 而不是会话 Cookie：配对是一次性动作，关掉浏览器不该要求重扫。
+ * 旧版本下发的 24 小时 Cookie 由于服务端不再有对应凭据，升级后一律走 4401 重新配对。
+ */
+private fun ApplicationCall.applySessionCookie(config: TvAgentConfig, credential: String) {
+    response.cookies.append(
+        Cookie(
+            name = config.sessionCookieName,
+            value = credential,
+            maxAge = PERSISTENT_SESSION_MAX_AGE_SECONDS,
+            path = "/",
+            httpOnly = true,
+            extensions = mapOf("SameSite" to "Strict"),
+        ),
+    )
+    response.headers.append(HttpHeaders.CacheControl, NO_STORE)
 }
 
 private suspend fun ApplicationCall.respondWebPage() {

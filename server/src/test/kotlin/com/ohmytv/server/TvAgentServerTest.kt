@@ -4,6 +4,7 @@ import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.ProtocolJson
 import com.ohmytv.protocol.ServerMessage
 import com.ohmytv.core.device.DeviceGateway
+import com.ohmytv.core.pairing.MAX_PAIRED_DEVICES
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.ModelCatalogGateway
 import com.ohmytv.core.playback.PlaybackOrchestratorPort
@@ -11,6 +12,7 @@ import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.settings.LlmConfigTester
 import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
+import com.ohmytv.server.support.routeJson
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.testkit.FakeClock
 import com.ohmytv.testkit.FakeDeviceGateway
@@ -20,10 +22,14 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -50,12 +56,23 @@ class TvAgentServerTest {
         val controller = startAgent()
         val pairingToken = controller.issuePairingToken().token
 
-        val pairingResponse = pairingClient().get("/?pair=$pairingToken")
-        assertEquals(HttpStatusCode.Found, pairingResponse.status)
+        // 第一步只渲染配对页：不消费令牌，也不下发凭据。
+        val preview = pairingClient().get("/?pair=$pairingToken")
+        assertEquals(HttpStatusCode.OK, preview.status)
+        assertTrue(preview.sessionCookie() == null, "渲染配对页不应下发设备凭据")
+        assertTrue(controller.pairedDevices.value.isEmpty(), "渲染配对页不应登记设备")
+
+        val pairingResponse = pairingClient().pair(pairingToken, "客厅手机")
+        assertEquals(HttpStatusCode.OK, pairingResponse.status)
         val setCookie = pairingResponse.headers.getAll(HttpHeaders.SetCookie).orEmpty().joinToString(";")
-        assertTrue(setCookie.contains("HttpOnly"), "会话 Cookie 必须带 HttpOnly")
-        assertTrue(setCookie.contains("SameSite=Strict"), "会话 Cookie 必须带 SameSite=Strict")
-        val cookie = assertNotNull(pairingResponse.sessionCookie(), "配对成功必须下发会话 Cookie")
+        assertTrue(setCookie.contains("HttpOnly"), "设备 Cookie 必须带 HttpOnly")
+        assertTrue(setCookie.contains("SameSite=Strict"), "设备 Cookie 必须带 SameSite=Strict")
+        assertTrue(
+            setCookie.contains("Max-Age=$PERSISTENT_SESSION_MAX_AGE_SECONDS"),
+            "设备 Cookie 必须是长期 Cookie，不能用浏览器会话 Cookie",
+        )
+        val cookie = assertNotNull(pairingResponse.sessionCookie(), "配对成功必须下发设备 Cookie")
+        assertEquals("客厅手机", controller.pairedDevices.value.single().name)
 
         val page = pairingClient().get("/")
         assertEquals(HttpStatusCode.OK, page.status)
@@ -106,12 +123,26 @@ class TvAgentServerTest {
     fun `重复使用的令牌返回 403`() = testApplication {
         val controller = startAgent()
         val pairingToken = controller.issuePairingToken().token
-        pairingClient().get("/?pair=$pairingToken")
+        pairingClient().pair(pairingToken, "客厅手机")
 
-        val response = pairingClient().get("/?pair=$pairingToken")
+        val preview = pairingClient().get("/?pair=$pairingToken")
+        assertEquals(HttpStatusCode.Forbidden, preview.status)
+        assertTrue(preview.bodyAsText().contains("已被使用"))
 
-        assertEquals(HttpStatusCode.Forbidden, response.status)
-        assertTrue(response.bodyAsText().contains("已被使用"))
+        val again = pairingClient().pair(pairingToken, "卧室手机")
+        assertEquals(HttpStatusCode.Forbidden, again.status)
+        assertEquals(1, controller.pairedDevices.value.size)
+    }
+
+    @Test
+    fun `配对时设备名为空返回 400`() = testApplication {
+        val controller = startAgent()
+        val pairingToken = controller.issuePairingToken().token
+
+        val response = pairingClient().pair(pairingToken, "   ")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(controller.pairedDevices.value.isEmpty(), "设备名不合法时不应登记设备")
     }
 
     @Test
@@ -125,31 +156,87 @@ class TvAgentServerTest {
     }
 
     @Test
-    fun `第二台设备被拒绝且第一台保持连接`() = testApplication {
+    fun `两台设备可以同时在线并各自收发消息`() = testApplication {
         val controller = startAgent()
-        val firstCookie = pairingClient().pairAndGetCookie(controller)
-        val secondCookie = pairingClient().pairAndGetCookie(controller)
+        val firstCookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+        val secondCookie = pairingClient().pairAndGetCookie(controller, "卧室手机")
         val wsClient = websocketClient()
 
         val first = wsClient.openSession(firstCookie)
         assertEquals(ServerMessage.State(state = "connected"), first.receiveMessage())
-
         val second = wsClient.openSession(secondCookie)
-        val rejection = second.receiveMessage()
-        assertIs<ServerMessage.Error>(rejection)
-        val reason = withTimeout(5_000) { second.closeReason.await() }
-        assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, reason?.code)
+        assertEquals(ServerMessage.State(state = "connected"), second.receiveMessage())
 
-        first.sendClientMessage(ClientMessage.Text("第一台设备仍在控制"))
+        first.sendClientMessage(ClientMessage.Text("客厅手机在说话"))
         assertEquals(
-            ServerMessage.State(state = "received", detail = "第一台设备仍在控制"),
+            ServerMessage.State(state = "received", detail = "客厅手机在说话"),
             first.receiveMessage(),
         )
+        second.sendClientMessage(ClientMessage.Text("卧室手机在说话"))
+        assertEquals(
+            ServerMessage.State(state = "received", detail = "卧室手机在说话"),
+            second.receiveMessage(),
+        )
+        assertEquals(TvConnectionState.CONNECTED, controller.connection.value)
+
         first.close()
+        second.close()
     }
 
     @Test
-    fun `断线后可用同一个会话 Cookie 重连`() = testApplication {
+    fun `未认证连接配额随已配对设备数变化`() = testApplication {
+        val controller = startAgent()
+        assertEquals(2, controller.unauthenticatedConnectionCapacity())
+
+        repeat(3) { index ->
+            pairingClient().pairAndGetCookie(controller, "手机$index")
+        }
+
+        assertEquals(5, controller.unauthenticatedConnectionCapacity())
+    }
+
+    @Test
+    fun `满额后第十一台配对会淘汰最久未连接的设备并断开它的连接`() = testApplication {
+        val clock = FakeClock()
+        val controller = startAgent(clock)
+        val wsClient = websocketClient()
+
+        // 第一台先配对并连接；之后每台连接都会刷新序号，所以它是最久未连接的那台。
+        val oldestCookie = pairingClient().pairAndGetCookie(controller, "老手机")
+        val oldest = wsClient.openSession(oldestCookie)
+        assertEquals(ServerMessage.State(state = "connected"), oldest.receiveMessage())
+        repeat(MAX_PAIRED_DEVICES - 1) { index ->
+            // 每次配对之间推进一分钟，避开配对接口的按 IP 限流窗口。
+            clock.advanceBy(61_000L)
+            val cookie = pairingClient().pairAndGetCookie(controller, "手机$index")
+            wsClient.openSession(cookie).also {
+                assertEquals(ServerMessage.State(state = "connected"), it.receiveMessage())
+            }
+        }
+        assertEquals(MAX_PAIRED_DEVICES, controller.pairedDevices.value.size)
+
+        val newcomerCookie = pairingClient().pairAndGetCookie(controller, "新手机")
+
+        val devices = controller.pairedDevices.value
+        assertEquals(MAX_PAIRED_DEVICES, devices.size)
+        assertTrue(devices.none { it.name == "老手机" }, "最久未连接的设备应被淘汰")
+        assertTrue(devices.any { it.name == "新手机" }, "第十一台设备应登记成功")
+
+        // 被淘汰设备的连接由服务端主动断开，手机端据 4401 进入重新扫码流程。
+        val reason = withTimeout(5_000) { oldest.closeReason.await() }
+        assertEquals(4401.toShort(), reason?.code)
+
+        // 新设备凭据立即可用，被淘汰设备的凭据立即失效。
+        val fresh = wsClient.openSession(newcomerCookie)
+        assertEquals(ServerMessage.State(state = "connected"), fresh.receiveMessage())
+        fresh.close()
+        val rejected = wsClient.openSession(oldestCookie)
+        assertIs<ServerMessage.Error>(rejected.receiveMessage())
+        withTimeout(5_000) { rejected.closeReason.await() }
+    }
+
+    @Test
+    fun `断线后可用同一个设备凭据重连`() = testApplication {
         val controller = startAgent()
         val cookie = pairingClient().pairAndGetCookie(controller)
         val wsClient = websocketClient()
@@ -174,7 +261,7 @@ class TvAgentServerTest {
     }
 
     @Test
-    fun `同一会话的新连接可以接管未释放的旧连接`() = testApplication {
+    fun `同一设备的新连接可以接管未释放的旧连接`() = testApplication {
         val controller = startAgent()
         val cookie = pairingClient().pairAndGetCookie(controller)
         val wsClient = websocketClient()
@@ -182,12 +269,15 @@ class TvAgentServerTest {
         val first = wsClient.openSession(cookie)
         assertEquals(ServerMessage.State(state = "connected"), first.receiveMessage())
 
-        // 模拟手机网络切换：旧连接尚未被服务端感知，新连接使用同一会话接管。
+        // 模拟手机网络切换：旧连接尚未被服务端感知，新连接用同一凭据接管。
         val second = wsClient.openSession(cookie)
         assertEquals(ServerMessage.State(state = "connected"), second.receiveMessage())
 
-        first.sendClientMessage(ClientMessage.Text("旧连接不应生效"))
-        assertIs<ServerMessage.Error>(first.receiveMessage())
+        // 旧连接立即被服务端关闭，手机端据 1008 判定不需要重连。
+        assertEquals(
+            ServerMessage.Error("控制权已被同一设备的新连接接管"),
+            first.receiveMessage(),
+        )
         val reason = withTimeout(5_000) { first.closeReason.await() }
         assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, reason?.code)
 
@@ -227,15 +317,11 @@ class TvAgentServerTest {
     }
 
     @Test
-    fun `会话超过二十四小时后 WS 消息循环主动关闭`() = testApplication {
-        val clock = FakeClock()
-        val controller = startAgent(clock)
-        val cookie = pairingClient().pairAndGetCookie(controller)
-        val ws = websocketClient().openSession(cookie)
-        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
+    fun `升级前签发的旧会话 Cookie 认证失败`() = testApplication {
+        startAgent()
 
-        clock.advanceBy(24 * 60 * 60 * 1000L + 1L)
-        ws.sendClientMessage(ClientMessage.Text("过期后的消息"))
+        // 旧版本下发的是 24 小时会话令牌，升级后设备表里没有它。
+        val ws = websocketClient().openSession("old-session-token")
 
         assertIs<ServerMessage.Error>(ws.receiveMessage())
         val reason = withTimeout(5_000) { ws.closeReason.await() }
@@ -243,15 +329,36 @@ class TvAgentServerTest {
     }
 
     @Test
+    fun `长连接不会因为时间流逝被服务端踢掉`() = testApplication {
+        val clock = FakeClock()
+        val controller = startAgent(clock)
+        val cookie = pairingClient().pairAndGetCookie(controller)
+        val ws = websocketClient().openSession(cookie)
+        assertEquals(ServerMessage.State(state = "connected"), ws.receiveMessage())
+
+        // 凭据长期有效：时间推进不再触发 4401，僵死连接交给 Ping 探活与手机端重连。
+        clock.advanceBy(30L * 24 * 60 * 60 * 1000L)
+        ws.sendClientMessage(ClientMessage.Text("很久以后仍然可用"))
+        assertEquals(
+            ServerMessage.State(state = "received", detail = "很久以后仍然可用"),
+            ws.receiveMessage(),
+        )
+        ws.close()
+    }
+
+    @Test
     fun `未认证 WS 连接数超过上限时被拒绝`() = testApplication {
         val controller = startAgent(authTimeoutMillis = 60_000L)
+        // 一台设备都没配对时，未认证配额是 0 + 2。
+        val capacity = controller.unauthenticatedConnectionCapacity()
+        assertEquals(2, capacity)
         val wsClient = websocketClient()
         val sessions = mutableListOf<DefaultClientWebSocketSession>()
-        repeat(8) {
+        repeat(capacity) {
             sessions += wsClient.openSession()
         }
         withTimeout(5_000) {
-            while (controller.unauthenticatedConnectionCount() < 8) {
+            while (controller.unauthenticatedConnectionCount() < capacity) {
                 delay(20)
             }
         }
@@ -461,12 +568,23 @@ internal fun ApplicationTestBuilder.websocketClient(): HttpClient = createClient
     install(WebSockets)
 }
 
-internal suspend fun HttpClient.pairAndGetCookie(controller: TvAgentController): String {
+internal suspend fun HttpClient.pairAndGetCookie(
+    controller: TvAgentController,
+    deviceName: String = "手机",
+): String {
     val token = controller.issuePairingToken().token
-    val response = get("/?pair=$token")
-    check(response.status == HttpStatusCode.Found) { "配对应成功，实际状态 ${response.status}" }
-    return checkNotNull(response.sessionCookie()) { "配对响应缺少会话 Cookie" }
+    val response = pair(token, deviceName)
+    check(response.status == HttpStatusCode.OK) { "配对应成功，实际状态 ${response.status}" }
+    return checkNotNull(response.sessionCookie()) { "配对响应缺少设备 Cookie" }
 }
+
+/** 走两阶段配对的第二步：提交设备名并兑换二维码令牌。 */
+internal suspend fun HttpClient.pair(token: String, deviceName: String): HttpResponse =
+    post("/api/pair") {
+        header(HttpHeaders.Origin, "http://localhost:8080")
+        contentType(ContentType.Application.Json)
+        setBody(routeJson.encodeToString(PairRequest(token = token, deviceName = deviceName)))
+    }
 
 internal fun HttpResponse.sessionCookie(): String? {
     return headers.getAll(HttpHeaders.SetCookie)

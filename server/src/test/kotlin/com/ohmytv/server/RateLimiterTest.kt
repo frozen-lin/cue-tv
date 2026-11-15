@@ -48,7 +48,7 @@ class IpRateLimiterTest {
 class UnauthenticatedConnectionLimiterTest {
     @Test
     fun `超过并发上限会被拒绝并可在释放后重新获取`() {
-        val limiter = UnauthenticatedConnectionLimiter(maxConnections = 2)
+        val limiter = UnauthenticatedConnectionLimiter(maxConnections = { 2 })
 
         assertTrue(limiter.tryAcquire())
         assertTrue(limiter.tryAcquire())

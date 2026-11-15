@@ -72,6 +72,31 @@ class PairingTokenStoreTest {
     }
 
     @Test
+    fun `预检令牌不消费令牌且不绑定来源 IP`() {
+        val issued = store.issue()
+
+        assertIs<PairingResult.Success>(store.inspect(issued.token))
+        assertIs<PairingResult.Success>(store.inspect(issued.token))
+
+        // 预检之后仍可从任意 IP 完成一次性兑换。
+        assertIs<PairingResult.Success>(store.redeem(issued.token, "192.168.1.30"))
+        val failure = assertIs<PairingResult.Failure>(store.inspect(issued.token))
+        assertEquals(PairingFailure.ALREADY_USED, failure.reason)
+    }
+
+    @Test
+    fun `预检会拒绝过期与未知的令牌`() {
+        val issued = store.issue()
+        clock.advanceBy(10 * 60 * 1000L + 1L)
+
+        assertEquals(PairingFailure.EXPIRED, assertIs<PairingResult.Failure>(store.inspect(issued.token)).reason)
+        assertEquals(
+            PairingFailure.UNKNOWN_TOKEN,
+            assertIs<PairingResult.Failure>(store.inspect("not-a-real-token")).reason,
+        )
+    }
+
+    @Test
     fun `空白令牌会被拒绝且不会抛异常`() {
         val result = store.redeem("", "192.168.1.20")
 

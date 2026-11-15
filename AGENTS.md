@@ -125,9 +125,9 @@ web       Vite 构建产物进入 server/src/main/resources/web
 认证链路：
 
 1. TV 启动后签发一次性配对令牌，二维码地址形如 `http://<TV_IP>:8080/?pair=<token>`。
-2. 手机 `GET /?pair=` 兑换令牌，服务端下发 HttpOnly `tv_session` Cookie（24 小时）。
+2. 手机 `GET /?pair=` 只校验令牌并渲染配对页；提交设备名后 `POST /api/pair` 兑换，服务端签发长期凭据并下发 10 年有效的 HttpOnly `tv_session` Cookie。
 3. 手机连接 `/ws`；Cookie 有效则直接认证，否则等待首帧 `auth` 消息，5 秒超时。
-4. `ControlSessionRegistry` 保证同一会话同一时间只有一个控制连接；新连接接管后旧连接失权。
+4. 凭据落在 `PairedDeviceRegistry`（上限 10 台，按最近连接序号淘汰）里，`DeviceConnectionRegistry` 维护设备级连接表：不同设备可同时在线，同一设备的新连接顶替旧连接。
 5. 仅允许私有网段/回环地址，校验 `Origin` 端口；配对、WebSocket、配置接口各有 IP 限流。
 
 所有 HTTP 与 WebSocket 路由都通过 `installTvAgent` 安装，测试宿主与生产服务器共用同一实现。

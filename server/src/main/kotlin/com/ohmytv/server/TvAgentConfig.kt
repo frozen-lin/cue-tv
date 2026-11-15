@@ -1,10 +1,17 @@
 package com.ohmytv.server
 
 import com.ohmytv.core.pairing.DEFAULT_PAIRING_TTL_MILLIS
-import com.ohmytv.core.session.DEFAULT_SESSION_TTL_MILLIS
 
 /** 会话 Cookie 名称，手机网页与 WebSocket 共用。 */
 const val DEFAULT_SESSION_COOKIE_NAME: String = "tv_session"
+
+/**
+ * 已配对设备 Cookie 的有效期，量级取 10 年。
+ *
+ * 配对是一次性动作，Cookie 不能用浏览器会话 Cookie：否则关掉浏览器就要重扫。
+ * 唯一失效途径是电视端移除设备或超出设备上限被淘汰。
+ */
+const val PERSISTENT_SESSION_MAX_AGE_SECONDS: Int = 10 * 365 * 24 * 60 * 60
 
 /**
  * TV 端服务器配置。
@@ -12,7 +19,6 @@ const val DEFAULT_SESSION_COOKIE_NAME: String = "tv_session"
 data class TvAgentConfig(
     val port: Int = 8080,
     val pairingTtlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
-    val sessionTtlMillis: Long = DEFAULT_SESSION_TTL_MILLIS,
     /** WebSocket 建立后等待认证消息的时限。 */
     val authTimeoutMillis: Long = 5_000L,
     val sessionCookieName: String = DEFAULT_SESSION_COOKIE_NAME,
@@ -55,7 +61,6 @@ data class TvAgentConfig(
         require(port in 1..65535) { "端口必须在 1..65535 之间" }
         require(remoteSearchPort == 0 || remoteSearchPort in 1..65535) { "搜索端口必须在 1..65535 之间或为 0" }
         require(pairingTtlMillis > 0) { "配对令牌有效期必须大于 0" }
-        require(sessionTtlMillis > 0) { "会话有效期必须大于 0" }
         require(authTimeoutMillis > 0) { "认证超时时间必须大于 0" }
         require(sessionCookieName.isNotBlank()) { "会话 Cookie 名称不能为空" }
         require(agentMaxSteps > 0) { "Agent 最大步数必须大于 0" }

@@ -88,17 +88,20 @@ internal class ConnectionCommandLimiter(
 
 /**
  * 未认证 WebSocket 连接数上限，防止局域网内大量半认证连接占用资源。
+ *
+ * 容量由调用方按当前状态给出：服务端用「已配对设备数 + 2」，
+ * 既不会因为设备多而在冷启动时溢出，也不会给未配对设备留出固定名额。
  */
-internal class UnauthenticatedConnectionLimiter(private val maxConnections: Int) {
+internal class UnauthenticatedConnectionLimiter(private val maxConnections: () -> Int) {
     private val lock = Any()
     private var active = 0
 
     init {
-        require(maxConnections > 0) { "未认证连接上限必须大于 0" }
+        require(maxConnections() > 0) { "未认证连接上限必须大于 0" }
     }
 
     fun tryAcquire(): Boolean = synchronized(lock) {
-        if (active >= maxConnections) {
+        if (active >= maxConnections()) {
             false
         } else {
             active += 1

@@ -35,6 +35,23 @@ class PairedDeviceRegistry(
         store.load().devices
     }
 
+    /** 按明文凭据查找设备，不改变最近连接序号；供只读的 HTTP 接口鉴权使用。 */
+    fun find(rawCredential: String): PairedDevice? = synchronized(lock) {
+        if (rawCredential.isBlank()) {
+            return@synchronized null
+        }
+        val hash = DeviceCredential.hash(rawCredential)
+        store.load().devices.firstOrNull { it.credentialHash == hash }
+    }
+
+    /**
+     * 用明文凭据认证设备：命中即把它提升为最近使用，避免最常使用的手机被淘汰。
+     *
+     * 认证成功等价于一次连接，因此这里复用 [touch] 的序号分配；凭据无效时返回 null。
+     */
+    fun authenticate(rawCredential: String): PairedDevice? =
+        find(rawCredential)?.let { touch(it.id) }
+
     /**
      * 登记一台设备并分配最新的连接序号。
      *

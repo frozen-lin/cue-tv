@@ -59,6 +59,31 @@ class PairingTokenStore(
         return IssuedPairingToken(token = rawToken, expiresAtMillis = expiresAt)
     }
 
+    /**
+     * 只校验令牌是否仍可用，不消费也不绑定来源 IP。
+     *
+     * 两阶段配对的第一步（渲染配对页）用它判断二维码是否还有效；
+     * 真正的兑换仍走 [redeem]，一次性语义不变。
+     */
+    fun inspect(rawToken: String): PairingResult {
+        if (rawToken.isBlank()) {
+            return PairingResult.Failure(PairingFailure.UNKNOWN_TOKEN)
+        }
+        val key = TokenCrypto.sha256(rawToken)
+        synchronized(entries) {
+            val entry = entries[key]
+                ?: return PairingResult.Failure(PairingFailure.UNKNOWN_TOKEN)
+            if (entry.expiresAtMillis <= clock.nowMillis()) {
+                entries.remove(key)
+                return PairingResult.Failure(PairingFailure.EXPIRED)
+            }
+            if (entry.used) {
+                return PairingResult.Failure(PairingFailure.ALREADY_USED)
+            }
+            return PairingResult.Success(entry.expiresAtMillis)
+        }
+    }
+
     fun redeem(rawToken: String, clientIp: String): PairingResult {
         if (rawToken.isBlank()) {
             return PairingResult.Failure(PairingFailure.UNKNOWN_TOKEN)

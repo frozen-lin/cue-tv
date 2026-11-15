@@ -1,4 +1,5 @@
 package com.ohmytv.server.ws
+import com.ohmytv.server.DeviceCloseReason
 import com.ohmytv.server.DeviceTaskKind
 import com.ohmytv.server.commands.toDto
 import com.ohmytv.server.TvAgentConfig
@@ -19,7 +20,6 @@ import com.ohmytv.core.audit.AuditEvent
 import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.device.SensitiveTextRedactor
-import com.ohmytv.core.session.SessionValidation
 import com.ohmytv.protocol.ClientMessage
 import com.ohmytv.protocol.DeviceActionNames
 import com.ohmytv.protocol.ProtocolJson
@@ -95,7 +95,8 @@ internal class WebSocketConnectionHandler(
         local = controller.localConfirmationGate,
     )
     private val lastActivityMillis = AtomicLong(System.currentTimeMillis())
-    private val sessionExpiresAtMillis = AtomicLong(0L)
+    /** 连接自身的作用域；设备被移除时用它主动关闭连接。 */
+    private var connectionScope: CoroutineScope? = null
     private var opened = false
     private var unauthenticatedSlotHeld = false
 
@@ -109,6 +110,7 @@ internal class WebSocketConnectionHandler(
     private val deviceJobs = mutableSetOf<Job>()
 
     suspend fun run(): Unit = coroutineScope {
+        connectionScope = this
         if (!controller.tryAcquireUnauthenticatedConnection()) {
             rejectAndClose("未认证连接数过多，请稍后再试", CloseReason.Codes.TRY_AGAIN_LATER.code)
             return@coroutineScope
@@ -138,7 +140,6 @@ internal class WebSocketConnectionHandler(
         }
         return when (cookieOutcome) {
             AuthOutcome.SUCCESS -> true
-            AuthOutcome.REJECTED -> false
             AuthOutcome.INVALID -> authenticateFromFirstFrame()
         }
     }
@@ -162,27 +163,20 @@ internal class WebSocketConnectionHandler(
                 rejectAndClose("认证失败，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
                 false
             }
-
-            AuthOutcome.REJECTED -> false
         }
     }
 
-    private suspend fun authenticateWithToken(rawSessionToken: String): AuthOutcome {
-        val validation = controller.validateSession(rawSessionToken)
-        if (validation !is SessionValidation.Valid) {
-            return AuthOutcome.INVALID
-        }
-        if (!controller.beginControl(validation.sessionId, connectionId)) {
-            rejectAndClose("已有其他设备正在控制电视")
-            return AuthOutcome.REJECTED
-        }
+    private suspend fun authenticateWithToken(rawCredential: String): AuthOutcome {
+        // 凭据命中即登记设备连接：不同设备互不影响，同一设备的新连接顶替旧连接。
+        val device = controller.authenticateDevice(rawCredential) ?: return AuthOutcome.INVALID
+        controller.beginDeviceConnection(device.id, connectionId, ::requestCloseByServer)
         opened = true
-        sessionExpiresAtMillis.set(validation.expiresAtMillis)
         agentHandler = AgentCommandHandler(
             controller = controller,
             config = config,
             connectionId = connectionId,
-            conversationId = validation.sessionId,
+            // 对话历史与任务都挂在设备上，断线重连后仍能读到同一份上下文。
+            conversationId = device.id,
             clock = controller.clock,
             send = ::sendMessage,
         )
@@ -198,11 +192,7 @@ internal class WebSocketConnectionHandler(
         for (frame in session.incoming) {
             lastActivityMillis.set(System.currentTimeMillis())
             if (!controller.isControlOwner(connectionId)) {
-                rejectAndClose("控制权已被同一会话的新连接接管")
-                break
-            }
-            if (sessionExpired()) {
-                rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE)
+                rejectAndClose("控制权已被同一设备的新连接接管")
                 break
             }
             if (handleFrame(frame, playScope) == FrameResult.STOP) {
@@ -253,7 +243,10 @@ internal class WebSocketConnectionHandler(
             return
         }
         if (!controller.acquireDeviceTask(connectionId, DeviceTaskKind.PLAY)) {
-            sendMessage(ServerMessage.Error("电视正在执行其他任务，请稍后再试", "DEVICE_BUSY"))
+            val owner = controller.activeDeviceTaskOwner()?.deviceName
+            val detail = owner?.let { "电视正在执行「$it」的任务，请稍后再试" }
+                ?: "电视正在执行其他任务，请稍后再试"
+            sendMessage(ServerMessage.Error(detail, "DEVICE_BUSY"))
             return
         }
         val startedJob = scope.launch {
@@ -610,10 +603,6 @@ internal class WebSocketConnectionHandler(
     private suspend fun keepAliveLoop() {
         while (true) {
             delay(WS_PING_PERIOD_MILLIS)
-            if (sessionExpired()) {
-                runCatching { rejectAndClose("会话已过期，请重新扫码", UNAUTHORIZED_CLOSE_CODE) }
-                break
-            }
             if (System.currentTimeMillis() - lastActivityMillis.get() >= WS_TIMEOUT_MILLIS) {
                 runCatching { rejectAndClose("连接超时，已关闭") }
                 break
@@ -638,7 +627,7 @@ internal class WebSocketConnectionHandler(
         agentHandler?.dispose()
         agentHandler = null
         releaseUnauthenticatedSlot()
-        controller.endControl(connectionId)
+        controller.endDeviceConnection(connectionId)
         if (opened) {
             controller.onConnectionClosed("手机连接已断开")
         }
@@ -652,9 +641,14 @@ internal class WebSocketConnectionHandler(
         }
     }
 
-    private fun sessionExpired(): Boolean {
-        val expiresAt = sessionExpiresAtMillis.get()
-        return expiresAt > 0 && controller.nowMillis() >= expiresAt
+    /**
+     * 服务端主动断开连接：设备被移除、被淘汰，或被同一设备的新连接顶替时调用。
+     *
+     * 关闭码由 [DeviceCloseReason] 决定，手机端据此区分「重新扫码」与「不需要重连」。
+     */
+    private fun requestCloseByServer(reason: DeviceCloseReason) {
+        val scope = connectionScope ?: return
+        scope.launch { runCatching { rejectAndClose(reason.message, reason.closeCode) } }
     }
 
     private suspend fun sendMessage(message: ServerMessage) {
@@ -693,7 +687,6 @@ internal class WebSocketConnectionHandler(
 private enum class AuthOutcome {
     SUCCESS,
     INVALID,
-    REJECTED,
 }
 
 private enum class FrameResult {

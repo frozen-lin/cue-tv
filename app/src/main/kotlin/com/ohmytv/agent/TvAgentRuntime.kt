@@ -18,6 +18,7 @@ import com.ohmytv.agent.settings.ASR_KEY_ALIAS
 import com.ohmytv.agent.settings.AndroidAppPackageProvider
 import com.ohmytv.agent.settings.AndroidInstalledAppsProvider
 import com.ohmytv.agent.settings.AndroidKeystoreSettingsCipher
+import com.ohmytv.agent.settings.EncryptedPairedDeviceStore
 import com.ohmytv.agent.settings.EncryptedProfileRepository
 import com.ohmytv.agent.settings.SharedPreferencesAsrStore
 import com.ohmytv.agent.settings.SharedPreferencesProfileStore
@@ -42,6 +43,7 @@ import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.cache.DefaultTaskCache
 import com.ohmytv.core.cache.FileTaskCacheStore
 import com.ohmytv.core.cache.TaskCache
+import com.ohmytv.core.pairing.PairedDeviceStore
 import com.ohmytv.core.cache.TaskCacheMatcher
 import com.ohmytv.core.device.CompositeDeviceGateway
 import com.ohmytv.core.device.DeviceGateway
@@ -197,6 +199,7 @@ object TvAgentRuntime {
             controllerRef = buildController(
                 appContext = appContext,
                 config = currentConfig,
+                pairedDeviceStore = EncryptedPairedDeviceStore(prefs),
                 profiles = profiles,
                 settingsRepository = repository,
                 asrSettingsRepository = asrRepository,
@@ -211,6 +214,10 @@ object TvAgentRuntime {
                 activePlugins = target.activePlugins,
             )
             monitorRef = monitor
+            // 已配对设备列表要解密凭据摘要，放到启动协程里读，主线程不接触 Keystore。
+            runtimeScope.launch {
+                runCatching { controllerRef?.refreshPairedDevices() }
+            }
             // 读取生效档案并异步启用 Agent；主线程不接触 Keystore。
             runtimeScope.launch {
                 val client = runCatching { buildLlmClient(profiles) }.getOrNull()
@@ -414,6 +421,7 @@ object TvAgentRuntime {
     private fun buildController(
         appContext: Context,
         config: TvAgentConfig,
+        pairedDeviceStore: PairedDeviceStore,
         profiles: ProfileRepository,
         settingsRepository: SettingsRepository,
         asrSettingsRepository: AsrSettingsRepository,
@@ -429,6 +437,7 @@ object TvAgentRuntime {
     ): TvAgentController = TvAgentController(
         clock = RealClock(),
         config = config,
+        pairedDeviceStore = pairedDeviceStore,
         deviceGateway = deviceGateway,
         llmClient = null,
         searchGateway = searchGateway,
