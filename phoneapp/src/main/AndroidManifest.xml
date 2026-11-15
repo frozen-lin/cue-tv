@@ -27,6 +27,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 覆盖库自带 CaptureActivity 的 sensorLandscape，强制竖屏扫码。 -->
+        <activity
+            android:name=".PortraitCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CuePhone"
+            android:windowSoftInputMode="stateAlwaysHidden" />
     </application>
 
 </manifest>

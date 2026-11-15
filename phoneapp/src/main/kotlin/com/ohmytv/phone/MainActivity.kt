@@ -31,6 +31,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.ohmytv.core.asr.RecordingPhase
 import com.ohmytv.core.asr.RecordingState
 import com.ohmytv.core.asr.RecordingStateMachine
+import com.ohmytv.core.pairing.stripPairToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -251,7 +252,9 @@ class MainActivity : AppCompatActivity() {
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             setPrompt("扫描电视屏幕上的配对二维码")
             setBeepEnabled(false)
+            // 子类在清单中固定竖屏；这里再锁定，避免手持旋转时取景方向跳动。
             setOrientationLocked(true)
+            setCaptureActivity(PortraitCaptureActivity::class.java)
         }
         scanLauncher.launch(options)
     }
@@ -266,13 +269,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveAndLoad(url: String) {
-        prefs.edit().putString(KEY_URL, url).apply()
+        // 配对令牌一次性，不能存进下次启动；只持久化去掉 pair 的干净地址，
+        // 否则重启后带着失效令牌请求首页会被服务端拒绝而退回扫码面板。
+        prefs.edit().putString(KEY_URL, stripPairToken(url)).apply()
         loadFailed = false
         showContent()
         webView.loadUrl(url)
         Toast.makeText(this, R.string.url_saved, Toast.LENGTH_SHORT).show()
     }
 
+    /** 主框架加载失败：标记失败并回到配对面板，用户可重试或重新扫码。 */
     /** 主框架加载失败：标记失败并回到配对面板，用户可重试或重新扫码。 */
     private fun handleLoadFailure() {
         loadFailed = true
