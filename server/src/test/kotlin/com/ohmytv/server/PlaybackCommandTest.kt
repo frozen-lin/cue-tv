@@ -171,6 +171,7 @@ class PlaybackCommandTest {
                     verifyTimeoutMs = 2_000L,
                     pollIntervalMs = 400L,
                     overallTimeoutMs = 20_000L,
+                    sourceFallbackEnabled = true,
                 ),
             ),
         )
@@ -220,6 +221,7 @@ class PlaybackCommandTest {
                     verifyTimeoutMs = 1_000L,
                     pollIntervalMs = 400L,
                     overallTimeoutMs = 10_000L,
+                    sourceFallbackEnabled = true,
                 ),
             ),
         )
@@ -497,6 +499,7 @@ class PlaybackCommandTest {
             pollIntervalMs = 400L,
             fullscreenTimeoutMs = 1_000L,
             overallTimeoutMs = 20_000L,
+            sourceFallbackEnabled = true,
         ),
     ): PlaybackOrchestrator = PlaybackOrchestrator(
         device = device,

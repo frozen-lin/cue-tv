@@ -114,6 +114,8 @@ web       Vite 构建产物进入 server/src/main/resources/web
 4. `RemoteThenUiSearchGateway` 与 `PlaybackOrchestrator`。
 5. `TvAgentController`（状态中心）与 `TvAgentServer`（Ktor CIO，默认端口 8080）。
 
+保活策略：`core/.../status/` 定义 `KeepAliveMode`（`PIP` / `FOREGROUND_SERVICE` / `NONE`）与 `KeepAliveStrategy.mode()`，`ensure` 等 Android 动作不进 `core`；`TvAgentRuntime` 默认装配 `PipKeepAliveStrategy`，`AndroidRuntimeStatusProvider` 把 `RuntimeStatus.keepAliveMode` 填为 `"pip"`。画中画进入/退出判断仍由 `PipFullscreenPolicy` 承担。
+
 `TvAgentRuntime` 用 generation 计数避免旧服务器的异步 stop 误停新实例。
 
 ### 协议与认证

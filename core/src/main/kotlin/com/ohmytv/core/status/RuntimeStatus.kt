@@ -4,6 +4,8 @@ package com.ohmytv.core.status
 data class RuntimeStatus(
     val shizukuState: String? = null,
     val accessibilityEnabled: Boolean = false,
+    /** 当前保活模式（`pip` / `foreground_service` / `none`）；未装配策略时为空。 */
+    val keepAliveMode: String? = null,
     val targetAppDetected: Boolean = false,
     val targetAppPackageName: String? = null,
     /** 激活插件的显示名；未激活时为空，展示层回退“目标应用”。 */

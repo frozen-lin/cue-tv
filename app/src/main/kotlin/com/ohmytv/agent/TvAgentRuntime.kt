@@ -61,6 +61,7 @@ import com.ohmytv.core.settings.ProfileRepository
 import com.ohmytv.core.settings.SettingsRepository
 import com.ohmytv.core.status.AccessibilityEnabler
 import com.ohmytv.core.status.AccessibilityEnablerSelector
+import com.ohmytv.core.status.KeepAliveStrategy
 import com.ohmytv.core.status.RuntimeStatus
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.vision.VisionClient
@@ -126,6 +127,9 @@ object TvAgentRuntime {
         override fun currentIpv4(): String? = NetworkAddress.findLanIpv4()
     }
 
+    /** 默认保活策略；画中画进入/退出由 MainActivity 按 PipFullscreenPolicy 执行。 */
+    private val keepAliveStrategy: KeepAliveStrategy = PipKeepAliveStrategy
+
     val controller: TvAgentController
         get() = controllerRef ?: error("TvAgentRuntime 尚未初始化")
 
@@ -178,7 +182,7 @@ object TvAgentRuntime {
                 gateways.composite,
                 target.activePlugin?.plugin,
             )
-            val statusProvider = buildStatusProvider(repository, monitor)
+            val statusProvider = buildStatusProvider(repository, monitor, keepAliveStrategy)
             statusProviderRef = statusProvider
             val auditLogger = FileAuditLogger(
                 File(appContext.filesDir, "audit/audit.jsonl"),
@@ -365,9 +369,11 @@ object TvAgentRuntime {
     private fun buildStatusProvider(
         settingsRepository: SettingsRepository,
         monitor: ShizukuStatusMonitor,
+        keepAliveStrategy: KeepAliveStrategy,
     ): RuntimeStatusProvider = AndroidRuntimeStatusProvider(
         detectionProvider = { activePluginRef },
         accessibilityEnabledProvider = { TvAccessibilityService.current() != null },
+        keepAliveStrategy = keepAliveStrategy,
         settingsRepository = settingsRepository,
         controllerProvider = { controllerRef },
         shizukuStateProvider = { monitor.state.value },

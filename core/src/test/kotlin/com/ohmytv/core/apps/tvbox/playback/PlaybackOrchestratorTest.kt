@@ -35,6 +35,7 @@ class PlaybackOrchestratorTest {
         pollIntervalMs = 500L,
         fullscreenTimeoutMs = 1_500L,
         overallTimeoutMs = 20_000L,
+        sourceFallbackEnabled = true,
     )
 
     @Test
