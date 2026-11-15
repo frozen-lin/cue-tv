@@ -1,6 +1,30 @@
 # Cue · 电视语音代理（TV Voice Agent）
 
-在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。定位与市场对照见 [定位声明](docs/POSITIONING.md)。
+在 Android TV 上把自然语言意图转换为对第三方 App 的操作。电视端 App 内置 Ktor 服务并展示二维码；手机扫码后打开同一局域网内的网页，完成配对、任务输入、设备控制、模型配置和日志查看。定位与市场对照见[定位声明](docs/POSITIONING.md)。
+
+## 快速开始
+
+1. **安装 TV APK**：构建并安装到电视（步骤见下方[构建与运行](#构建与运行)）。
+2. **启用无障碍**：在电视上授予 `WRITE_SECURE_SETTINGS` 后，用手机网页「设备」Tab 的一键按钮启用；也可按[交付说明](docs/DELIVERY.md)第 3 节手动写入。
+3. **激活 Shizuku**：用于方向键、截图与媒体状态，步骤见[交付说明](docs/DELIVERY.md)第 4 节。
+4. **手机扫码**：手机与电视在同一局域网，扫描电视屏幕上的二维码即可配对使用，无需注册账号。
+
+完整的安装、配置、配对与故障排查见[交付说明](docs/DELIVERY.md)。
+
+## 截图
+
+> 待补：电视端控制页、配对后的手机网页、手机 App 语音按钮。
+
+## 手机 App（可选）
+
+`phoneapp/` 是一个 WebView 壳，额外提供原生语音按钮：按住录音、松手后识别并直接发送，不必再点发送。构建与安装：
+
+```bash
+./gradlew :phoneapp:assembleDebug
+adb install -r phoneapp/build/outputs/apk/debug/phoneapp-debug.apk
+```
+
+不安装手机 App 时，手机网页可直接使用输入法的语音键。
 
 ## 模块结构
 
@@ -10,12 +34,13 @@
 | `core/` | Agent 循环、LLM 客户端、设备控制、搜索与播放、缓存、审计等纯 JVM 逻辑 |
 | `server/` | Ktor HTTP/WebSocket 服务，托管 `web/` 的构建产物 |
 | `app/` | Android TV 应用及 Android 胶水层：Activity、Service、无障碍、Shizuku、Keystore |
+| `phoneapp/` | 可选的手机 WebView 壳，提供原生语音按钮 |
 | `testkit/` | JVM 测试替身与脚本化设备 |
 | `web/` | 手机网页前端：Vue 3、TypeScript、Vite、Tailwind CSS |
 | `tools/` | 真机验证与 Phase 0 检查脚本 |
 | `docs/` | ADR、交付说明、覆盖率与审查记录 |
 
-多 LLM 配置档案的领域模型、接口和厂商差异见 `.scratch/llm-profiles-web/spec.md`。`web/` 已接入真实档案、模型目录、设备状态和控制通道；接口契约见 `server/src/main/kotlin/com/ohmytv/server/` 下的路由文件。
+多 LLM 配置档案的领域模型与接口见 `GLOSSARY.md` 和 `server/src/main/kotlin/com/ohmytv/server/` 下的路由文件。
 
 ## 环境要求
 
@@ -84,7 +109,7 @@ npm ci
 | `npm run test:watch` | 以监听模式运行 Vitest |
 | `npm run e2e` | 运行 Playwright E2E；会启动 `npm run preview`，使用本机 Chrome |
 
-运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程（厂商预设、自定义端点、模型拉取与失败回退）、四个底部 Tab 跳转、删除确认与自动切换、未保存提示；截图用例写入 `.taste-skill/prototype/`，该目录不提交。
+运行 E2E 前需要先执行 `npm run build`，否则 `preview` 没有可用的构建产物。E2E 默认视口为 390x844，覆盖配置流程（厂商预设、自定义端点、模型拉取与失败回退）、四个底部 Tab 跳转、删除确认与自动切换、未保存提示。
 
 配置页直接调用同源 `/api/profiles` 与 `/api/models`，设备状态来自 `/api/status`，控制与日志复用 WebSocket。Playwright E2E 通过 `page.route` 拦截这些接口，不依赖真实电视或真实 LLM 服务；接口字段变化时需同步 `web/src/api/profiles.ts` 与 `web/e2e/fake-server.ts`。
 
@@ -136,7 +161,11 @@ npm run e2e
 - 代码审查记录：`docs/CODE-REVIEW.md`
 - 离线 E2E 报告：`docs/E2E-OFFLINE-REPORT.md`
 
-规格与工单以本地 Markdown 文件存放在 `.scratch/` 下，流程见 `docs/agents/issue-tracker.md`。
+开发流程与问题追踪约定见 `docs/agents/issue-tracker.md`。
+
+## 许可证
+
+本项目以 [MIT](LICENSE) 发布。
 
 ## 特别鸣谢
 
