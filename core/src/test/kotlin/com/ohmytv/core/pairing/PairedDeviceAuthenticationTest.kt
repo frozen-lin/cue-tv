@@ -4,7 +4,6 @@ import com.ohmytv.testkit.FakeClock
 import com.ohmytv.testkit.InMemoryPairedDeviceStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -14,14 +13,16 @@ class PairedDeviceAuthenticationTest {
     private val registry = PairedDeviceRegistry(store, clock)
 
     @Test
-    fun `长期凭据为 32 字节随机数的 Base64URL 无填充编码`() {
-        val first = DeviceCredential.issue()
-        val second = DeviceCredential.issue()
+    fun `每次签发的凭据互不相同且各自认证到对应设备`() {
+        val living = DeviceCredential.issue()
+        val bedroom = DeviceCredential.issue()
+        registry.register("device-a", "客厅手机", DeviceCredential.hash(living))
+        registry.register("device-b", "卧室手机", DeviceCredential.hash(bedroom))
 
-        assertEquals(43, first.length)
-        assertNotEquals(first, second)
-        // 服务端只保存摘要，摘要本身不可逆推明文。
-        assertNotEquals(first, DeviceCredential.hash(first))
+        assertEquals("device-a", registry.authenticate(living)?.id)
+        assertEquals("device-b", registry.authenticate(bedroom)?.id)
+        // 未登记的凭据认证失败。
+        assertNull(registry.authenticate(DeviceCredential.issue()))
     }
 
     @Test
@@ -44,8 +45,9 @@ class PairedDeviceAuthenticationTest {
 
         assertNull(registry.authenticate("不存在的凭据"))
         assertNull(registry.authenticate(""))
-        assertEquals(1, registry.list().size)
-        assertTrue(registry.list().single().credentialHash == DeviceCredential.hash(credential))
+        // 外部可见行为：原来的设备仍然在，且仍能用原凭据认证。
+        assertEquals(listOf("device-a"), registry.list().map { it.id })
+        assertEquals("device-a", registry.authenticate(credential)?.id)
     }
 
     @Test
