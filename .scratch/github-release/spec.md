@@ -9,7 +9,7 @@ Status: ready-for-agent
 ## 决策
 
 1. 目标：GitHub 首次开源发布就绪。
-2. 许可证：Apache-2.0；版权主体先用占位 `Copyright 2026 Cue`，发布前替换为真实主体。
+2. 许可证：MIT；版权主体先用占位 `Copyright 2026 Cue`，发布前替换为真实主体。
 3. README 面向用户 + 开发者：新增「快速开始」（安装 TV APK → 启用无障碍 → 激活 Shizuku → 手机扫码），详细步骤链到 `docs/DELIVERY.md`；构建、测试、架构章节保留。
 4. README 不再引用 `.scratch/` 与 `.taste-skill/` 等内部或不提交路径，改引用 `docs/` 与 `GLOSSARY.md`。
 5. `.scratch/` 保留公开（透明开发）。
@@ -33,7 +33,7 @@ Status: ready-for-agent
 
 ## 验收标准
 
-- LICENSE 为 Apache-2.0 全文，含占位版权行。
+- LICENSE 为 MIT 全文，含占位版权行。
 - README 同时含「快速开始」与开发者章节，且无 `.scratch/`、`.taste-skill/` 引用。
 - `.github/` 模板存在且含检查清单。
 - CHANGELOG 记录 `0.1.0` 已交付能力。
