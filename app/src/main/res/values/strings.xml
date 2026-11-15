@@ -20,6 +20,11 @@
     <string name="shizuku_hint_detecting">正在检测 Shizuku 状态，请稍候。</string>
     <string name="last_text_none">最近收到：暂无</string>
     <string name="last_text_format">最近收到：%1$s</string>
+    <string name="paired_devices_title">已配对设备</string>
+    <string name="paired_devices_empty">还没有已配对设备，用手机扫描二维码即可配对</string>
+    <string name="paired_devices_row_format">%1$s · 配对于 %2$s</string>
+    <string name="paired_devices_remove">移除</string>
+    <string name="paired_devices_evicted_format">已自动移除最久未连接的「%1$s」</string>
     <string name="notification_channel_name">Cue 服务</string>
     <string name="notification_channel_description">在局域网内提供手机配对与文字控制服务</string>
     <string name="notification_title">Cue</string>

@@ -21,11 +21,15 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.ohmytv.agent.ui.PairedDeviceRow
 import com.ohmytv.agent.ui.TvControls
 import com.ohmytv.agent.ui.TvDesignTokens
+import com.ohmytv.agent.ui.buildPairedDeviceList
 import com.ohmytv.core.device.ShizukuGuidance
 import com.ohmytv.core.device.ShizukuState
 import com.ohmytv.core.net.PairingAddress
+import com.ohmytv.core.pairing.PairedDevice
+import com.ohmytv.server.AutoEvictionNotice
 import com.ohmytv.server.TvConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * TV 主页：展示二维码、访问地址、连接状态和最近收到的文字。
+ * TV 主页：展示二维码、访问地址、连接状态、最近收到的文字和已配对设备列表。
  */
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -50,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var shizukuHintView: TextView
     private lateinit var shizukuButton: Button
     private lateinit var settingsButton: Button
+    private lateinit var pairedDevicesContainer: LinearLayout
 
     private var networkMonitor: NetworkAddressMonitor? = null
     private var currentIp: String? = null
@@ -59,7 +64,14 @@ class MainActivity : Activity() {
     private var qrJob: Job? = null
     private var renderedPairingUrl: String? = null
     private var currentShizukuState: ShizukuState? = null
+    private var currentPairedDevices: List<PairedDevice> = emptyList()
+    private var currentAutoEvictionNotice: AutoEvictionNotice? = null
+    /** 设备列表的渲染签名；相同就不重建，否则重建会抢走遥控器焦点。 */
+    private var renderedPairedDevices: String? = null
+    /** 当前列表里的移除按钮，按行序；重建后用它把焦点放回原来的位置。 */
+    private val pairedDeviceRemoveButtons = mutableListOf<Button>()
     private var contentRoot: View? = null
+
     /** 进入画中画的时刻；0 表示当前不在画中画。 */
     private var pipEnteredAt = 0L
     /** 下一次离开前台是应用主动发起的，不应进入画中画。 */
@@ -276,6 +288,18 @@ class MainActivity : Activity() {
                 }
             }
         }
+        scope.launch {
+            controller.pairedDevices.collect { devices ->
+                currentPairedDevices = devices
+                renderPairedDevices()
+            }
+        }
+        scope.launch {
+            controller.autoEvictionNotice.collect { notice ->
+                currentAutoEvictionNotice = notice
+                renderPairedDevices()
+            }
+        }
     }
 
     private fun observeShizuku() {
@@ -442,6 +466,12 @@ class MainActivity : Activity() {
             TvDesignTokens.ink,
         )
         panel.addView(lastTextView)
+        // 已配对设备区域：内容由 renderPairedDevices() 按状态流重建。
+        pairedDevicesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        panel.addView(pairedDevicesContainer)
+        return panel
         return panel
     }
 
@@ -521,6 +551,104 @@ class MainActivity : Activity() {
         }
         stateView.text = getString(textRes)
         stateView.setTextColor(color)
+    }
+
+    /**
+     * 重建「已配对设备」区域。
+     *
+     * 内容没变就不重建：每次重建都会换掉按钮实例，遥控器焦点会丢失。
+     * 内容变了则按原来的行序把焦点放回去，D-pad 用户不需要重新找。
+     */
+    private fun renderPairedDevices() {
+        val state = buildPairedDeviceList(currentPairedDevices, currentAutoEvictionNotice)
+        val signature = state.rows.joinToString("|") {
+            "${it.deviceId}/${it.displayName}/${it.pairedAtText}"
+        } + "#" + state.autoEvictionDeviceName.orEmpty()
+        if (signature == renderedPairedDevices) {
+            return
+        }
+        renderedPairedDevices = signature
+        val focusedIndex = pairedDeviceRemoveButtons.indexOfFirst { it.hasFocus() }
+
+        pairedDevicesContainer.removeAllViews()
+        pairedDeviceRemoveButtons.clear()
+        pairedDevicesContainer.addView(
+            TvControls.label(
+                this,
+                getString(R.string.paired_devices_title),
+                TvDesignTokens.titleSp,
+                TvDesignTokens.ink,
+                bold = true,
+                spacingTopDp = TvDesignTokens.spaceMd,
+            ),
+        )
+        if (state.isEmpty) {
+            pairedDevicesContainer.addView(
+                TvControls.label(
+                    this,
+                    getString(R.string.paired_devices_empty),
+                    TvDesignTokens.bodySp,
+                    TvDesignTokens.muted,
+                    spacingTopDp = TvDesignTokens.spaceXs,
+                ),
+            )
+        }
+        state.rows.forEach { row ->
+            val removeButton = TvControls.button(
+                this,
+                getString(R.string.paired_devices_remove),
+                TvControls.ButtonStyle.Deny,
+            ) {
+                removePairedDevice(row.deviceId)
+            }
+            pairedDeviceRemoveButtons += removeButton
+            pairedDevicesContainer.addView(buildPairedDeviceRow(row, removeButton))
+        }
+        // 自动淘汰只留一条展示记录，不弹窗、不需交互。
+        state.autoEvictionDeviceName?.let { name ->
+            pairedDevicesContainer.addView(
+                TvControls.label(
+                    this,
+                    getString(R.string.paired_devices_evicted_format, name),
+                    TvDesignTokens.captionSp,
+                    TvDesignTokens.warning,
+                    spacingTopDp = TvDesignTokens.spaceXs,
+                ),
+            )
+        }
+
+        if (focusedIndex >= 0) {
+            // 移除后同一位置通常就是下一台设备；列表清空时把焦点交给设置按钮，不留死角。
+            (pairedDeviceRemoveButtons.getOrNull(focusedIndex) ?: settingsButton).requestFocus()
+        }
+    }
+
+    private fun buildPairedDeviceRow(row: PairedDeviceRow, removeButton: Button): LinearLayout {
+        val rowView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        rowView.addView(
+            TvControls.statusRow(
+                this,
+                getString(R.string.paired_devices_row_format, row.displayName, row.pairedAtText),
+                TvDesignTokens.muted,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = TvControls.dp(this@MainActivity, TvDesignTokens.spaceMd)
+                    bottomMargin = TvControls.dp(this@MainActivity, TvDesignTokens.spaceSm)
+                }
+            },
+        )
+        rowView.addView(removeButton)
+        return rowView
+    }
+
+    /** 移除设备要读写 Keystore 加密文件，放到 IO 线程；之后它的下一次请求会被 4401 拒绝。 */
+    private fun removePairedDevice(deviceId: String) {
+        scope.launch {
+            withContext(Dispatchers.IO) { TvAgentRuntime.controller.revokeDevice(deviceId) }
+        }
     }
 
 

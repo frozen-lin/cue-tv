@@ -237,6 +237,22 @@ class TvAgentServerTest {
     }
 
     @Test
+    fun `电视端移除设备后它的下一次连接被拒绝`() = testApplication {
+        val controller = startAgent()
+        val cookie = pairingClient().pairAndGetCookie(controller, "客厅手机")
+        val deviceId = controller.pairedDevices.value.single().id
+        val wsClient = websocketClient()
+
+        assertTrue(controller.revokeDevice(deviceId))
+
+        // 凭据随设备记录一起失效，旧 Cookie 的下一次连接必须被 4401 拒绝并要求重扫。
+        val rejected = wsClient.openSession(cookie)
+        assertIs<ServerMessage.Error>(rejected.receiveMessage())
+        val reason = withTimeout(5_000) { rejected.closeReason.await() }
+        assertEquals(4401.toShort(), reason?.code)
+    }
+
+    @Test
     fun `断线后可用同一个设备凭据重连`() = testApplication {
         val controller = startAgent()
         val cookie = pairingClient().pairAndGetCookie(controller)

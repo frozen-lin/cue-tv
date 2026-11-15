@@ -124,6 +124,45 @@ class TvAgentControllerTest {
     }
 
     @Test
+    fun `自动淘汰会留下一条可展示的移除记录`() {
+        val clock = FakeClock(currentMillis = 1_000L)
+        val controller = TvAgentController(clock)
+        repeat(MAX_PAIRED_DEVICES) { index ->
+            controller.redeemPairing(controller.issuePairingToken().token, "10.0.0.$index", "手机$index")
+        }
+        assertEquals(null, controller.autoEvictionNotice.value, "未满额时不应有淘汰记录")
+
+        controller.redeemPairing(controller.issuePairingToken().token, "10.0.0.99", "新手机")
+
+        val notice = assertNotNull(controller.autoEvictionNotice.value)
+        assertEquals("手机0", notice.deviceName)
+        assertEquals(1_000L, notice.evictedAtMillis)
+    }
+
+    @Test
+    fun `手动移除设备不会产生自动淘汰记录`() {
+        val success = pair("10.0.0.2", "客厅手机")
+
+        controller.revokeDevice(success.deviceId)
+
+        assertEquals(null, controller.autoEvictionNotice.value)
+    }
+
+    @Test
+    fun `新的自动淘汰记录覆盖上一条`() {
+        repeat(MAX_PAIRED_DEVICES) { index ->
+            pair("10.0.0.$index", "手机$index")
+        }
+
+        pair("10.0.0.99", "新手机一")
+        assertEquals("手机0", controller.autoEvictionNotice.value?.deviceName)
+
+        pair("10.0.1.99", "新手机二")
+
+        assertEquals("手机1", controller.autoEvictionNotice.value?.deviceName)
+    }
+
+    @Test
     fun `未认证连接配额等于已配对设备数加二`() {
         assertEquals(2, controller.unauthenticatedConnectionCapacity())
 

@@ -251,6 +251,14 @@ class TvAgentController(
     private val _serverError = MutableStateFlow<String?>(null)
     val serverError: StateFlow<String?> = _serverError.asStateFlow()
 
+    /**
+     * 最近一次自动淘汰记录，电视主页的设备区域直接订阅。
+     *
+     * 只用于展示：不弹窗、不需交互，被下一条淘汰覆盖；手动移除不写这里。
+     */
+    private val _autoEvictionNotice = MutableStateFlow<AutoEvictionNotice?>(null)
+    val autoEvictionNotice: StateFlow<AutoEvictionNotice?> = _autoEvictionNotice.asStateFlow()
+
     private val _events = MutableSharedFlow<TvAgentEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<TvAgentEvent> = _events.asSharedFlow()
 
@@ -426,6 +434,11 @@ class TvAgentController(
                 // 满额时最久未连接的设备已被挤出登记簿，这里补上断连与审计。
                 registration.evicted?.let { evicted ->
                     retireDevice(evicted, "设备数量超出上限")
+                    // 电视上要看到「已自动移除最久未连接的『X』」，只展示不交互。
+                    _autoEvictionNotice.value = AutoEvictionNotice(
+                        deviceName = SensitiveTextRedactor.redact(evicted.name).orEmpty(),
+                        evictedAtMillis = clock.nowMillis(),
+                    )
                 }
                 logDeviceAudit(AuditEventType.DEVICE_PAIRED, registration.device, "来自 $clientIp")
                 // 已有手机在控制时，新设备的配对不能把界面状态改回“等待连接”。
