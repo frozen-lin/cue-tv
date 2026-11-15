@@ -18,6 +18,7 @@ import com.ohmytv.core.cache.TaskCache
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.EmptyInstalledAppsProvider
 import com.ohmytv.core.device.InstalledAppsProvider
+import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.llm.LlmClient
 import com.ohmytv.core.llm.ModelCatalogCache
 import com.ohmytv.core.llm.ModelCatalogGateway
@@ -46,6 +47,10 @@ import com.ohmytv.core.status.AccessibilityEnabler
 import com.ohmytv.core.status.RuntimeStatusProvider
 import com.ohmytv.core.time.Clock
 import com.ohmytv.core.vision.VisionClient
+import com.ohmytv.protocol.ServerMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -93,12 +98,6 @@ sealed interface PairingOutcome {
     ) : PairingOutcome
 }
 
-/** 设备任务的互斥类型：同一连接同一时间只允许一个播放或 Agent 任务。 */
-enum class DeviceTaskKind {
-    PLAY,
-    AGENT,
-}
-
 /**
  * 服务端主动断开设备连接的原因。
  *
@@ -115,16 +114,11 @@ enum class DeviceCloseReason(
     SUPERSEDED("控制权已被同一设备的新连接接管", 1008),
 }
 
-/** 当前占用设备任务的连接与设备名，让 DEVICE_BUSY 文案能指出是哪台设备。 */
-data class DeviceTaskOwner(
-    val kind: DeviceTaskKind,
-    val deviceName: String?,
-)
-
 /** 最近一次任务的展示状态，WebSocket 重连时推送给手机。 */
 data class TaskStatusSnapshot(
     val state: String = "idle",
     val detail: String? = null,
+    val ownerDeviceName: String? = null,
     val updatedAtMillis: Long = 0L,
 )
 
@@ -186,6 +180,12 @@ class TvAgentController(
     val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
     /** 已安装并可用的全部插件；第一个为主插件，其余按前台应用贡献知识与工具。 */
     val activeAppPlugins: List<ActiveAppPlugin> = emptyList(),
+    /**
+     * 服务级作用域：Agent 与播放任务挂在这里，不随连接销毁。
+     *
+     * 控制器生命周期覆盖整个进程，任务因此能在手机锁屏断线后继续跑。
+     */
+    val serviceScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     @Volatile
     var visionClient: VisionClient? = visionClient
@@ -214,6 +214,8 @@ class TvAgentController(
     private val deviceConnections = DeviceConnectionRegistry()
     /** connectionId 到「服务端主动断开」回调；设备被吊销时用来断开它的连接。 */
     private val connectionClosers = mutableMapOf<String, (DeviceCloseReason) -> Unit>()
+    /** connectionId 到「把消息写回这台手机」的通道；任务结果靠它投递，不是任务作用域。 */
+    private val connectionSenders = mutableMapOf<String, suspend (ServerMessage) -> Unit>()
 
     /**
      * 已配对设备列表读数，电视端设备列表（工单 05）直接订阅。
@@ -231,7 +233,8 @@ class TvAgentController(
     // 未认证连接只是握手在途，配额跟已配对设备数联动，10 台冷启动不会溢出。
     private val unauthenticatedConnections = UnauthenticatedConnectionLimiter { pairedDevices.value.size + 2 }
     private val agentTurns = mutableMapOf<String, List<AgentTurn>>()
-    private val deviceTasks = mutableMapOf<String, DeviceTaskKind>()
+    /** 设备任务槽，键是设备 ID：任务挂设备而不是连接，断线不释放槽。 */
+    private val deviceTasks = mutableMapOf<String, DeviceTaskSlot>()
 
     private val _pairingToken = MutableStateFlow<String?>(null)
     val pairingToken: StateFlow<String?> = _pairingToken.asStateFlow()
@@ -305,11 +308,17 @@ class TvAgentController(
         updateLlmClient(client)
     }
 
-    /** 记录最近任务状态；重连时由 WebSocket 处理器推送给手机。 */
-    fun updateTaskStatus(state: String, detail: String? = null) {
+    /**
+     * 记录最近任务状态；重连时由 WebSocket 处理器推送给手机。
+     *
+     * [ownerDeviceId] 是发起任务的设备：非空时把设备名一并带进状态，
+     * 让其他设备知道该等谁。
+     */
+    fun updateTaskStatus(state: String, detail: String? = null, ownerDeviceId: String? = null) {
         _taskStatus.value = TaskStatusSnapshot(
             state = state,
             detail = detail,
+            ownerDeviceName = ownerDeviceId?.let { deviceName(it) },
             updatedAtMillis = clock.nowMillis(),
         )
     }
@@ -335,27 +344,47 @@ class TvAgentController(
         synchronized(agentTurns) { agentTurns.remove(conversationId) }
     }
 
-    /** 占用设备任务；同一连接同一时间只允许一个播放或 Agent 任务。 */
-    fun acquireDeviceTask(connectionId: String, kind: DeviceTaskKind): Boolean =
+    /**
+     * 占用设备任务槽；已被占用时返回 null，调用方据此给出 DEVICE_BUSY。
+     *
+     * 槽是整台电视的单任务位：第二台设备下任务时槽已被第一台设备占用，
+     * 因此并发设备之间靠它串行，而不是各自跑一个任务。
+     */
+    fun acquireDeviceTask(deviceId: String, kind: DeviceTaskKind): DeviceTaskSlot? =
         synchronized(deviceTasks) {
-            if (deviceTasks.containsKey(connectionId)) {
-                false
+            if (deviceTasks.isNotEmpty()) {
+                null
             } else {
-                deviceTasks[connectionId] = kind
-                true
+                DeviceTaskSlot(deviceId, kind).also { deviceTasks[deviceId] = it }
             }
         }
 
-    fun releaseDeviceTask(connectionId: String, kind: DeviceTaskKind) {
+    /** 任务结束时释放槽；只有仍属于该任务时才移除，避免误删后来者的槽。 */
+    fun releaseDeviceTask(slot: DeviceTaskSlot) {
         synchronized(deviceTasks) {
-            if (deviceTasks[connectionId] == kind) {
-                deviceTasks.remove(connectionId)
+            if (deviceTasks[slot.deviceId] === slot) {
+                deviceTasks.remove(slot.deviceId)
             }
         }
     }
 
-    fun activeDeviceTask(connectionId: String): DeviceTaskKind? =
-        synchronized(deviceTasks) { deviceTasks[connectionId] }
+    fun activeDeviceTask(deviceId: String): DeviceTaskKind? =
+        synchronized(deviceTasks) { deviceTasks[deviceId]?.kind }
+
+    /** 取消当前设备任务；[canceller] 是取消者设备名（电视本地为 null），写入审计。 */
+    fun cancelActiveDeviceTask(canceller: String?): DeviceTaskKind? {
+        val slot = synchronized(deviceTasks) { deviceTasks.values.firstOrNull() } ?: return null
+        slot.requestCancel()
+        logTaskCancelled(slot.kind, canceller)
+        return slot.kind
+    }
+
+    /** 设备忙碌提示：带上占用设备名，第二台手机才知道该等谁。 */
+    fun deviceBusyMessage(): String {
+        val owner = activeDeviceTaskOwner()?.deviceName
+        return owner?.let { "电视正在执行「$it」的任务，请稍后再试" }
+            ?: "电视正在执行其他任务，请稍后再试"
+    }
 
     /** 签发新的配对令牌，并更新二维码所需的明文令牌。令牌轮换不改变连接状态。 */
     fun issuePairingToken(): IssuedPairingToken {
@@ -396,8 +425,7 @@ class TvAgentController(
                 refreshPairedDevices()
                 // 满额时最久未连接的设备已被挤出登记簿，这里补上断连与审计。
                 registration.evicted?.let { evicted ->
-                    disconnectDevice(evicted.id, DeviceCloseReason.DEVICE_REMOVED)
-                    logDeviceAudit(AuditEventType.DEVICE_REMOVED, evicted, "设备数量超出上限")
+                    retireDevice(evicted, "设备数量超出上限")
                 }
                 logDeviceAudit(AuditEventType.DEVICE_PAIRED, registration.device, "来自 $clientIp")
                 // 已有手机在控制时，新设备的配对不能把界面状态改回“等待连接”。
@@ -432,12 +460,14 @@ class TvAgentController(
      * 登记一条已认证的设备连接。
      *
      * 同一设备的新连接顶替旧连接（返回被顶替的 connectionId），不同设备互不影响；
-     * [closeConnection] 用于服务端主动断开，参数是给手机的关闭原因。
+     * [closeConnection] 用于服务端主动断开，参数是给手机的关闭原因；
+     * [send] 是把消息写回这台手机的通道，任务结果靠它投递而不是靠连接存活。
      */
     fun beginDeviceConnection(
         deviceId: String,
         connectionId: String,
         closeConnection: (DeviceCloseReason) -> Unit,
+        send: suspend (ServerMessage) -> Unit,
     ): String? {
         val replaced = deviceConnections.connect(deviceId, connectionId)
         val replacedCloser = synchronized(connectionClosers) {
@@ -445,10 +475,21 @@ class TvAgentController(
             connectionClosers[connectionId] = closeConnection
             previous
         }
+        synchronized(connectionSenders) {
+            replaced?.let { connectionSenders.remove(it) }
+            connectionSenders[connectionId] = send
+        }
         // 立即关掉被顶替的旧连接：手机切网时旧连接通常已成半开状态，
         // 只靠旧连接自己发现失权会让它一直挂着。
         replacedCloser?.invoke(DeviceCloseReason.SUPERSEDED)
         return replaced
+    }
+
+    /** 把消息发给设备当前连接；设备离线时静默丢弃，任务继续跑。 */
+    suspend fun sendToDevice(deviceId: String, message: ServerMessage) {
+        val connectionId = deviceConnections.connectionOf(deviceId) ?: return
+        val sender = synchronized(connectionSenders) { connectionSenders[connectionId] } ?: return
+        runCatching { sender(message) }
     }
 
     /** 当前连接是否仍是其设备的当前连接；被同设备新连接接管后返回 false。 */
@@ -459,15 +500,26 @@ class TvAgentController(
     fun endDeviceConnection(connectionId: String) {
         deviceConnections.disconnect(connectionId)
         synchronized(connectionClosers) { connectionClosers.remove(connectionId) }
+        synchronized(connectionSenders) { connectionSenders.remove(connectionId) }
     }
 
-    /** 吊销一台已配对设备：移除凭据并断开它的连接；手动移除与自动淘汰共用。 */
+    /** 吊销一台已配对设备：先取消它的任务，再断开连接；手动移除与自动淘汰共用。 */
     fun revokeDevice(deviceId: String): Boolean {
         val removed = pairedDeviceRegistry.remove(deviceId) ?: return false
         refreshPairedDevices()
-        disconnectDevice(removed.id, DeviceCloseReason.DEVICE_REMOVED)
-        logDeviceAudit(AuditEventType.DEVICE_REMOVED, removed, "电视端主动移除")
+        retireDevice(removed, "电视端主动移除")
         return true
+    }
+
+    /**
+     * 吊销路径共用：设备被移除后它的连接会断，任务必须先在还能收尾时停下，
+     * 否则会出现没人能取消的孤儿任务。
+     */
+    private fun retireDevice(device: PairedDevice, reason: String) {
+        val cancelled = cancelDeviceTask(device.id)
+        disconnectDevice(device.id, DeviceCloseReason.DEVICE_REMOVED)
+        val detail = if (cancelled != null) "$reason，已取消进行中的任务" else reason
+        logDeviceAudit(AuditEventType.DEVICE_REMOVED, device, detail)
     }
 
     /** 连接所属的设备；用于把 DEVICE_BUSY 文案与审计归到具体设备。 */
@@ -477,10 +529,10 @@ class TvAgentController(
         return pairedDevices.value.firstOrNull { it.id == deviceId }
     }
 
-    /** 当前占用设备任务槽的连接与设备名；没有任务时返回 null。 */
+    /** 当前占用设备任务槽的设备与设备名；没有任务时返回 null。 */
     fun activeDeviceTaskOwner(): DeviceTaskOwner? = synchronized(deviceTasks) {
         deviceTasks.entries.firstOrNull()?.let { entry ->
-            DeviceTaskOwner(kind = entry.value, deviceName = deviceForConnection(entry.key)?.name)
+            DeviceTaskOwner(kind = entry.value.kind, deviceName = deviceName(entry.key))
         }
     }
 
@@ -516,6 +568,35 @@ class TvAgentController(
             val close = synchronized(connectionClosers) { connectionClosers.remove(connectionId) }
             close?.invoke(reason)
         }
+    }
+
+    /** 取消指定设备正在跑的任务；设备没有任务时返回 null。 */
+    private fun cancelDeviceTask(deviceId: String): DeviceTaskKind? {
+        val slot = synchronized(deviceTasks) { deviceTasks[deviceId] } ?: return null
+        slot.requestCancel()
+        return slot.kind
+    }
+
+    /** 设备名进入协议与审计前统一脱敏。 */
+    private fun deviceName(deviceId: String): String? {
+        ensurePairedDevicesLoaded()
+        return pairedDevices.value.firstOrNull { it.id == deviceId }
+            ?.name
+            ?.let { SensitiveTextRedactor.redact(it) }
+    }
+
+    private fun logTaskCancelled(kind: DeviceTaskKind, canceller: String?) {
+        val detail = canceller?.let { "由设备「${SensitiveTextRedactor.redact(it)}」取消" }
+            ?: "电视本地取消"
+        auditLogger.log(
+            AuditEvent(
+                timestampMs = clock.nowMillis(),
+                path = AuditPath.SYSTEM,
+                type = AuditEventType.TASK_CANCELLED,
+                tool = if (kind == DeviceTaskKind.AGENT) "agent" else "playback",
+                detail = detail,
+            ),
+        )
     }
 
     private fun logDeviceAudit(type: AuditEventType, device: PairedDevice, detail: String) {

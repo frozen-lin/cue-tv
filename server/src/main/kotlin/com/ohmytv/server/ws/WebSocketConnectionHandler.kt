@@ -1,10 +1,11 @@
 package com.ohmytv.server.ws
 import com.ohmytv.server.DeviceCloseReason
 import com.ohmytv.server.DeviceTaskKind
+import com.ohmytv.server.DeviceTaskSlot
 import com.ohmytv.server.commands.toDto
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.TvAgentController
-import com.ohmytv.server.commands.AgentCommandHandler
+import com.ohmytv.server.commands.DeviceAgentTask
 import com.ohmytv.server.commands.DeferredConfirmationGate
 import com.ohmytv.server.commands.DeviceCommandHandler
 import com.ohmytv.server.commands.PlaybackCommandHandler
@@ -107,11 +108,11 @@ internal class WebSocketConnectionHandler(
     private var opened = false
     private var unauthenticatedSlotHeld = false
 
-    /** 播放编排可能持续数十秒，放到独立协程避免阻塞保活和后续消息。 */
-    private var playJob: Job? = null
+    /** 认证后的设备 ID；任务投递与任务槽都以它为键，而不是连接 ID。 */
+    private var deviceId: String? = null
 
-    /** Agent 慢路径任务；与播放任务互斥。 */
-    private var agentHandler: AgentCommandHandler? = null
+    /** Agent 慢路径任务；任务本体挂在设备上，连接断开不取消。 */
+    private var agentTask: DeviceAgentTask? = null
 
     /** 直控设备动作子协程；连接关闭时统一取消，避免等待确认超时。 */
     private val deviceJobs = mutableSetOf<Job>()
@@ -126,7 +127,7 @@ internal class WebSocketConnectionHandler(
         val keepAliveJob = launch { keepAliveLoop() }
         try {
             if (authenticate()) {
-                // 播放任务挂在外层作用域，消息循环退出后由 cleanup 立即取消。
+                // 这里的作用域只承载直控设备动作；Agent 与播放任务挂在服务级作用域上。
                 runMessageLoop(this)
             }
         } catch (e: CancellationException) {
@@ -176,16 +177,22 @@ internal class WebSocketConnectionHandler(
     private suspend fun authenticateWithToken(rawCredential: String): AuthOutcome {
         // 凭据命中即登记设备连接：不同设备互不影响，同一设备的新连接顶替旧连接。
         val device = controller.authenticateDevice(rawCredential) ?: return AuthOutcome.INVALID
-        controller.beginDeviceConnection(device.id, connectionId, ::requestCloseByServer)
+        deviceId = device.id
+        controller.beginDeviceConnection(
+            deviceId = device.id,
+            connectionId = connectionId,
+            closeConnection = ::requestCloseByServer,
+            // 登记原始写回通道：控制器按设备解析到当前连接后再调用它。
+            send = ::sendMessage,
+        )
         opened = true
-        agentHandler = AgentCommandHandler(
+        agentTask = DeviceAgentTask(
             controller = controller,
             config = config,
-            connectionId = connectionId,
             // 对话历史与任务都挂在设备上，断线重连后仍能读到同一份上下文。
-            conversationId = device.id,
+            deviceId = device.id,
             clock = controller.clock,
-            send = ::sendMessage,
+            send = ::sendToDevice,
         )
         releaseUnauthenticatedSlot()
         controller.onConnectionOpened()
@@ -213,12 +220,7 @@ internal class WebSocketConnectionHandler(
         scope: CoroutineScope,
     ): FrameResult = when (frame) {
         is Frame.Text -> {
-            val message = decodeClientMessage(frame)
-            if (message is ClientMessage.Play) {
-                startPlay(scope, message)
-            } else {
-                handleClientMessage(message, scope)
-            }
+            handleClientMessage(decodeClientMessage(frame), scope)
             FrameResult.CONTINUE
         }
 
@@ -240,35 +242,23 @@ internal class WebSocketConnectionHandler(
         else -> FrameResult.CONTINUE
     }
 
-    private suspend fun startPlay(scope: CoroutineScope, message: ClientMessage.Play) {
-        if (playJob?.isActive == true) {
-            sendMessage(ServerMessage.Error("已有播放任务正在进行，请稍后再试"))
+    private suspend fun startPlay(message: ClientMessage.Play) {
+        val slot = controller.acquireDeviceTask(requireDeviceId(), DeviceTaskKind.PLAY)
+        if (slot == null) {
+            sendMessage(ServerMessage.Error(controller.deviceBusyMessage(), "DEVICE_BUSY"))
             return
         }
-        if (agentHandler?.isActive() == true) {
-            sendMessage(ServerMessage.Error("Agent 任务正在进行，请稍后再试", "DEVICE_BUSY"))
-            return
+        // 播放编排可能持续数十秒：挂服务级作用域，手机断线后继续跑完。
+        val startedJob = controller.serviceScope.launch {
+            handlePlay(message, slot)
         }
-        if (!controller.acquireDeviceTask(connectionId, DeviceTaskKind.PLAY)) {
-            val owner = controller.activeDeviceTaskOwner()?.deviceName
-            val detail = owner?.let { "电视正在执行「$it」的任务，请稍后再试" }
-                ?: "电视正在执行其他任务，请稍后再试"
-            sendMessage(ServerMessage.Error(detail, "DEVICE_BUSY"))
-            return
-        }
-        val startedJob = scope.launch {
-            if (!controller.isControlOwner(connectionId)) {
-                return@launch
-            }
-            handlePlay(message)
-        }
-        startedJob.invokeOnCompletion {
-            controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
-            if (playJob === startedJob) {
-                playJob = null
+        slot.onCancel { startedJob.cancel() }
+        startedJob.invokeOnCompletion { error ->
+            controller.releaseDeviceTask(slot)
+            if (error is CancellationException) {
+                controller.updateTaskStatus("cancelled", "播放任务已取消", slot.deviceId)
             }
         }
-        playJob = startedJob
     }
 
     private suspend fun handleClientMessage(message: ClientMessage?, scope: CoroutineScope) {
@@ -278,23 +268,12 @@ internal class WebSocketConnectionHandler(
             is ClientMessage.Auth -> Unit
             // 心跳只回 pong：活动时间已在消息循环里刷新，不进入业务处理也不写日志。
             is ClientMessage.Ping -> sendMessage(ServerMessage.Pong)
-            is ClientMessage.Text -> handleText(message.text, scope)
-            is ClientMessage.Cancel -> {
-                controller.onCancelRequested(clientIp)
-                controller.updateTaskStatus("cancelled", "已收到取消请求")
-                val handler = agentHandler
-                if (handler != null) {
-                    handler.cancel()
-                } else {
-                    sendMessage(ServerMessage.State(state = "cancelled", detail = "已收到取消请求"))
-                }
-                playJob?.cancel()
-                playJob = null
-            }
+            is ClientMessage.Text -> handleText(message.text)
+            is ClientMessage.Cancel -> handleCancel()
 
             is ClientMessage.Confirm -> {
-                val handler = agentHandler
-                val agentHandled = handler != null && handler.confirm(message.id, message.approved)
+                val task = agentTask
+                val agentHandled = task != null && task.confirm(message.id, message.approved)
                 if (!agentHandled && !directRemoteGate.resolve(message.id, message.approved)) {
                     sendMessage(
                         ServerMessage.Error(
@@ -306,8 +285,8 @@ internal class WebSocketConnectionHandler(
             }
 
             is ClientMessage.Answer -> {
-                val handler = agentHandler
-                if (handler == null || !handler.answer(message.id, message.answer)) {
+                val task = agentTask
+                if (task == null || !task.answer(message.id, message.answer)) {
                     sendMessage(
                         ServerMessage.Error(
                             "没有待回答的提问",
@@ -328,21 +307,21 @@ internal class WebSocketConnectionHandler(
                 }
             }
             is ClientMessage.Search -> handleSearch(message)
-            is ClientMessage.Play -> startPlay(scope, message)
+            is ClientMessage.Play -> startPlay(message)
             is ClientMessage.PlaybackAction -> handlePlaybackAction(message)
         }
     }
 
-    private suspend fun handlePlay(message: ClientMessage.Play) {
+    private suspend fun handlePlay(message: ClientMessage.Play, slot: DeviceTaskSlot) {
         val validationError = playbackCommands.playValidationError(message)
         if (validationError != null) {
-            controller.updateTaskStatus("error", validationError)
-            sendMessage(ServerMessage.Error(validationError))
+            controller.updateTaskStatus("error", validationError, slot.deviceId)
+            sendToDevice(ServerMessage.Error(validationError))
             return
         }
         if (!playbackCommands.allowPlay(controller.nowMillis())) {
-            controller.updateTaskStatus("error", "播放请求过于频繁")
-            sendMessage(ServerMessage.PlaybackState(playbackCommands.playRateLimited()))
+            controller.updateTaskStatus("error", "播放请求过于频繁", slot.deviceId)
+            sendToDevice(ServerMessage.PlaybackState(playbackCommands.playRateLimited()))
             return
         }
         val keyword = message.keyword?.trim()?.takeIf { it.isNotEmpty() }
@@ -352,8 +331,8 @@ internal class WebSocketConnectionHandler(
             controller.latestSearchAny()
         }
         val playbackDetail = keyword?.let { "正在搜索：$it" } ?: "正在播放已选结果"
-        controller.updateTaskStatus("playback", playbackDetail)
-        sendMessage(
+        controller.updateTaskStatus("playback", playbackDetail, slot.deviceId)
+        sendToDevice(
             ServerMessage.State(
                 state = "playback",
                 detail = playbackDetail,
@@ -362,29 +341,26 @@ internal class WebSocketConnectionHandler(
         val result = playbackCommands.play(
             message = message,
             cachedSearch = cached,
-            isActive = { controller.isControlOwner(connectionId) },
+            // 任务槽还属于本次播放就继续；取消或设备移除会直接取消协程。
+            isActive = { controller.activeDeviceTask(slot.deviceId) == DeviceTaskKind.PLAY },
         ) { progress ->
-            sendMessage(
+            sendToDevice(
                 ServerMessage.PlaybackState(
                     progress.toDto(config.fastForwardSupported),
                 ),
             )
         }
-        sendMessage(
+        sendToDevice(
             ServerMessage.PlaybackState(result.toDto(config.fastForwardSupported)),
         )
-        // 控制权被同一会话的新连接接管后，旧播放任务不能覆盖新连接的状态。
-        val ownsControl = controller.isControlOwner(connectionId)
         if (result.success) {
             val title = result.title ?: "节目"
             val episode = result.episode ?: 1
             val summary = "已开始播放《$title》第 $episode 集"
-            if (ownsControl) {
-                controller.updateTaskStatus("done", summary)
-            }
-            sendMessage(ServerMessage.TaskDone(summary))
-        } else if (ownsControl) {
-            controller.updateTaskStatus("error", result.error ?: "播放失败")
+            controller.updateTaskStatus("done", summary, slot.deviceId)
+            sendToDevice(ServerMessage.TaskDone(summary))
+        } else {
+            controller.updateTaskStatus("error", result.error ?: "播放失败", slot.deviceId)
         }
     }
 
@@ -419,13 +395,13 @@ internal class WebSocketConnectionHandler(
     private suspend fun handleDeviceCommand(message: ClientMessage.Device) {
         // Agent 或播放任务执行期间禁止手动操作设备，避免动作交错。
         if (message.action != DeviceActionNames.STATUS &&
-            controller.activeDeviceTask(connectionId) != null
+            controller.activeDeviceTask(requireDeviceId()) != null
         ) {
             sendMessage(
                 ServerMessage.ActionResult(
                     action = message.action,
                     success = false,
-                    error = "电视正在执行其他任务，请稍后再试",
+                    error = controller.deviceBusyMessage(),
                 ),
             )
             return
@@ -583,7 +559,7 @@ internal class WebSocketConnectionHandler(
         },
     )
 
-    private suspend fun handleText(text: String, scope: CoroutineScope) {
+    private suspend fun handleText(text: String) {
         when {
             text.isBlank() -> sendMessage(ServerMessage.Error("文字内容不能为空"))
             text.length > MAX_TEXT_LENGTH -> {
@@ -595,7 +571,7 @@ internal class WebSocketConnectionHandler(
                 sendMessage(ServerMessage.State(state = "received", detail = text))
                 // 已配置 LLM 时把文字交给 Agent 慢路径；否则保留回显并给出明确错误。
                 if (controller.llmClient != null) {
-                    agentHandler?.start(scope, text)
+                    agentTask?.start(text)
                 } else {
                     controller.updateTaskStatus("error", "LLM 未配置")
                     sendMessage(
@@ -629,20 +605,13 @@ internal class WebSocketConnectionHandler(
     }
 
     private suspend fun cleanup() {
-        val playWasActive = playJob?.isActive == true
-        val ownsControl = controller.isControlOwner(connectionId)
-        playJob?.cancel()
-        playJob = null
+        // 直控设备动作可能在等确认：连接断了就没有意义，直接取消。
         synchronized(deviceJobs) {
             deviceJobs.toList().forEach { it.cancel() }
             deviceJobs.clear()
         }
-        if (playWasActive && ownsControl) {
-            controller.updateTaskStatus("cancelled", "连接已断开，播放任务已取消")
-        }
-        controller.releaseDeviceTask(connectionId, DeviceTaskKind.PLAY)
-        agentHandler?.dispose()
-        agentHandler = null
+        // 任务挂在设备上：断开连接只撤销投递通道，不取消任务。
+        agentTask = null
         releaseUnauthenticatedSlot()
         controller.endDeviceConnection(connectionId)
         if (opened) {
@@ -668,6 +637,33 @@ internal class WebSocketConnectionHandler(
         scope.launch { runCatching { rejectAndClose(reason.message, reason.closeCode) } }
     }
 
+    /**
+     * 取消作用于设备级任务：任一已配对连接都能取消，
+     * 发起任务的手机断线走开时也不至于没人能停。
+     */
+    private suspend fun handleCancel() {
+        controller.onCancelRequested(clientIp)
+        val canceller = controller.deviceForConnection(connectionId)?.name
+        if (controller.cancelActiveDeviceTask(canceller) == null) {
+            sendMessage(ServerMessage.State(state = "cancelled", detail = "当前没有进行中的任务"))
+            return
+        }
+        sendMessage(ServerMessage.State(state = "cancelled", detail = "已收到取消请求"))
+    }
+
+    /**
+     * 认证后一律按设备投递：同一设备重连到新连接也能收到后续进度，
+     * 设备离线时静默丢弃，任务继续跑。
+     */
+    private suspend fun sendToDevice(message: ServerMessage) {
+        val id = deviceId ?: return
+        controller.sendToDevice(id, message)
+    }
+
+    /** 认证后的设备 ID；业务消息只在认证成功后处理，缺失即为编程错误。 */
+    private fun requireDeviceId(): String =
+        checkNotNull(deviceId) { "未认证的连接不应处理业务消息" }
+
     private suspend fun sendMessage(message: ServerMessage) {
         session.send(Frame.Text(ProtocolJson.encodeToString(ServerMessage.serializer(), message)))
     }
@@ -679,6 +675,7 @@ internal class WebSocketConnectionHandler(
                 state = status.state,
                 detail = status.detail,
                 updatedAtMillis = status.updatedAtMillis,
+                ownerDeviceName = status.ownerDeviceName,
             ),
         )
     }

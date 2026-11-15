@@ -220,6 +220,11 @@ sealed interface ServerMessage {
         val state: String,
         val detail: String? = null,
         val updatedAtMillis: Long = 0L,
+        /**
+         * 发起任务的设备名；其他设备据此知道该等谁，与「谁在跑」的忙碌提示一致。
+         * 已脱敏，未脱敏的设备名不进入协议。
+         */
+        val ownerDeviceName: String? = null,
     ) : ServerMessage
 
     @Serializable

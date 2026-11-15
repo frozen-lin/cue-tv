@@ -22,6 +22,8 @@ enum class AuditEventType {
     DEVICE_PAIRED,
     /** 设备被移除：电视端主动移除或超出上限被淘汰，两种原因写在 detail。 */
     DEVICE_REMOVED,
+    /** 任务被取消：任一已配对设备或电视本地都能取消，detail 记录取消者。 */
+    TASK_CANCELLED,
 }
 
 /**
