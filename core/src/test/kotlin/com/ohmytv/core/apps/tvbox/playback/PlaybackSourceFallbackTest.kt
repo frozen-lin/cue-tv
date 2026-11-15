@@ -518,4 +518,29 @@ class PlaybackSourceFallbackTest : PlaybackSourceFallbackTestSupport() {
         assertTrue("0.10" !in taps, "不应点击快速搜索换源")
         assertTrue("0.2.1" !in taps, "不应点击其他来源")
     }
+
+    @Test
+    fun `默认关闭换源时命中付费墙即返回且不点击其他来源`() = runTest {
+        val device = PlaybackScriptedGateway(
+            observations = listOf(
+                realSearchObservation(),
+                realDetailObservation(source = "来源：VIP专享┃会员", quickSearch = true),
+            ),
+            mediaStates = listOf(MediaState(playbackState = PlaybackState.PLAYING)),
+        )
+
+        val result = PlaybackOrchestrator(
+            device,
+            PlaybackSearchGateway(successSearch()),
+            FastClock(),
+            fallbackConfig.copy(sourceFallbackEnabled = false),
+        ).play(PlaybackRequest(keyword = "庆余年", episode = 1, fullscreen = false))
+
+        assertFalse(result.success)
+        assertEquals(PlaybackErrorCode.SOURCE_BLOCKED, result.errorCode)
+        assertTrue(result.attemptedSources.isEmpty())
+        val taps = device.actions.filterIsInstance<PlaybackDeviceAction.Tap>().map { it.nodeId }
+        assertTrue("0.10" !in taps, "不应点击快速搜索换源")
+        assertTrue("0.2.1" !in taps, "不应点击其他来源")
+    }
 }
