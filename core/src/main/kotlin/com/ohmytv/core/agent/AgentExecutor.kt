@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.EmptyInstalledAppsProvider
 import com.ohmytv.core.device.InstalledAppsProvider
 import com.ohmytv.core.device.MediaState
@@ -39,10 +40,11 @@ class AgentExecutor(
     /** 目标应用包名；写入提示词，避免模型猜测 launch_app 的参数。 */
     private val targetPackageName: String? = null,
     /** 目标应用显示名；来自激活插件，写入目标应用信息。 */
-    /** 目标应用显示名；来自激活插件，写入目标应用信息。 */
     private val targetAppName: String? = null,
     /** 已安装可启动应用清单；写入提示词，避免模型猜其他应用的包名。 */
     private val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
+    /** 已激活的插件；用于按前台应用注入导航要点。 */
+    private val activePlugins: List<TvAppPlugin> = emptyList(),
 ) {
 
     /** 模型已经明确返回“不支持工具调用”后，后续步骤直接走 JSON 模式。 */
@@ -69,6 +71,7 @@ class AgentExecutor(
                     targetPackageName,
                     targetAppName,
                     installedApps.apps(),
+                    activePlugins,
                 ),
             ),
         )

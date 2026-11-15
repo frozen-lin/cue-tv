@@ -49,6 +49,24 @@ class AppPluginRegistryTest {
     }
 
     @Test
+    fun `检测全部已安装插件且第一个为主插件`() {
+        val tvbox = FakePlugin("tvbox", listOf("com.huawei.himovceie"))
+        val bili = FakePlugin("xiaodianshi", listOf("com.xiaodianshi.tv.yst"))
+        val registry = AppPluginRegistry(listOf(tvbox, bili))
+        val provider = FakeProvider(
+            mapOf(
+                "com.huawei.himovceie" to "5.0.46",
+                "com.xiaodianshi.tv.yst" to "1.9.0",
+            ),
+        )
+
+        val installed = registry.detectInstalled(provider)
+
+        assertEquals(listOf("tvbox", "xiaodianshi"), installed.map { it.plugin.id })
+        assertEquals("tvbox", registry.detectActive(provider)?.plugin?.id)
+    }
+
+    @Test
     fun `未安装任何插件应用时返回 null`() {
         val registry = AppPluginRegistry(listOf(FakePlugin("tvbox", listOf("com.x"))))
         val provider = FakeProvider(emptyMap())

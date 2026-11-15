@@ -31,8 +31,15 @@ class AgentToolContext(
     val isActive: () -> Boolean = { true },
     val vision: VisionClient? = null,
     val questionGate: AgentQuestionGate = UnavailableQuestionGate,
-    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
+    /** 主插件（提供检索/起播的应用）；用于目标应用信息与缓存环境键。 */
     val activePlugin: TvAppPlugin? = null,
+    /** 已安装并可用的全部插件；为空时退化为只有主插件。 */
+    activePlugins: List<TvAppPlugin> = emptyList(),
     /** 读取 AgentLoop 当前持有的最近一次起播结果，供 finish 补全摘要。 */
     val lastPlayback: () -> PlaybackResult? = { null },
-)
+) {
+    /** 当前可用的插件列表，始终包含主插件且不重复。 */
+    val plugins: List<TvAppPlugin> =
+        (if (activePlugins.isEmpty()) listOfNotNull(activePlugin) else activePlugins)
+            .distinctBy { it.id }
+}

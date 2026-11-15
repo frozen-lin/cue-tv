@@ -14,6 +14,7 @@ import com.ohmytv.core.agent.tools.task.AppGuideTool
 import com.ohmytv.core.agent.tools.task.AskUserTool
 import com.ohmytv.core.agent.tools.task.FailTool
 import com.ohmytv.core.agent.tools.task.FinishTool
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.llm.LlmTool
 
 /**
@@ -40,7 +41,7 @@ object AgentToolCatalog {
         AgentToolDefinition(ScreenshotTool.SPEC) { ScreenshotTool(it.device, it.vision) },
         AgentToolDefinition(MediaStateTool.SPEC) { MediaStateTool(it.device) },
         AgentToolDefinition(AskUserTool.SPEC) { AskUserTool(it.questionGate) },
-        AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.activePlugin, it.device) },
+        AgentToolDefinition(AppGuideTool.SPEC) { AppGuideTool(it.plugins, it.device) },
         AgentToolDefinition(FinishTool.SPEC) { FinishTool(it.lastPlayback, it.device, it.launches) },
         AgentToolDefinition(FailTool.SPEC) { FailTool() },
     )
@@ -58,16 +59,29 @@ object AgentToolCatalog {
         definitionsFor(context).map { it.spec }
 
     /**
-     * 插件专属工具名集合。
+     * 插件专属工具到归属插件的映射。
      *
-     * 当前前台不是插件应用时，这些工具既不应进入 Schema，也不应被执行，
+     * 当前前台不是该插件应用时，工具既不应进入 Schema，也不应被执行，
      * 否则模型会用影视仓的 play/search 去操作其他应用。
+     * 同名工具按插件注册顺序先到先得。
      */
-    fun pluginToolNames(context: AgentToolContext): Set<String> {
-        val plugin = context.activePlugin ?: return emptySet()
-        val pluginSpecs = plugin.toolDefinitions().map { it(context).spec.name }.toSet()
-        return pluginSpecs - commonDefinitions.map { it.spec.name }.toSet()
+    fun pluginToolOwners(context: AgentToolContext): Map<String, TvAppPlugin> {
+        val commonNames = commonDefinitions.map { it.spec.name }.toSet()
+        val owners = LinkedHashMap<String, TvAppPlugin>()
+        context.plugins.forEach { plugin ->
+            plugin.toolDefinitions().forEach { factory ->
+                val name = factory(context).spec.name
+                if (name !in commonNames && name !in owners) {
+                    owners[name] = plugin
+                }
+            }
+        }
+        return owners
     }
+
+    /** 插件专属工具名集合。 */
+    fun pluginToolNames(context: AgentToolContext): Set<String> =
+        pluginToolOwners(context).keys
 
     /** 工具名到能力标签的映射；通用工具为 [AgentToolCapability.Generic]。 */
     fun capabilitiesFor(context: AgentToolContext): Map<String, AgentToolCapability> =
@@ -86,10 +100,10 @@ object AgentToolCatalog {
 
     /** 生成运行时定义列表；实例化与 Schema 共用，避免漂移。 */
     private fun definitionsFor(context: AgentToolContext): List<AgentToolDefinition> {
-        val pluginDefs = context.activePlugin
-            ?.toolDefinitions()
-            ?.map { it(context) }
-            .orEmpty()
+        val pluginDefs = context.plugins
+            .flatMap { plugin -> plugin.toolDefinitions().map { factory -> factory(context) } }
+            // 插件之间或插件与通用工具同名时，保留先出现的一方，避免注册表被覆盖。
+            .distinctBy { it.spec.name }
         return commonDefinitions + pluginDefs
     }
 

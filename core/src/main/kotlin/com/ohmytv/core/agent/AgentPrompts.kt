@@ -1,5 +1,6 @@
 package com.ohmytv.core.agent
 
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.device.LaunchableApp
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
@@ -104,6 +105,7 @@ object AgentPrompts {
         targetPackageName: String? = null,
         targetAppName: String? = null,
         installedApps: List<LaunchableApp> = emptyList(),
+        plugins: List<TvAppPlugin> = emptyList(),
     ): String = buildString {
         appendLine(systemPrompt())
         appendLine()
@@ -141,7 +143,7 @@ object AgentPrompts {
         appendLine("### 已完成子目标 ###")
         appendLine(state.completedPlan.ifEmpty { listOf("无") }.joinToString("\n"))
         appendLine()
-        AppNavigationGuides.forPackage(observation?.packageName)?.let { guide ->
+        AppNavigationGuides.forPackage(observation?.packageName, plugins)?.let { guide ->
             appendLine("### 当前应用操作要点 ###")
             appendLine(guide)
             appendLine()

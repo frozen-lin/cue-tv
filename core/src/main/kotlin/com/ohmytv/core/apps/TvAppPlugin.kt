@@ -34,6 +34,15 @@ interface TvAppPlugin {
     /** 应用操作知识，模型通过 app_guide 工具按需加载；为空表示无专属知识。 */
     val guide: String? get() = null
 
+    /**
+     * 按键导航要点。
+     *
+     * 与 [guide] 的分工：guide 是完整操作知识，由 app_guide 按需加载；
+     * navigationHints 是简短导航事实，当前前台命中本应用时自动注入执行提示，
+     * 用于界面对无障碍不可读、只能靠遥控器按键操作的应用。
+     */
+    val navigationHints: String? get() = null
+
     /** 专属工具定义；工厂在工具实例化时调用，可访问设备网关等共享依赖。 */
     fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> = emptyList()
 

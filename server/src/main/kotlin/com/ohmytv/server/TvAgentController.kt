@@ -5,6 +5,7 @@ import com.ohmytv.server.support.UnauthenticatedConnectionLimiter
 
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
+import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrSettingsRepository
@@ -150,6 +151,8 @@ class TvAgentController(
     val activeAppPlugin: TvAppPlugin? = null,
     /** 已安装可启动应用清单；为 null 时 launch_app 只能按包名启动。 */
     val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
+    /** 已安装并可用的全部插件；第一个为主插件，其余按前台应用贡献知识与工具。 */
+    val activeAppPlugins: List<ActiveAppPlugin> = emptyList(),
 ) {
     @Volatile
     var visionClient: VisionClient? = visionClient

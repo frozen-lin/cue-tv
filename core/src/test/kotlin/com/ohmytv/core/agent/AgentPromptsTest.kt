@@ -1,6 +1,7 @@
 package com.ohmytv.core.agent
 
 import com.ohmytv.core.agent.tools.AgentToolCatalog
+import com.ohmytv.core.apps.xiaodianshi.XiaoDianShiPlugin
 import com.ohmytv.core.device.LaunchableApp
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.UiNode
@@ -93,6 +94,7 @@ class AgentPromptsTest {
             ),
             mediaState = null,
             tools = AgentToolCatalog.commonSpecs,
+            plugins = listOf(XiaoDianShiPlugin()),
         )
 
         assertTrue(prompt.contains("### 当前应用操作要点 ###"))

@@ -10,31 +10,35 @@ import com.ohmytv.core.llm.LlmTool
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 按需加载激活应用的操作知识（两级渐进式披露的正文级）。
+ * 按需加载当前前台应用的操作知识（两级渐进式披露的正文级）。
  *
- * 提示词只常驻插件名称与描述，正文由模型在需要时通过本工具加载。
+ * 提示词只常驻插件名称与描述，正文由模型在需要时通过本工具加载；
+ * 多插件时按前台包名选择归属插件，避免把影视仓知识用于其他应用。
  */
 internal class AppGuideTool(
-    private val activePlugin: TvAppPlugin?,
+    private val plugins: List<TvAppPlugin>,
     private val device: DeviceGateway? = null,
 ) : AgentTool {
     override val name: String = NAME
     override val spec: LlmTool = SPEC
 
     override suspend fun execute(arguments: JsonObject, observation: Observation): AgentToolResult {
-        val plugin = activePlugin
-            ?: return AgentToolResult(
+        if (plugins.isEmpty()) {
+            return AgentToolResult(
                 toolName = NAME,
                 success = false,
                 summary = "当前没有已激活的应用插件，只能使用通用界面操作。",
             )
-        // 插件知识只适用于插件自己的应用；在前台是其他应用时返回会误导模型。
+        }
         val foreground = runCatching { device?.foregroundPackage() }.getOrNull()
-        if (foreground != null && foreground !in plugin.packageCandidates) {
+            ?: observation.packageName
+        val plugin = plugins.firstOrNull { foreground != null && foreground in it.packageCandidates }
+        if (plugin == null) {
+            val names = plugins.joinToString("、") { it.displayName }
             return AgentToolResult(
                 toolName = NAME,
                 success = true,
-                summary = "当前前台应用 $foreground 不是${plugin.displayName}，" +
+                summary = "当前前台应用 ${foreground ?: "未知"} 不在已支持的应用内（已支持：$names），" +
                     "没有专属操作指南；按通用界面观测与动作操作即可。",
             )
         }
@@ -56,7 +60,7 @@ internal class AppGuideTool(
 
         val SPEC: LlmTool = agentToolSpec(
             NAME,
-            "加载当前激活应用的专属操作指南；需要应用专属知识时调用。",
+            "加载当前前台应用的专属操作指南；需要应用专属知识时调用。",
         ) { }
     }
 }

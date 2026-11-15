@@ -58,8 +58,10 @@ class AgentLoop(
     private val visionClient: com.ohmytv.core.vision.VisionClient? = null,
     /** 可选提问门；服务端注入后 ask_user 会暂停等待回答。 */
     private val questionGate: AgentQuestionGate = UnavailableQuestionGate,
-    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
+    /** 主插件（提供检索/起播的应用）；为 null 时只有通用工具可用。 */
     private val activePlugin: TvAppPlugin? = null,
+    /** 已安装并可用的全部插件；为空时退化为只有主插件。 */
+    private val activePlugins: List<TvAppPlugin> = emptyList(),
 ) {
     /** 当前任务的执行上下文；run 结束后清空，避免跨任务串状态。 */
     private var executionContext: AgentExecutionContext? = null
@@ -154,6 +156,7 @@ class AgentLoop(
             targetPackageName,
             activePlugin?.displayName,
             installedApps,
+            activePlugins,
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
@@ -170,6 +173,7 @@ class AgentLoop(
             vision = visionClient,
             questionGate = questionGate,
             activePlugin = activePlugin,
+            activePlugins = activePlugins,
             lastPlayback = { lastPlayback },
         )
         val popupCloser = PopupCloser(device)

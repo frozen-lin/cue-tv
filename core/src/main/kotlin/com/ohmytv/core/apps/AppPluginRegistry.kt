@@ -20,14 +20,27 @@ data class ActiveAppPlugin(
 class AppPluginRegistry(
     val plugins: List<TvAppPlugin>,
 ) {
-    /** 检测已安装应用并激活对应插件；无任何插件应用时返回 null（退化为纯通用 Agent）。 */
-    fun detectActive(provider: AppPackageProvider): ActiveAppPlugin? {
-        for (plugin in plugins) {
-            for (candidate in plugin.packageCandidates) {
-                val installed = runCatching { provider.installedApp(candidate) }.getOrNull()
-                if (installed != null) {
-                    return ActiveAppPlugin(plugin, installed.packageName, installed.versionName)
-                }
+    /**
+     * 检测全部已安装的插件应用。
+     *
+     * 返回顺序与注册顺序一致；第一个即主插件（提供检索与起播的应用），
+     * 其余插件只在对应应用在前台时贡献知识与专属工具。
+     */
+    fun detectInstalled(provider: AppPackageProvider): List<ActiveAppPlugin> =
+        plugins.mapNotNull { plugin -> detectPlugin(plugin, provider) }
+
+    /** 检测主插件；没有任何插件应用时返回 null（退化为纯通用 Agent）。 */
+    fun detectActive(provider: AppPackageProvider): ActiveAppPlugin? =
+        detectInstalled(provider).firstOrNull()
+
+    private fun detectPlugin(
+        plugin: TvAppPlugin,
+        provider: AppPackageProvider,
+    ): ActiveAppPlugin? {
+        for (candidate in plugin.packageCandidates) {
+            val installed = runCatching { provider.installedApp(candidate) }.getOrNull()
+            if (installed != null) {
+                return ActiveAppPlugin(plugin, installed.packageName, installed.versionName)
             }
         }
         return null

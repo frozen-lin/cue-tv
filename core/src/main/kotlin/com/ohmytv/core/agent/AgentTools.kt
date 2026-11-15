@@ -35,8 +35,10 @@ class AgentTools(
     vision: VisionClient? = null,
     /** 可选提问门；未配置时 ask_user 返回结构化错误。 */
     questionGate: AgentQuestionGate = UnavailableQuestionGate,
-    /** 当前激活的应用插件；为 null 时只有通用工具可用。 */
+    /** 主插件（提供检索/起播的应用）；为 null 时只有通用工具可用。 */
     activePlugin: TvAppPlugin? = null,
+    /** 已安装并可用的全部插件；为空时退化为只有主插件。 */
+    activePlugins: List<TvAppPlugin> = emptyList(),
     /** 读取 AgentLoop 当前持有的最近一次起播结果。 */
     lastPlayback: () -> com.ohmytv.core.playback.PlaybackResult? = { null },
 ) {
@@ -51,6 +53,7 @@ class AgentTools(
         vision = vision,
         questionGate = questionGate,
         activePlugin = activePlugin,
+        activePlugins = activePlugins,
         lastPlayback = lastPlayback,
     )
 
@@ -59,10 +62,9 @@ class AgentTools(
     private val allSpecs: List<com.ohmytv.core.llm.LlmTool> =
         com.ohmytv.core.agent.tools.AgentToolCatalog.specsFor(context)
 
-    private val pluginSpecs: List<com.ohmytv.core.llm.LlmTool> = run {
-        val pluginNames = AgentToolCatalog.pluginToolNames(context)
-        allSpecs.filter { it.name in pluginNames }
-    }
+    /** 插件专属工具到归属插件的映射；执行前按前台应用校验。 */
+    private val pluginOwners: Map<String, TvAppPlugin> =
+        AgentToolCatalog.pluginToolOwners(context)
 
     /**
      * 当前可用的工具规格。
@@ -71,15 +73,16 @@ class AgentTools(
      * 去操作其他应用。
      */
     fun specs(observation: com.ohmytv.core.device.Observation?): List<com.ohmytv.core.llm.LlmTool> =
-        if (isPluginAppForeground(observation)) {
-            allSpecs
-        } else {
-            allSpecs - pluginSpecs.toSet()
+        allSpecs.filter { spec ->
+            val owner = pluginOwners[spec.name] ?: return@filter true
+            isPluginAppForeground(owner, observation)
         }
 
-    /** 前台包名落在插件候选内时才允许插件工具。 */
-    private fun isPluginAppForeground(observation: com.ohmytv.core.device.Observation?): Boolean {
-        val plugin = context.activePlugin ?: return true
+    /** 前台包名落在插件候选内时才允许该插件的工具。 */
+    private fun isPluginAppForeground(
+        plugin: TvAppPlugin,
+        observation: com.ohmytv.core.device.Observation?,
+    ): Boolean {
         val foreground = observation?.packageName ?: return true
         return foreground in plugin.packageCandidates
     }
@@ -93,13 +96,13 @@ class AgentTools(
         activePlugin?.dangerousSemantics.orEmpty()
 
     suspend fun execute(call: AgentToolCall, observation: Observation): AgentToolResult {
-        val pluginTool = pluginSpecs.any { it.name == call.name }
-        if (pluginTool && !isPluginAppForeground(observation)) {
+        val owner = pluginOwners[call.name]
+        if (owner != null && !isPluginAppForeground(owner, observation)) {
             return AgentToolResult(
                 toolName = call.name,
                 success = false,
-                summary = "当前前台是 ${observation.packageName}，不是" +
-                    "${context.activePlugin?.displayName ?: "插件应用"}；该工具不可用，请用通用界面操作。",
+                summary = "当前前台是 ${observation.packageName}，不是${owner.displayName}；" +
+                    "该工具不可用，请用通用界面操作。",
             )
         }
         return registry.execute(call, observation)

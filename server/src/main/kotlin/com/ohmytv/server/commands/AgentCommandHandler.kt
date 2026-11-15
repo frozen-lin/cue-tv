@@ -225,6 +225,7 @@ internal class AgentCommandHandler(
                 visionClient = controller.visionClient ?: LlmVisionClient(llm),
                 questionGate = questionGate,
                 activePlugin = controller.activeAppPlugin,
+                activePlugins = controller.activeAppPlugins.map { it.plugin },
             )
             loop.run(task)
         } catch (error: CancellationException) {

@@ -28,10 +28,10 @@ class PluginToolExposureTest {
 
     private class FakePlugin(
         override val guide: String? = "这是假应用的操作指南",
+        override val id: String = "fake",
+        override val displayName: String = "假应用",
+        override val packageCandidates: List<String> = listOf("com.fake"),
     ) : TvAppPlugin {
-        override val id: String = "fake"
-        override val displayName: String = "假应用"
-        override val packageCandidates: List<String> = listOf("com.fake")
 
         override fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> =
             listOf { AgentToolDefinition(FakePluginTool().spec) { FakePluginTool() } }
@@ -78,7 +78,9 @@ class PluginToolExposureTest {
 
     @Test
     fun `app_guide 返回激活插件的知识文档`() = runTest {
-        val registry = AgentToolRegistry.create(context(FakePlugin()))
+        val registry = AgentToolRegistry.create(
+            context(FakePlugin(), StubDevice(foregroundPackageValue = "com.fake")),
+        )
         val result = registry.execute(toolCall("app_guide"), observation())
 
         assertTrue(result.success)
@@ -127,13 +129,36 @@ class PluginToolExposureTest {
     }
 
     @Test
+    fun `app_guide 按前台应用选择对应插件的知识`() = runTest {
+        val tvbox = FakePlugin()
+        val bili = FakePlugin(
+            id = "xiaodianshi",
+            packageCandidates = listOf("com.xiaodianshi.tv.yst"),
+            displayName = "云视听小电视",
+            guide = "小电视操作指南",
+        )
+        val device = StubDevice(foregroundPackageValue = "com.xiaodianshi.tv.yst")
+        val registry = AgentToolRegistry.create(
+            AgentToolContext(
+                device = device,
+                activePlugin = tvbox,
+                activePlugins = listOf(tvbox, bili),
+            ),
+        )
+
+        val result = registry.execute(toolCall("app_guide"), observation())
+
+        assertEquals("小电视操作指南", result.summary)
+    }
+
+    @Test
     fun `app_guide 在前台是其他应用时返回通用说明`() = runTest {
         val device = StubDevice(foregroundPackageValue = "com.other.app")
         val registry = AgentToolRegistry.create(context(FakePlugin(), device))
         val result = registry.execute(toolCall("app_guide"), observation())
 
         assertTrue(result.success)
-        assertTrue(result.summary.contains("不是假应用"))
+        assertTrue(result.summary.contains("不在已支持的应用内"))
         assertTrue(result.summary.contains("通用界面"))
     }
 

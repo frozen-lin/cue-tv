@@ -28,7 +28,9 @@ import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.ktcp.KtcpPlugin
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
+import com.ohmytv.core.apps.xiaodianshi.XiaoDianShiPlugin
 import com.ohmytv.core.apps.tvbox.search.DefaultSearchBaseUrlProvider
 import com.ohmytv.core.apps.tvbox.search.RemoteThenUiSearchGateway
 import com.ohmytv.core.apps.tvbox.search.SearchUiFallback
@@ -206,6 +208,7 @@ object TvAgentRuntime {
                 taskCache = buildTaskCache(appContext, currentConfig),
                 auditLogger = auditLogger,
                 activePlugin = target.activePlugin,
+                activePlugins = target.activePlugins,
             )
             monitorRef = monitor
             // 读取生效档案并异步启用 Agent；主线程不接触 Keystore。
@@ -268,10 +271,13 @@ object TvAgentRuntime {
      * 包名检测只做 PackageManager 查询；版本号直接取检测结果，不再重复查询。
      */
     private fun buildTargetConfig(appContext: Context): TargetConfig {
-        val pluginRegistry = AppPluginRegistry(listOf(TvBoxPlugin()))
-        val activePlugin = runCatching {
-            pluginRegistry.detectActive(AndroidAppPackageProvider(appContext.packageManager))
-        }.getOrNull()
+        val pluginRegistry = AppPluginRegistry(
+            listOf(TvBoxPlugin(), XiaoDianShiPlugin(), KtcpPlugin()),
+        )
+        val installedPlugins = runCatching {
+            pluginRegistry.detectInstalled(AndroidAppPackageProvider(appContext.packageManager))
+        }.getOrDefault(emptyList())
+        val activePlugin = installedPlugins.firstOrNull()
         activePluginRef = activePlugin
         return TargetConfig(
             config = TvAgentConfig(
@@ -280,6 +286,7 @@ object TvAgentRuntime {
                 protectedPackageName = appContext.packageName,
             ),
             activePlugin = activePlugin,
+            activePlugins = installedPlugins,
         )
     }
 
@@ -418,6 +425,7 @@ object TvAgentRuntime {
         taskCache: TaskCache?,
         auditLogger: AuditLogger,
         activePlugin: ActiveAppPlugin?,
+        activePlugins: List<ActiveAppPlugin> = listOfNotNull(activePlugin),
     ): TvAgentController = TvAgentController(
         clock = RealClock(),
         config = config,
@@ -447,6 +455,7 @@ object TvAgentRuntime {
         auditLogger = auditLogger,
         visionClient = visionClientRef,
         activeAppPlugin = activePlugin?.plugin,
+        activeAppPlugins = activePlugins,
         installedApps = AndroidInstalledAppsProvider(
             context = appContext,
             excludedPackages = config.deniedLaunchPackages + listOfNotNull(config.protectedPackageName),
@@ -530,6 +539,7 @@ object TvAgentRuntime {
     private data class TargetConfig(
         val config: TvAgentConfig,
         val activePlugin: ActiveAppPlugin?,
+        val activePlugins: List<ActiveAppPlugin> = emptyList(),
     )
 
     /** 复合设备通道与配套的无障碍授权器。 */
