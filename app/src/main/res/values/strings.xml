@@ -25,6 +25,14 @@
     <string name="paired_devices_row_format">%1$s · 配对时间 %2$s</string>
     <string name="paired_devices_remove">移除</string>
     <string name="paired_devices_evicted_format">已自动移除最久未连接的「%1$s」</string>
+    <string name="paired_devices_manage_empty">已配对设备 · 暂无</string>
+    <string name="paired_devices_manage_format">已配对设备 %1$d 台 · %2$s 配对 %3$s</string>
+    <string name="paired_devices_manage_hint">查看与移除</string>
+    <string name="paired_devices_back">返回</string>
+    <string name="paired_devices_remove_title">移除设备</string>
+    <string name="paired_devices_remove_message">确定移除「%1$s」吗？这台手机需要重新扫码。</string>
+    <string name="paired_devices_remove_confirm">移除</string>
+    <string name="paired_devices_remove_cancel">取消</string>
     <string name="notification_channel_name">Cue 服务</string>
     <string name="notification_channel_description">在局域网内提供手机配对与文字控制服务</string>
     <string name="notification_title">Cue</string>
