@@ -216,6 +216,9 @@ class MainActivity : Activity() {
     }
 
     private fun applyPipAppearance(inPip: Boolean) {
+        // 窗口 alpha 由 WindowManager 在合成层生效，无需等待 View 重绘；
+        // 这样即使进入画中画前 Surface 还没来得及重绘，也不会残留二维码页的圆角边框。
+        window.attributes = window.attributes.apply { alpha = if (inPip) 0.01f else 1f }
         contentRoot?.visibility = if (inPip) View.INVISIBLE else View.VISIBLE
         contentRoot?.setBackgroundColor(if (inPip) Color.TRANSPARENT else TvDesignTokens.ground)
         window.decorView.setBackgroundColor(if (inPip) Color.TRANSPARENT else TvDesignTokens.ground)
