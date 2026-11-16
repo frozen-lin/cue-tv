@@ -34,3 +34,9 @@
 - 行文案改为「设备名 · 配对时间 MM-dd HH:mm」：`PairedDevice` 只有 `pairedAtMillis` 一个时间戳，没有「最近连接时间」可用，所以明确按配对时间措辞，不把配对时间说成最近连接。列表仍按 `lastConnectedSeq` 倒序，「最近连接」的信息由排序体现；要给 `PairedDevice` 加最近连接时间戳需改动 01 的存储快照格式，不在收尾范围内。
 - 电视主页新增本地取消入口（`MainActivity` 的「取消任务」按钮）：只在设备级任务槽被占用时出现，走与手机端相同的 `TvAgentController.cancelActiveDeviceTask(canceller = null)`，审计写「电视本地取消」；入口可见性由纯函数 `buildLocalCancelEntry`（`server/.../DeviceTask.kt`）推导，`LocalCancelEntryTest` 与 `TvAgentControllerTest` 覆盖。
 
+### 2026-11-16（真机补验）
+
+- 两台实体手机配对后主页确实出现两行；逐个点「移除」后两行消失、列表回空态，审计有两条 `device_removed`，被移除手机显示「本机已被电视移除，请重新扫码」。
+- 第 11 台淘汰用配对接口脚本触发（非 11 部实体手机）：审计记录「设备数量超出上限」，主页出现「已自动移除最久未连接的『X』」；再配第 12 台时被淘汰设备的旧凭据连 `/ws` 得到 4401。
+- 仍未做：画中画窗口内设备列表与二维码的视觉核对；11 部实体手机逐个扫码。
+
