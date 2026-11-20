@@ -516,6 +516,30 @@ class AgentToolsTest {
     }
 
     @Test
+    fun `play 失败时把起播建议一并写入摘要`() = runTest {
+        val runner = com.ohmytv.core.playback.PlaybackRunner { _, _ ->
+            com.ohmytv.core.playback.PlaybackResult(
+                success = false,
+                step = com.ohmytv.core.playback.PlaybackStep.SEARCHING,
+                error = "当前来源需要开通会员",
+                suggestion = "请指定其他应用。",
+            )
+        }
+        val result = AgentTools(
+            device = StubDevice(),
+            playback = runner,
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+        ).execute(
+            toolCall("play", arguments("keyword" to stringArg("庆余年"))),
+            page,
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.summary.contains("当前来源需要开通会员"))
+        assertTrue(result.summary.contains("请指定其他应用"))
+    }
+
+    @Test
     fun `play 剧集非法时失败`() = runTest {
         val result = tools().execute(
             toolCall("play", arguments("keyword" to stringArg("庆余年"), "episode" to intArg(0))),

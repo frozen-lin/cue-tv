@@ -21,6 +21,9 @@ interface TvAppPlugin {
     /** 显示名，注入提示词与状态页，例如「影视仓」。 */
     val displayName: String
 
+    /** 受控别名；任务文本只按显示名与这里的别名识别显式应用。 */
+    val aliases: List<String> get() = emptyList()
+
     /** 包名候选，按优先级排列；命中任一即视为该应用已安装。 */
     val packageCandidates: List<String>
 

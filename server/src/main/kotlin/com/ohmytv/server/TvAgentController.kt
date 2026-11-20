@@ -6,6 +6,8 @@ import com.ohmytv.server.support.UnauthenticatedConnectionLimiter
 import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
 import com.ohmytv.core.apps.ActiveAppPlugin
+import com.ohmytv.core.apps.DefaultAppStore
+import com.ohmytv.core.apps.TargetAppResolver
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrSettingsRepository
@@ -180,6 +182,10 @@ class TvAgentController(
     val installedApps: InstalledAppsProvider = EmptyInstalledAppsProvider,
     /** 已安装并可用的全部插件；第一个为主插件，其余按前台应用贡献知识与工具。 */
     val activeAppPlugins: List<ActiveAppPlugin> = emptyList(),
+    /** 默认应用选择；TV 全局一份，不进入配置档案。 */
+    val defaultAppStore: DefaultAppStore = DefaultAppStore.InMemory(),
+    /** 按插件 id 索引的确定性起播编排；没有编排能力的插件不在表里。 */
+    val playbackOrchestratorsByPluginId: Map<String, PlaybackOrchestratorPort> = emptyMap(),
     /**
      * 服务级作用域：Agent 与播放任务挂在这里，不随连接销毁。
      *
@@ -198,6 +204,42 @@ class TvAgentController(
     @Volatile
     var llmClient: LlmClient? = llmClient
         private set
+
+    private val targetAppResolver = TargetAppResolver()
+
+    /** 无显式插件列表时退化为单个主插件，兼容未注入检测结果的宿主。 */
+    private val installedPlugins: List<ActiveAppPlugin>
+        get() = activeAppPlugins.ifEmpty {
+            listOfNotNull(
+                activeAppPlugin?.let { ActiveAppPlugin(it, config.targetPackageName, targetAppVersion) },
+            )
+        }
+
+    /** 当前检测到的已安装插件；没有显式列表时退化为单个主插件。 */
+    fun installedAppPlugins(): List<ActiveAppPlugin> = installedPlugins
+
+    /** 当前默认应用及其实际回退目标；选择值未安装时仍保留在选择里。 */
+    fun defaultAppResolution() = targetAppResolver.resolveDefault(
+        installedPlugins,
+        defaultAppStore.load(),
+    )
+
+    /** 保存已安装插件为默认应用；未安装时拒绝，避免写入无法使用的选择。 */
+    fun saveDefaultApp(pluginId: String) = pluginId.trim()
+        .takeIf { id -> id.isNotEmpty() && installedPlugins.any { it.plugin.id == id } }
+        ?.let { id ->
+            defaultAppStore.save(id)
+            defaultAppResolution()
+        }
+
+    /** 网页播放按当前目标应用取编排端口；没有编排能力的插件返回 null。 */
+    fun orchestratorFor(pluginId: String?): PlaybackOrchestratorPort? =
+        if (pluginId == null) {
+            playbackOrchestratorPort
+        } else {
+            playbackOrchestratorsByPluginId[pluginId]
+                ?: playbackOrchestratorPort.takeIf { installedPlugins.firstOrNull()?.plugin?.id == pluginId }
+        }
 
     /** Agent 使用的高层起播入口。 */
     val playbackRunner: PlaybackRunner? = playbackRunner

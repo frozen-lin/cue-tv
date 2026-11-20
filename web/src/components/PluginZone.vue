@@ -89,6 +89,8 @@ function submitSearch() {
       />
     </div>
 
+    <p class="mt-1 text-[12px] text-faint">当前默认应用：{{ activePlugin.displayName }}</p>
+
     <ul v-if="badges.length" class="mt-3 flex flex-wrap gap-1.5">
       <li
         v-for="badge in badges"

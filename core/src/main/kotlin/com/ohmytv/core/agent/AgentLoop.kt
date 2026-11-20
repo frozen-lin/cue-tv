@@ -5,6 +5,8 @@ import com.ohmytv.core.audit.AuditEventType
 import com.ohmytv.core.audit.AuditLogger
 import com.ohmytv.core.audit.AuditPath
 import com.ohmytv.core.audit.NoopAuditLogger
+import com.ohmytv.core.apps.ActiveAppPlugin
+import com.ohmytv.core.apps.TargetAppResolver
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.cache.NoOpTaskCache
 import com.ohmytv.core.cache.TaskCache
@@ -62,6 +64,11 @@ class AgentLoop(
     private val activePlugin: TvAppPlugin? = null,
     /** 已安装并可用的全部插件；为空时退化为只有主插件。 */
     private val activePlugins: List<TvAppPlugin> = emptyList(),
+    /** 默认应用标识；由设备级偏好注入，不随单部手机变化。 */
+    private val defaultAppId: String? = null,
+    /** 当前已安装插件；为空时保留装配期注入的目标应用，兼容无插件宿主。 */
+    private val installedAppPlugins: List<ActiveAppPlugin> = emptyList(),
+    private val targetAppResolver: TargetAppResolver = TargetAppResolver(),
 ) {
     /** 当前任务的执行上下文；run 结束后清空，避免跨任务串状态。 */
     private var executionContext: AgentExecutionContext? = null
@@ -150,13 +157,22 @@ class AgentLoop(
         val deadline = startedAt + limits.totalTimeoutMs
         val memory = AgentMemory(limits)
         val planner = AgentPlanner(llm, limits, limits.plannerEnabled)
+        val targetApp = targetAppResolver.resolve(task.instruction, installedAppPlugins, defaultAppId)
+        val effectiveTargetPackage = targetApp.targetPackageName ?: targetPackageName
+        val effectivePlugin = targetApp.targetPlugin?.plugin ?: activePlugin
+        val effectivePlugins = if (installedAppPlugins.isNotEmpty() && activePlugins.isEmpty()) {
+            listOfNotNull(effectivePlugin)
+        } else {
+            activePlugins
+        }
+        val effectiveVersion = targetApp.targetPlugin?.versionName ?: targetAppVersion
         val executor = AgentExecutor(
             llm,
             limits,
-            targetPackageName,
-            activePlugin?.displayName,
+            effectiveTargetPackage,
+            effectivePlugin?.displayName,
             installedApps,
-            activePlugins,
+            effectivePlugins,
         )
         val reflector = AgentReflector(llm, limits, limits.llmReflectionEnabled)
         val notetaker = AgentNotetaker(llm, limits, limits.notetakerEnabled)
@@ -172,8 +188,8 @@ class AgentLoop(
             isActive = { !isCancelled() },
             vision = visionClient,
             questionGate = questionGate,
-            activePlugin = activePlugin,
-            activePlugins = activePlugins,
+            activePlugin = effectivePlugin,
+            activePlugins = effectivePlugins,
             lastPlayback = { lastPlayback },
         )
         val popupCloser = PopupCloser(device)
@@ -212,8 +228,9 @@ class AgentLoop(
                 context.environment = UiFingerprint.environment(
                     observation = initial,
                     screenSize = status.screenSize,
-                    targetPackageName = targetPackageName ?: initial.packageName,
-                    targetAppVersion = targetAppVersion,
+                    targetPackageName = effectiveTargetPackage ?: initial.packageName,
+                    targetAppVersion = effectiveVersion,
+                    pluginId = effectivePlugin?.id,
                 )
             }
         }

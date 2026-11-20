@@ -45,10 +45,14 @@ internal class PlaybackStartOperation(
         // 换源复用同一起播编排，触发其黑屏/VIP 换源逻辑；当前来源仍可用时不保证切换。
         val result = runner.play(request, context.isActive)
         if (!result.success) {
+            val detail = listOfNotNull(result.error, result.suggestion)
+                .distinct()
+                .joinToString(" ")
+                .ifBlank { "播放失败" }
             return AgentToolResult(
                 toolName = toolName,
                 success = false,
-                summary = redact(result.error ?: "播放失败"),
+                summary = redact(detail),
                 mediaState = result.mediaState,
                 playback = result,
             )

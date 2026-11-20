@@ -1,10 +1,14 @@
 package com.ohmytv.server
 
+import com.ohmytv.core.apps.ActiveAppPlugin
+import com.ohmytv.core.apps.TargetAppResolution
+import com.ohmytv.core.apps.qigua.QiguaPlugin
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.PlaybackState
 import com.ohmytv.core.playback.PlaybackConfig
+import com.ohmytv.core.playback.PlaybackErrorCode
 import com.ohmytv.core.apps.tvbox.playback.PlaybackOrchestrator
 import com.ohmytv.core.search.SearchCard
 import com.ohmytv.core.search.SearchOutcome
@@ -14,6 +18,7 @@ import com.ohmytv.protocol.DeviceLimits
 import com.ohmytv.protocol.PlaybackActionNames
 import com.ohmytv.protocol.ProtocolJson
 import com.ohmytv.protocol.ServerMessage
+import com.ohmytv.server.commands.PlaybackCommandHandler
 import com.ohmytv.testkit.DeviceAction
 import com.ohmytv.testkit.DeviceScript
 import com.ohmytv.testkit.FakeClock
@@ -29,6 +34,7 @@ import io.ktor.websocket.close
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -39,6 +45,37 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PlaybackCommandTest {
+
+    @Test
+    fun `默认应用没有起播编排时返回结构化错误并提示指定其他应用`() = runTest {
+        val handler = PlaybackCommandHandler(
+            orchestrator = null,
+            device = FakeDeviceGateway(),
+            config = TvAgentConfig(),
+            orchestratorProvider = { null },
+            defaultAppResolution = {
+                TargetAppResolution(
+                    targetPlugin = ActiveAppPlugin(
+                        QiguaPlugin(),
+                        "com.gitvdemo.video",
+                        "12.0",
+                    ),
+                    defaultAppId = "qigua",
+                    defaultAppInstalled = true,
+                )
+            },
+        )
+
+        val result = handler.play(
+            message = ClientMessage.Play(keyword = "庆余年"),
+            cachedSearch = null,
+            onProgress = {},
+        )
+
+        assertFalse(result.success)
+        assertEquals(PlaybackErrorCode.DEVICE_UNAVAILABLE, result.errorCode)
+        assertTrue(result.suggestion.orEmpty().contains("请指定其他应用"))
+    }
 
     @Test
     fun `播放和播放控制消息可以完成协议往返`() {

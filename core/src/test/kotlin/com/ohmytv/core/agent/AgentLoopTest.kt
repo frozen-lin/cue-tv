@@ -553,6 +553,41 @@ class AgentLoopTest {
         assertEquals(3, result.episode)
     }
 
+    @Test
+    fun `任务解析出的目标应用覆盖装配期插件`() = runTest {
+        val device = StubDevice(observation = home)
+        device.enqueueObservations(searchPage)
+        val llm = QueueLlm(
+            toolResponse("finish", """{"success":true,"summary":"已在芒果TV完成"}"""),
+        )
+        val loop = AgentLoop(
+            device = device,
+            llm = llm,
+            clock = TestClock(),
+            targetPackageName = "com.huawei.himovceie",
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+            activePlugins = listOf(
+                com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+                com.ohmytv.core.apps.mgtv.MgtvPlugin(),
+            ),
+            defaultAppId = "mgtv",
+            installedAppPlugins = listOf(
+                com.ohmytv.core.apps.ActiveAppPlugin(
+                    com.ohmytv.core.apps.mgtv.MgtvPlugin(),
+                    "com.hunantv.license",
+                    "9.0",
+                ),
+            ),
+        )
+
+        val result = loop.run(task(instruction = "播放庆余年"))
+
+        assertTrue(result.success)
+        val prompt = llm.requests.first().messages.last().content.orEmpty()
+        assertTrue(prompt.contains("芒果TV：com.hunantv.license"))
+        assertFalse(prompt.contains("影视仓：com.huawei.himovceie"))
+    }
+
     private suspend fun run(
         device: StubDevice,
         responses: List<LlmResponse>,

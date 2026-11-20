@@ -21,6 +21,7 @@ import com.ohmytv.agent.settings.AndroidKeystoreSettingsCipher
 import com.ohmytv.agent.settings.EncryptedPairedDeviceStore
 import com.ohmytv.agent.settings.EncryptedProfileRepository
 import com.ohmytv.agent.settings.SharedPreferencesAsrStore
+import com.ohmytv.agent.settings.SharedPreferencesDefaultAppStore
 import com.ohmytv.agent.settings.SharedPreferencesProfileStore
 import com.ohmytv.agent.shizuku.AndroidVolumeReader
 import com.ohmytv.agent.shizuku.BitmapBlackScreenDetector
@@ -28,7 +29,8 @@ import com.ohmytv.agent.shizuku.ShizukuShellRunner
 import com.ohmytv.agent.shizuku.ShizukuStatusMonitor
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
-import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.DefaultAppStore
+import com.ohmytv.core.apps.TargetAppResolver
 import com.ohmytv.core.apps.ktcp.KtcpPlugin
 import com.ohmytv.core.apps.mgtv.MgtvPlugin
 import com.ohmytv.core.apps.qigua.QiguaPlugin
@@ -173,8 +175,10 @@ object TvAgentRuntime {
                 store = SharedPreferencesAsrStore(prefs),
                 cipher = AndroidKeystoreSettingsCipher(ASR_KEY_ALIAS),
             )
+            // 默认应用是 TV 全局一份的本地偏好，与生效档案和语音识别配置互不干扰。
+            val defaultAppStore: DefaultAppStore = SharedPreferencesDefaultAppStore(prefs)
             // 插件注册表是目标应用身份检测的唯一入口：命中即激活，未命中显式降级为无目标应用。
-            val target = buildTargetConfig(appContext)
+            val target = buildTargetConfig(appContext, defaultAppStore)
             val currentConfig = target.config
             configRef = currentConfig
             // 字段级脱敏模式由激活插件贡献，进程内只需安装一次。
@@ -191,7 +195,8 @@ object TvAgentRuntime {
             val playback = buildSearchAndPlayback(
                 currentConfig,
                 gateways.composite,
-                target.activePlugin?.plugin,
+                target.activePlugin,
+                target.activePlugins,
             )
             val statusProvider = buildStatusProvider(repository, monitor, keepAliveStrategy)
             statusProviderRef = statusProvider
@@ -214,6 +219,8 @@ object TvAgentRuntime {
                 auditLogger = auditLogger,
                 activePlugin = target.activePlugin,
                 activePlugins = target.activePlugins,
+                defaultAppStore = defaultAppStore,
+                playbackOrchestrators = playback.orchestrators,
             )
             monitorRef = monitor
             // 已配对设备列表要解密凭据摘要，放到启动协程里读，主线程不接触 Keystore。
@@ -279,14 +286,25 @@ object TvAgentRuntime {
      *
      * 包名检测只做 PackageManager 查询；版本号直接取检测结果，不再重复查询。
      */
-    private fun buildTargetConfig(appContext: Context): TargetConfig {
+    private fun buildTargetConfig(
+        appContext: Context,
+        defaultAppStore: DefaultAppStore,
+    ): TargetConfig {
         val pluginRegistry = AppPluginRegistry(
             listOf(TvBoxPlugin(), XiaoDianShiPlugin(), KtcpPlugin(), QiguaPlugin(), MgtvPlugin()),
         )
         val installedPlugins = runCatching {
             pluginRegistry.detectInstalled(AndroidAppPackageProvider(appContext.packageManager))
         }.getOrDefault(emptyList())
-        val activePlugin = installedPlugins.firstOrNull()
+        val resolution = TargetAppResolver().resolveDefault(
+            installedPlugins,
+            defaultAppStore.load(),
+        )
+        // 首次由注册顺位决定，之后沿用用户选择；未安装的选择保留在偏好中，只回退运行目标。
+        if (defaultAppStore.load() == null && resolution.targetPlugin != null) {
+            resolution.defaultAppId?.let(defaultAppStore::save)
+        }
+        val activePlugin = resolution.targetPlugin
         activePluginRef = activePlugin
         return TargetConfig(
             config = TvAgentConfig(
@@ -366,30 +384,51 @@ object TvAgentRuntime {
     private fun buildSearchAndPlayback(
         config: TvAgentConfig,
         device: DeviceGateway,
-        activePlugin: TvAppPlugin?,
+        activePlugin: ActiveAppPlugin?,
+        installedPlugins: List<ActiveAppPlugin>,
     ): SearchAndPlayback {
-        val searchGateway = RemoteThenUiSearchGateway(
-            transport = HttpUrlConnectionSearchTransport(),
-            baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
-                NetworkAddress.findLanIpv4()
-            },
-            // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
-            deviceGateway = device,
-            uiSearch = SearchUiFallback(device, config.targetPackageName),
-        )
-        val dependencies = PlaybackDependencies(
-            device = device,
-            searchGateway = searchGateway,
-            clock = RealClock(),
-            targetPackageName = config.targetPackageName,
-        )
-        // 播放编排端口由激活插件提供；未激活或插件无播放能力时为 null。
-        val orchestrator = activePlugin?.playbackOrchestratorPort(dependencies)
+        val searchGateway = buildSearchGateway(config, device, config.targetPackageName)
+        // 每个插件用自己的包名与搜索端口构造编排；没有编排能力的插件不进入映射。
+        val orchestrators = installedPlugins.mapNotNull { installed ->
+            val pluginConfig = config.copy(
+                targetPackageName = installed.packageName,
+                remoteSearchPort = installed.plugin.searchPort ?: 0,
+            )
+            val gateway = if (installed == activePlugin) {
+                searchGateway
+            } else {
+                buildSearchGateway(pluginConfig, device, installed.packageName)
+            }
+            val dependencies = PlaybackDependencies(
+                device = device,
+                searchGateway = gateway,
+                clock = RealClock(),
+                targetPackageName = installed.packageName,
+            )
+            installed.plugin.playbackOrchestratorPort(dependencies)
+                ?.let { installed.plugin.id to it }
+        }.toMap()
         return SearchAndPlayback(
             searchGateway = searchGateway,
-            orchestrator = orchestrator,
+            // 未检测到目标应用或该插件无编排能力时保持 null，网页给出明确错误。
+            orchestrator = activePlugin?.plugin?.id?.let(orchestrators::get),
+            orchestrators = orchestrators,
         )
     }
+
+    private fun buildSearchGateway(
+        config: TvAgentConfig,
+        device: DeviceGateway,
+        targetPackageName: String,
+    ): RemoteThenUiSearchGateway = RemoteThenUiSearchGateway(
+        transport = HttpUrlConnectionSearchTransport(),
+        baseUrlProvider = DefaultSearchBaseUrlProvider(config.remoteSearchPort) {
+            NetworkAddress.findLanIpv4()
+        },
+        // 搜索观测与 UI 回退都走复合通道；观测优先无障碍，动作仍由 Shizuku 承担。
+        deviceGateway = device,
+        uiSearch = SearchUiFallback(device, targetPackageName),
+    )
 
     /** 状态快照提供者；复用初始化时的检测结果，避免每次快照重复查询包管理器。 */
     private fun buildStatusProvider(
@@ -436,6 +475,8 @@ object TvAgentRuntime {
         auditLogger: AuditLogger,
         activePlugin: ActiveAppPlugin?,
         activePlugins: List<ActiveAppPlugin> = listOfNotNull(activePlugin),
+        defaultAppStore: DefaultAppStore,
+        playbackOrchestrators: Map<String, PlaybackOrchestratorPort> = emptyMap(),
     ): TvAgentController = TvAgentController(
         clock = RealClock(),
         config = config,
@@ -467,6 +508,8 @@ object TvAgentRuntime {
         visionClient = visionClientRef,
         activeAppPlugin = activePlugin?.plugin,
         activeAppPlugins = activePlugins,
+        defaultAppStore = defaultAppStore,
+        playbackOrchestratorsByPluginId = playbackOrchestrators,
         installedApps = AndroidInstalledAppsProvider(
             context = appContext,
             excludedPackages = config.deniedLaunchPackages + listOfNotNull(config.protectedPackageName),
@@ -560,9 +603,10 @@ object TvAgentRuntime {
         val accessibilityEnabler: AccessibilityEnabler,
     )
 
-    /** 搜索网关与播放编排端口的配对结果。 */
+    /** 搜索网关与按插件索引的播放编排端口。 */
     private data class SearchAndPlayback(
         val searchGateway: RemoteThenUiSearchGateway,
         val orchestrator: PlaybackOrchestratorPort?,
+        val orchestrators: Map<String, PlaybackOrchestratorPort> = emptyMap(),
     )
 }

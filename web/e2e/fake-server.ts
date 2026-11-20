@@ -41,6 +41,13 @@ export interface FakeServerOptions {
   pluginResponse?: () => Record<string, unknown>
   /** /api/plugin 的 HTTP 状态码，用于模拟接口尚未部署。 */
   pluginStatus?: number
+  /** 默认应用候选项；默认返回影视仓与芒果TV。 */
+  installedPlugins?: Array<Record<string, unknown>>
+  defaultAppId?: string
+  defaultAppWarning?: string | null
+  /** 让默认应用保存请求返回指定状态码，用于验证失败提示。 */
+  defaultAppSaveStatus?: number
+  defaultAppSaveError?: string
   /** 让配对接口返回指定状态码，用于验证 400/403/429 提示。 */
   pairStatus?: number
   pairError?: string
@@ -51,6 +58,7 @@ export interface FakeServer {
   profiles: () => FakeProfile[]
   asr: () => AsrState
   paired: () => PairedDevice | null
+  defaultAppId: () => string | null
 }
 
 const DEFAULT_MODELS = ['deepseek-v4-pro', 'deepseek-reasoner', 'qwen2.5:7b']
@@ -76,14 +84,26 @@ const STATUS_BODY: RuntimeStatusDto = {
 }
 
 /** 激活插件能力声明，与后端契约一致。 */
+const TVBOX = {
+  id: 'tvbox',
+  displayName: '影视仓',
+  icon: 'tv',
+  capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
+}
+
+const MGTV = {
+  id: 'mgtv',
+  displayName: '芒果TV',
+  icon: 'tv',
+  capabilities: ['search', 'playback', 'launchApp'],
+}
+
 const ACTIVE_PLUGIN = {
   active: true,
-  plugin: {
-    id: 'tvbox',
-    displayName: '影视仓',
-    icon: 'tv',
-    capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
-  },
+  plugin: TVBOX,
+  installedPlugins: [TVBOX, MGTV],
+  defaultAppId: 'tvbox',
+  defaultAppWarning: null,
 }
 
 export function sampleProfile(overrides: Partial<FakeProfile> = {}): FakeProfile {
@@ -115,13 +135,31 @@ export async function installFakeServer(
   let sequence = 0
   let asr: AsrState = { provider: 'tencent', hasSecretId: false, hasSecretKey: false }
   let paired: PairedDevice | null = null
+  let currentDefaultAppId: string = options.defaultAppId ?? 'tvbox'
   const requests: RecordedRequest[] = []
+  const installedPlugins = options.installedPlugins ?? ACTIVE_PLUGIN.installedPlugins
+
+  const pluginBody = (): Record<string, unknown> => {
+    const plugin = installedPlugins.find(
+      (candidate) => candidate.id === currentDefaultAppId,
+    ) ?? null
+    const fallback: Record<string, unknown> = {
+      active: plugin !== null,
+      plugin,
+      installedPlugins,
+      defaultAppId: currentDefaultAppId,
+      defaultAppWarning: options.defaultAppWarning ?? null,
+    }
+    const overridden = options.pluginResponse?.()
+    return overridden ? { ...fallback, ...overridden } : fallback
+  }
 
   const server: FakeServer = {
     requests,
     profiles: () => profiles.map((profile) => ({ ...profile })),
     asr: () => ({ ...asr }),
     paired: () => (paired ? { ...paired } : null),
+    defaultAppId: () => currentDefaultAppId,
   }
 
   await page.route('**/api/**', async (route) => {
@@ -155,8 +193,23 @@ export async function installFakeServer(
     }
 
     if (path === '/api/plugin' && method === 'GET') {
-      const body = options.pluginResponse?.() ?? ACTIVE_PLUGIN
-      return json(route, body, options.pluginStatus ?? 200)
+      return json(route, pluginBody(), options.pluginStatus ?? 200)
+    }
+
+    if (path === '/api/plugin/default-app' && method === 'PUT') {
+      if (options.defaultAppSaveStatus) {
+        return json(
+          route,
+          { error: options.defaultAppSaveError ?? '保存默认应用失败' },
+          options.defaultAppSaveStatus,
+        )
+      }
+      const pluginId = String(body?.pluginId ?? '').trim()
+      if (!installedPlugins.some((candidate) => candidate.id === pluginId)) {
+        return json(route, { error: '所选应用未安装，无法设为默认应用' }, 400)
+      }
+      currentDefaultAppId = pluginId
+      return json(route, pluginBody())
     }
 
     if (path === '/api/accessibility/enable' && method === 'POST') {

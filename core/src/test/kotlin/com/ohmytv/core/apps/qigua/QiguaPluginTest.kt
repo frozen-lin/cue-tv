@@ -27,6 +27,7 @@ class QiguaPluginTest {
         val plugin = QiguaPlugin()
         assertEquals("qigua", plugin.id)
         assertEquals("银河奇异果", plugin.displayName)
+        assertEquals(listOf("爱奇艺"), plugin.aliases)
         assertEquals(listOf("com.gitvdemo.video"), plugin.packageCandidates)
         assertEquals(null, plugin.searchPort)
         assertEquals("tv", plugin.icon)
