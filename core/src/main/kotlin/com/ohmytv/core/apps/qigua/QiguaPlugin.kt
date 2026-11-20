@@ -20,6 +20,7 @@ import com.ohmytv.core.device.SensitiveFieldPatterns
 class QiguaPlugin : TvAppPlugin {
     override val id: String = "qigua"
     override val displayName: String = "银河奇异果"
+    override val aliases: List<String> = listOf("爱奇艺")
     override val packageCandidates: List<String> = PACKAGE_CANDIDATES
     override val icon: String = ICON
 

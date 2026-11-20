@@ -399,6 +399,45 @@ class AgentLoopCacheTest {
         assertEquals(AgentExecutionPath.SLOW_PATH, result.path)
     }
 
+    @Test
+    fun `快路径缓存环境携带任务解析出的插件标识`() = runTest {
+        val (cache, store) = createCache()
+        val device = StubDevice(
+            observation = home.copy(packageName = "com.hunantv.license"),
+        )
+        device.enqueueObservations(home, searchPage)
+        val loop = AgentLoop(
+            device = device,
+            llm = QueueLlm(
+                toolResponse(
+                    "launch_app",
+                    """{"packageName":"com.hunantv.license"}""",
+                ),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            ),
+            clock = TestClock(),
+            targetPackageName = "com.huawei.himovceie",
+            taskCache = cache,
+            targetAppVersion = null,
+            activePlugin = com.ohmytv.core.apps.tvbox.TvBoxPlugin(),
+            defaultAppId = "mgtv",
+            installedAppPlugins = listOf(
+                com.ohmytv.core.apps.ActiveAppPlugin(
+                    com.ohmytv.core.apps.mgtv.MgtvPlugin(),
+                    "com.hunantv.license",
+                    "9.0",
+                ),
+            ),
+        )
+
+        val result = loop.run(task(instruction = "播放庆余年"))
+
+        assertTrue(result.success)
+        val entry = store.all().single()
+        assertEquals("mgtv", entry.pluginId)
+        assertEquals("com.hunantv.license", entry.targetPackageName)
+    }
+
     private suspend fun run(
         device: StubDevice,
         llm: LlmClient,
