@@ -5,7 +5,10 @@ import com.ohmytv.core.apps.DefaultAppStore
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.apps.mgtv.MgtvPlugin
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
+import com.ohmytv.core.apps.xiaodianshi.XiaoDianShiPlugin
 import com.ohmytv.server.support.routeJson
+import com.ohmytv.testkit.DeviceAction
+import com.ohmytv.testkit.FakeDeviceGateway
 import com.ohmytv.testkit.FakeClock
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -20,6 +23,7 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -216,6 +220,92 @@ class PluginRoutesTest {
         assertTrue(
             body["defaultAppWarning"]?.jsonPrimitive?.content?.contains("未安装") == true,
         )
+    }
+
+    @Test
+    fun `状态接口下发全量插件并标记安装与可起播状态`() = testApplication {
+        val controller = TvAgentController(
+            clock = FakeClock(),
+            config = TvAgentConfig(),
+            allAppPluginsProvider = {
+                listOf(TvBoxPlugin(), XiaoDianShiPlugin(), MgtvPlugin())
+            },
+            activeAppPlugins = listOf(
+                ActiveAppPlugin(TvBoxPlugin(), "com.huawei.himovceie", "5.0"),
+                ActiveAppPlugin(MgtvPlugin(), "com.hunantv.license", "9.0"),
+            ),
+        )
+        application { installTvAgent(controller = controller) }
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = pairingClient().get("/api/plugin") {
+            header(HttpHeaders.Cookie, "tv_session=$cookie")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        val all = requireNotNull(body["allPlugins"]).jsonArray
+        assertEquals(3, all.size)
+        val byId = all.associateBy { it.jsonObject["id"]!!.jsonPrimitive.content }
+        val tvbox = requireNotNull(byId["tvbox"]).jsonObject
+        assertEquals(true, tvbox["installed"]?.jsonPrimitive?.boolean)
+        assertEquals(true, tvbox["playable"]?.jsonPrimitive?.boolean)
+        assertEquals(
+            listOf("search", "play", "launch"),
+            tvbox["exposedFeatures"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
+        val mgtv = requireNotNull(byId["mgtv"]).jsonObject
+        assertEquals(true, mgtv["installed"]?.jsonPrimitive?.boolean)
+        assertEquals(false, mgtv["playable"]?.jsonPrimitive?.boolean)
+        assertEquals(
+            listOf("search", "launch"),
+            mgtv["exposedFeatures"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
+        val xiaodianshi = requireNotNull(byId["xiaodianshi"]).jsonObject
+        assertEquals(false, xiaodianshi["installed"]?.jsonPrimitive?.boolean)
+        assertEquals(emptyList<String>(), xiaodianshi["exposedFeatures"]?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `按插件标识启动应用不向网页暴露包名`() = testApplication {
+        val gateway = FakeDeviceGateway()
+        val controller = TvAgentController(
+            clock = FakeClock(),
+            config = TvAgentConfig(),
+            deviceGateway = gateway,
+            installedAppPluginsProvider = {
+                listOf(ActiveAppPlugin(TvBoxPlugin(), "com.huawei.himovceie", "5.0"))
+            },
+        )
+        application { installTvAgent(controller = controller) }
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = pairingClient().post("/api/plugin/launch") {
+            header(HttpHeaders.Cookie, "tv_session=$cookie")
+            contentType(ContentType.Application.Json)
+            setBody("""{"pluginId":"tvbox"}""")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val text = response.bodyAsText()
+        assertEquals(true, Json.parseToJsonElement(text).jsonObject["success"]?.jsonPrimitive?.boolean)
+        assertEquals(listOf(DeviceAction.LaunchApp("com.huawei.himovceie")), gateway.actions)
+        assertFalse(text.contains("com.huawei.himovceie"))
+    }
+
+    @Test
+    fun `启动未安装插件返回 400`() = testApplication {
+        val controller = pluginController(DefaultAppStore.InMemory())
+        application { installTvAgent(controller = controller) }
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val response = pairingClient().post("/api/plugin/launch") {
+            header(HttpHeaders.Cookie, "tv_session=$cookie")
+            contentType(ContentType.Application.Json)
+            setBody("""{"pluginId":"qigua"}""")
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 }
 

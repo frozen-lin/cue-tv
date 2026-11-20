@@ -35,7 +35,7 @@ export const CAPABILITY_BADGES: ReadonlyArray<{
 ]
 
 /** 按固定顺序返回已激活且前端支持的能力徽标。 */
-export function capabilityBadges(capabilities: readonly PluginCapability[]) {
+export function capabilityBadges(capabilities: readonly string[]) {
   const active = new Set(capabilities)
   return CAPABILITY_BADGES.filter((badge) => active.has(badge.id))
 }

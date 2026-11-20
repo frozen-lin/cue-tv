@@ -43,6 +43,8 @@ export interface FakeServerOptions {
   pluginStatus?: number
   /** 默认应用候选项；后端只下发已安装且可起播的插件。 */
   installedPlugins?: Array<Record<string, unknown>>
+  /** 全量目标应用；控制页图标列表的数据源。 */
+  allPlugins?: Array<Record<string, unknown>>
   defaultAppId?: string
   defaultAppWarning?: string | null
   /** 后端过滤掉无起播编排应用时下发的说明。 */
@@ -91,6 +93,9 @@ const TVBOX = {
   displayName: '影视仓',
   icon: 'tv',
   capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
+  exposedFeatures: ['search', 'play', 'launch'],
+  installed: true,
+  playable: true,
 }
 
 const QIGUA = {
@@ -98,12 +103,16 @@ const QIGUA = {
   displayName: '银河奇异果',
   icon: 'tv',
   capabilities: ['search', 'playback', 'launchApp'],
+  exposedFeatures: ['search', 'launch'],
+  installed: true,
+  playable: false,
 }
 
 const ACTIVE_PLUGIN = {
   active: true,
   plugin: TVBOX,
   installedPlugins: [TVBOX, QIGUA],
+  allPlugins: [TVBOX, QIGUA],
   defaultAppId: 'tvbox',
   defaultAppWarning: null,
   candidateNotice: '仅列出已安装且具备确定性起播编排的应用；其他应用仍可在语音任务中显式指定。',
@@ -150,6 +159,7 @@ export async function installFakeServer(
       active: plugin !== null,
       plugin,
       installedPlugins,
+      allPlugins: options.allPlugins ?? installedPlugins,
       defaultAppId: currentDefaultAppId,
       defaultAppWarning: options.defaultAppWarning ?? null,
       candidateNotice: options.candidateNotice ?? ACTIVE_PLUGIN.candidateNotice,
@@ -214,6 +224,15 @@ export async function installFakeServer(
       }
       currentDefaultAppId = pluginId
       return json(route, pluginBody())
+    }
+
+    if (path === '/api/plugin/launch' && method === 'POST') {
+      const pluginId = String(body?.pluginId ?? '').trim()
+      const target = installedPlugins.find((candidate) => candidate.id === pluginId)
+      if (!target) {
+        return json(route, { error: '所选应用未安装，无法启动' }, 400)
+      }
+      return json(route, { success: true, message: '' })
     }
 
     if (path === '/api/accessibility/enable' && method === 'POST') {

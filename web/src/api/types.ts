@@ -17,6 +17,18 @@ const PLUGIN_CAPABILITIES: readonly PluginCapability[] = [
 export function isPluginCapability(value: string): value is PluginCapability {
   return (PLUGIN_CAPABILITIES as readonly string[]).includes(value)
 }
+/**
+ * 用户可见操作入口，由后端 exposedFeatures 下发。
+ * 与 capabilities（Agent 能力）语义不同，前端只按这里决定渲染哪些操作。
+ */
+export type ExposedFeature = 'search' | 'play' | 'launch'
+
+const EXPOSED_FEATURES: readonly ExposedFeature[] = ['search', 'play', 'launch']
+
+/** 未知操作入口一律忽略，保证后端新增取值不改前端。 */
+export function isExposedFeature(value: string): value is ExposedFeature {
+  return (EXPOSED_FEATURES as readonly string[]).includes(value)
+}
 
 export type ProviderGroup = 'domestic' | 'local' | 'custom'
 

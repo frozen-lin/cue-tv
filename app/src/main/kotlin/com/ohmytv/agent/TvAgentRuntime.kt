@@ -32,6 +32,7 @@ import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.DefaultAppStore
 import com.ohmytv.core.apps.TargetAppResolver
 import com.ohmytv.core.apps.TargetAppServicesProvider
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.apps.ktcp.KtcpPlugin
 import com.ohmytv.core.apps.mgtv.MgtvPlugin
 import com.ohmytv.core.apps.qigua.QiguaPlugin
@@ -228,6 +229,7 @@ object TvAgentRuntime {
                 activePlugins = target.activePlugins,
                 defaultAppStore = defaultAppStore,
                 installedAppPluginsProvider = installedPluginsProvider,
+                allAppPluginsProvider = { pluginRegistry.plugins },
                 targetAppServicesProvider = pluginServices,
             )
             monitorRef = monitor
@@ -437,6 +439,7 @@ object TvAgentRuntime {
         activePlugins: List<ActiveAppPlugin> = listOfNotNull(activePlugin),
         defaultAppStore: DefaultAppStore,
         installedAppPluginsProvider: () -> List<ActiveAppPlugin>,
+        allAppPluginsProvider: () -> List<TvAppPlugin>,
         targetAppServicesProvider: TargetAppServicesProvider,
     ): TvAgentController = TvAgentController(
         clock = RealClock(),
@@ -471,6 +474,7 @@ object TvAgentRuntime {
         activeAppPlugins = activePlugins,
         defaultAppStore = defaultAppStore,
         installedAppPluginsProvider = installedAppPluginsProvider,
+        allAppPluginsProvider = allAppPluginsProvider,
         targetAppServicesProvider = targetAppServicesProvider,
         installedApps = AndroidInstalledAppsProvider(
             context = appContext,

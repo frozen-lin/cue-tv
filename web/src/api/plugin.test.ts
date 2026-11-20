@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  filterExposedFeatures,
+  launchPlugin,
   fetchPluginStatus,
   normalizePluginStatus,
   saveDefaultApp,
@@ -20,6 +22,9 @@ const TVBOX: ActivePluginDto = {
   displayName: '影视仓',
   icon: 'tv',
   capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
+  exposedFeatures: ['search', 'play', 'launch'],
+  installed: true,
+  playable: true,
 }
 
 const MGTV: ActivePluginDto = {
@@ -27,12 +32,16 @@ const MGTV: ActivePluginDto = {
   displayName: '芒果TV',
   icon: 'tv',
   capabilities: ['search', 'playback', 'launchApp'],
+  exposedFeatures: ['search', 'launch'],
+  installed: true,
+  playable: false,
 }
 
 const ACTIVE_BODY: PluginStatusDto = {
   active: true,
   plugin: TVBOX,
   installedPlugins: [TVBOX, MGTV],
+  allPlugins: [TVBOX, MGTV],
   defaultAppId: 'tvbox',
   defaultAppWarning: null,
   candidateNotice: '仅列出已安装且具备确定性起播编排的应用。',
@@ -43,6 +52,7 @@ const EMPTY = {
   plugin: null,
   capabilities: [],
   installedPlugins: [],
+  allPlugins: [],
   defaultAppId: null,
   defaultAppWarning: null,
   candidateNotice: null,
@@ -59,6 +69,27 @@ describe('normalizePluginStatus', () => {
     expect(status.defaultAppId).toBe('tvbox')
     expect(status.defaultAppWarning).toBeNull()
     expect(status.candidateNotice).toContain('确定性起播编排')
+  })
+
+  it('保留全量插件及后端暴露的操作入口', () => {
+    const status = normalizePluginStatus({
+      ...ACTIVE_BODY,
+      allPlugins: [
+        TVBOX,
+        { ...MGTV, exposedFeatures: ['search', 'futureFeature'], installed: false, playable: false },
+      ],
+    })
+
+    expect(status.allPlugins).toHaveLength(2)
+    expect(status.allPlugins[0].exposedFeatures).toEqual(['search', 'play', 'launch'])
+    expect(status.allPlugins[1].installed).toBe(false)
+    expect(status.allPlugins[1].playable).toBe(false)
+    expect(filterExposedFeatures(status.allPlugins[1].exposedFeatures)).toEqual(['search'])
+  })
+
+  it('旧服务端缺少全量字段时回退到已安装列表', () => {
+    const status = normalizePluginStatus({ ...ACTIVE_BODY, allPlugins: undefined })
+    expect(status.allPlugins.map((plugin) => plugin.id)).toEqual(['tvbox', 'mgtv'])
   })
 
   it('默认应用未安装时保留警告与选择值', () => {
@@ -164,5 +195,21 @@ describe('saveDefaultApp', () => {
       jsonResponse({ error: '未认证或会话已过期，请重新扫码' }, 401)
 
     await expect(saveDefaultApp('mgtv', fetcher)).rejects.toThrow('未认证或会话已过期')
+  })
+
+
+  it('按插件 id 请求启动，且不向接口发送包名', async () => {
+    let url = ''
+    let init: RequestInit | undefined
+    const fetcher = async (input: RequestInfo | URL, options?: RequestInit) => {
+      url = String(input)
+      init = options
+      return jsonResponse({ success: true, message: '' })
+    }
+
+    await expect(launchPlugin('tvbox', fetcher)).resolves.toMatchObject({ success: true })
+    expect(url).toBe('/api/plugin/launch')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({ pluginId: 'tvbox' })
   })
 })

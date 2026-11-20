@@ -1,5 +1,5 @@
-import type { PluginCapability } from './types'
-import { isPluginCapability } from './types'
+import type { ExposedFeature, PluginCapability } from './types'
+import { isExposedFeature, isPluginCapability } from './types'
 import { classifyHttpError } from '../lib/protocol'
 import { requestJson } from './http'
 import { HttpStatusError, type Fetcher } from './status'
@@ -11,6 +11,10 @@ export interface ActivePluginDto {
   /** 受控图标标识（不是 HTML），前端必须映射到内置组件渲染。 */
   icon: string
   capabilities: string[]
+  /** 后端判定可向用户暴露的操作；网页只按这里渲染，不解读 capabilities。 */
+  exposedFeatures: string[]
+  installed: boolean
+  playable: boolean
 }
 
 /** /api/plugin 响应；不暴露包名与搜索端口。 */
@@ -18,6 +22,8 @@ export interface PluginStatusDto {
   active: boolean
   plugin: ActivePluginDto | null
   installedPlugins?: ActivePluginDto[]
+  /** 全量已注册插件，含未安装；控制页图标列表的数据源。 */
+  allPlugins?: ActivePluginDto[]
   defaultAppId?: string | null
   defaultAppWarning?: string | null
   candidateNotice?: string | null
@@ -30,6 +36,8 @@ export interface NormalizedPluginStatus {
   capabilities: PluginCapability[]
   /** 全部已安装插件；设置页的默认应用候选项。 */
   installedPlugins: ActivePluginDto[]
+  /** 全量已注册插件；控制页图标列表的数据源。 */
+  allPlugins: ActivePluginDto[]
   defaultAppId: string | null
   defaultAppWarning: string | null
   /** 后端过滤掉无起播编排应用时的说明。 */
@@ -87,12 +95,31 @@ export async function saveDefaultApp(
   return normalizePluginStatus(dto)
 }
 
+/** 按插件 id 请求电视启动应用；包名由服务端解析，网页不接触包名。 */
+export async function launchPlugin(
+  pluginId: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ success: boolean; message: string }> {
+  return requestJson<{ success: boolean; message: string }>(
+    fetcher,
+    '/api/plugin/launch',
+    {
+      method: 'POST',
+      body: { pluginId },
+      responseError: '启动应用响应格式错误',
+    },
+  )
+}
+
 /** 容错解析：字段缺失或类型不符时退化为「未激活」，不抛异常。 */
 export function normalizePluginStatus(raw: unknown): NormalizedPluginStatus {
   const body = isRecord(raw) ? raw : {}
   const installedPlugins = Array.isArray(body.installedPlugins)
     ? body.installedPlugins.map(normalizePlugin).filter((plugin): plugin is ActivePluginDto => plugin !== null)
     : []
+  const allPlugins = Array.isArray(body.allPlugins)
+    ? body.allPlugins.map(normalizePlugin).filter((plugin): plugin is ActivePluginDto => plugin !== null)
+    : installedPlugins
   const candidate = normalizePlugin(body.plugin)
   const active = body.active === true && candidate !== null
   const plugin = active ? candidate : null
@@ -104,6 +131,7 @@ export function normalizePluginStatus(raw: unknown): NormalizedPluginStatus {
     plugin,
     capabilities: plugin ? filterCapabilities(plugin.capabilities) : [],
     installedPlugins,
+    allPlugins,
     defaultAppId,
     defaultAppWarning: typeof body.defaultAppWarning === 'string' && body.defaultAppWarning
       ? body.defaultAppWarning
@@ -120,6 +148,7 @@ function emptyStatus(): NormalizedPluginStatus {
     plugin: null,
     capabilities: [],
     installedPlugins: [],
+    allPlugins: [],
     defaultAppId: null,
     defaultAppWarning: null,
     candidateNotice: null,
@@ -142,14 +171,25 @@ function normalizePlugin(raw: unknown): ActivePluginDto | null {
   const capabilities = Array.isArray(raw.capabilities)
     ? raw.capabilities.filter((item): item is string => typeof item === 'string')
     : []
+  const exposedFeatures = Array.isArray(raw.exposedFeatures)
+    ? raw.exposedFeatures.filter((item): item is string => typeof item === 'string')
+    : []
   return {
     id,
     displayName,
     icon: typeof raw.icon === 'string' ? raw.icon : '',
     capabilities,
+    exposedFeatures,
+    installed: raw.installed !== false,
+    playable: raw.playable === true,
   }
 }
 
 function filterCapabilities(raw: string[]): PluginCapability[] {
   return raw.filter(isPluginCapability)
+}
+
+/** 只保留前端已实现的操作入口；未知取值忽略。 */
+export function filterExposedFeatures(raw: string[]): ExposedFeature[] {
+  return raw.filter(isExposedFeature)
 }

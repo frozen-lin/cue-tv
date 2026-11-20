@@ -190,6 +190,8 @@ class TvAgentController(
     val playbackOrchestratorsByPluginId: Map<String, PlaybackOrchestratorPort> = emptyMap(),
     /** 当前已安装插件的重新检测入口；每次读取状态和起任务都调用，卸载后立即生效。 */
     val installedAppPluginsProvider: (() -> List<ActiveAppPlugin>)? = null,
+    /** 全部已注册插件定义，含未安装；供网页渲染全量目标应用图标，不暴露包名与端口。 */
+    val allAppPluginsProvider: (() -> List<TvAppPlugin>)? = null,
     /** 宿主按插件 id 惰性构造搜索与编排，避免启动期为闲置插件建网关。 */
     val targetAppServicesProvider: TargetAppServicesProvider = NoOpTargetAppServicesProvider,
     /**
@@ -224,6 +226,10 @@ class TvAgentController(
     /** 当前检测到的已安装插件；每次读取都重新检测，卸载后立即生效。 */
     fun installedAppPlugins(): List<ActiveAppPlugin> =
         installedAppPluginsProvider?.invoke() ?: fallbackPlugins
+
+    /** 已注册插件全集；未注入时退化为当前已安装插件，兼容旧宿主。 */
+    fun allAppPlugins(): List<TvAppPlugin> =
+        allAppPluginsProvider?.invoke() ?: installedAppPlugins().map { it.plugin }
 
     /** 可设为默认应用的插件：已安装且具备确定性起播编排。 */
     fun playableInstalledPlugins(): List<ActiveAppPlugin> =
