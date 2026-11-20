@@ -232,6 +232,9 @@ internal class DeviceAgentTask(
                 questionGate = questionGate,
                 activePlugin = controller.activeAppPlugin,
                 activePlugins = controller.activeAppPlugins.map { it.plugin },
+                // 每次任务都按当前默认应用与显式应用名重新解析目标应用。
+                defaultAppId = controller.defaultAppStore.load(),
+                installedAppPlugins = controller.installedAppPlugins(),
             )
             loop.run(task)
         } catch (error: CancellationException) {

@@ -2,6 +2,7 @@ package com.ohmytv.server.commands
 import com.ohmytv.server.TvAgentConfig
 import com.ohmytv.server.support.ConnectionCommandLimiter
 
+import com.ohmytv.core.apps.TargetAppResolution
 import com.ohmytv.core.device.DeviceGateway
 import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.MediaState
@@ -47,6 +48,10 @@ internal class PlaybackCommandHandler(
         maxCommands = MAX_ACTIONS_PER_SECOND,
         windowMillis = 1_000L,
     ),
+    /** 按当前目标应用取编排端口；未注入时退化为装配期端口。 */
+    private val orchestratorProvider: (String?) -> PlaybackOrchestratorPort? = { orchestrator },
+    /** 当前默认应用的解析结果；未注入时没有插件上下文。 */
+    private val defaultAppResolution: () -> TargetAppResolution = { TargetAppResolution() },
 ) {
     /**
      * 电视的媒体会话在暂停后会消失，`dumpsys media_session` 读不到 PAUSED。
@@ -105,13 +110,16 @@ internal class PlaybackCommandHandler(
         isActive: () -> Boolean = { true },
         onProgress: suspend (PlaybackProgress) -> Unit,
     ): PlaybackResult {
-        val playOrchestrator = orchestrator ?: return PlaybackResult(
-            success = false,
-            step = PlaybackStep.SEARCHING,
-            errorCode = PlaybackErrorCode.SEARCH_FAILED,
-            error = "播放服务未初始化",
-            suggestion = "请重新启动电视端应用后重试。",
-        )
+        val resolution = defaultAppResolution()
+        val targetPluginId = resolution.targetPlugin?.plugin?.id
+        val playOrchestrator = orchestratorProvider(targetPluginId)
+            ?: return PlaybackResult(
+                success = false,
+                step = PlaybackStep.SEARCHING,
+                errorCode = PlaybackErrorCode.DEVICE_UNAVAILABLE,
+                error = "${resolution.targetDisplayName ?: "当前默认应用"}没有可用的起播编排",
+                suggestion = "请指定其他应用，或使用语音任务直接控制该应用。",
+            )
         val request = PlaybackRequest(
             keyword = message.keyword?.trim()?.takeIf { it.isNotEmpty() },
             cardNodeId = message.cardNodeId?.trim()?.takeIf { it.isNotEmpty() },
@@ -122,10 +130,17 @@ internal class PlaybackCommandHandler(
         )
         lastKnownToggleState = PlaybackState.UNKNOWN
         return try {
-            playOrchestrator.play(request, cachedSearch, isActive, onProgress).also { result ->
-                if (result.success) {
-                    lastKnownToggleState = result.mediaState.playbackState
-                }
+            val played = playOrchestrator.play(request, cachedSearch, isActive, onProgress)
+            if (played.success) {
+                lastKnownToggleState = played.mediaState.playbackState
+                played
+            } else {
+                // 默认应用起播失败时明确告诉用户还有别的应用可选，编排器不会自动换应用。
+                played.copy(
+                    suggestion = listOfNotNull(played.suggestion, "请指定其他应用。")
+                        .distinct()
+                        .joinToString(" "),
+                )
             }
         } catch (error: CancellationException) {
             throw error

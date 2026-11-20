@@ -80,6 +80,8 @@ internal class WebSocketConnectionHandler(
         orchestrator = controller.playbackOrchestratorPort,
         device = controller.deviceGateway,
         config = config,
+        orchestratorProvider = controller::orchestratorFor,
+        defaultAppResolution = controller::defaultAppResolution,
     )
     private val deviceCommandLimiter = ConnectionCommandLimiter(
         maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
