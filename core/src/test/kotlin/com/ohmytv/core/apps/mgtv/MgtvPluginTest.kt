@@ -29,6 +29,7 @@ class MgtvPluginTest {
         assertEquals("芒果TV", plugin.displayName)
         assertEquals(listOf("com.hunantv.license"), plugin.packageCandidates)
         assertEquals(null, plugin.searchPort)
+        assertFalse(plugin.supportsDeterministicPlayback)
         assertEquals("tv", plugin.icon)
         assertEquals(
             listOf("search", "playback", "launchApp"),

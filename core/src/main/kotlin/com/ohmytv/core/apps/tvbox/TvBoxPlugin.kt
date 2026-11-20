@@ -31,6 +31,8 @@ class TvBoxPlugin : TvAppPlugin {
 
     override val searchPort: Int? = SEARCH_PORT
 
+    override val supportsDeterministicPlayback: Boolean = true
+
     override val icon: String = ICON
 
     /**

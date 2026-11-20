@@ -1,6 +1,7 @@
 package com.ohmytv.server.commands
 import com.ohmytv.server.support.ConnectionCommandLimiter
 
+import com.ohmytv.core.apps.TargetAppResolution
 import com.ohmytv.core.device.SensitiveTextRedactor
 import com.ohmytv.core.search.SearchGateway
 import com.ohmytv.core.search.SearchOutcome
@@ -32,6 +33,10 @@ internal class SearchCommandHandler(
     ),
     /** 搜索完成后回调，播放命令据此复用结果。 */
     private val onOutcome: (String, SearchOutcome) -> Unit = { _, _ -> },
+    /** 按当前目标插件取搜索网关；未注入时沿用装配期固定依赖。 */
+    private val gatewayProvider: (String?) -> SearchGateway? = { gateway },
+    /** 当前默认应用解析结果；未注入时没有插件上下文。 */
+    private val resolutionProvider: () -> TargetAppResolution = { TargetAppResolution() },
 ) {
     fun validationError(keyword: String): String? = when {
         keyword.isEmpty() -> "搜索关键词不能为空"
@@ -54,7 +59,9 @@ internal class SearchCommandHandler(
     )
 
     suspend fun search(keyword: String): SearchResultDto {
-        val searchGateway = gateway ?: return SearchResultDto(
+        val resolution = resolutionProvider()
+        val searchGateway = gatewayProvider(resolution.targetPlugin?.plugin?.id)
+            ?: return SearchResultDto(
             success = false,
             keyword = keyword,
             errorCode = "UNAVAILABLE",
@@ -79,7 +86,7 @@ internal class SearchCommandHandler(
                 keyword = keyword,
                 errorCode = "INTERNAL_ERROR",
                 error = "搜索执行失败",
-                suggestion = "请稍后重试，或检查${targetAppName ?: "目标应用"}是否正常运行。",
+                suggestion = "请稍后重试，或检查${resolution.targetDisplayName ?: targetAppName ?: "目标应用"}是否正常运行。",
             )
         }
     }

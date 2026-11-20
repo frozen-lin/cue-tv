@@ -20,6 +20,7 @@ class TvBoxPluginTest {
             plugin.packageCandidates,
         )
         assertEquals(9978, plugin.searchPort)
+        assertTrue(plugin.supportsDeterministicPlayback)
     }
 
     @Test

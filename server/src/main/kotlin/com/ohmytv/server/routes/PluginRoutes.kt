@@ -32,6 +32,8 @@ internal data class PluginStateDto(
     val installedPlugins: List<ActivePluginDto> = emptyList(),
     val defaultAppId: String? = null,
     val defaultAppWarning: String? = null,
+    /** 已安装但没有确定性起播编排的应用被过滤时的提示。 */
+    val candidateNotice: String? = null,
 )
 
 /** 默认应用写入请求；只接受插件 id，不接受包名或端口。 */
@@ -76,13 +78,20 @@ internal fun Route.installPluginRoutes(controller: TvAgentController, config: Tv
 /** 只从控制器装配状态构造 DTO；解析与存储都不在路由层重复实现。 */
 internal fun TvAgentController.pluginState(): PluginStateDto {
     val resolution = defaultAppResolution()
+    val installed = installedAppPlugins()
+    val playable = playableInstalledPlugins()
     return PluginStateDto(
         active = resolution.targetPlugin != null,
         plugin = resolution.targetPlugin?.plugin?.toStateDto(),
-        installedPlugins = installedAppPlugins().map { it.plugin.toStateDto() },
+        installedPlugins = playable.map { it.plugin.toStateDto() },
         defaultAppId = resolution.defaultAppId,
         defaultAppWarning = if (resolution.defaultAppId != null && !resolution.defaultAppInstalled) {
-            "所选默认应用未安装，已暂时使用其他已安装应用。"
+            "所选默认应用未安装或无法起播，已暂时使用其他可起播应用。"
+        } else {
+            null
+        },
+        candidateNotice = if (installed.size > playable.size) {
+            "仅列出已安装且具备确定性起播编排的应用；其他应用仍可在语音任务中显式指定。"
         } else {
             null
         },

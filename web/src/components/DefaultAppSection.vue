@@ -7,6 +7,7 @@ const {
   installedPlugins,
   defaultAppId,
   defaultAppWarning,
+  candidateNotice,
   defaultAppSaving,
   defaultAppError,
   pluginLoading,
@@ -72,6 +73,12 @@ async function submit() {
       </button>
     </div>
 
+    <p class="mt-2 text-[12px] text-faint">
+      只列出已安装且具备确定性起播编排的应用；其他应用仍可在语音任务中显式指定。
+    </p>
+    <p v-if="candidateNotice" class="mt-1 text-[12px] text-faint">
+      {{ candidateNotice }}
+    </p>
     <p v-if="installedPlugins.length === 0" class="mt-2 text-[12px] text-faint">
       电视上还没有检测到可播放的应用
     </p>

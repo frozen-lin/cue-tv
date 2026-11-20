@@ -35,6 +35,7 @@ const ACTIVE_BODY: PluginStatusDto = {
   installedPlugins: [TVBOX, MGTV],
   defaultAppId: 'tvbox',
   defaultAppWarning: null,
+  candidateNotice: '仅列出已安装且具备确定性起播编排的应用。',
 }
 
 const EMPTY = {
@@ -44,6 +45,7 @@ const EMPTY = {
   installedPlugins: [],
   defaultAppId: null,
   defaultAppWarning: null,
+  candidateNotice: null,
 }
 
 describe('normalizePluginStatus', () => {
@@ -56,6 +58,7 @@ describe('normalizePluginStatus', () => {
     expect(status.installedPlugins.map((plugin) => plugin.id)).toEqual(['tvbox', 'mgtv'])
     expect(status.defaultAppId).toBe('tvbox')
     expect(status.defaultAppWarning).toBeNull()
+    expect(status.candidateNotice).toContain('确定性起播编排')
   })
 
   it('默认应用未安装时保留警告与选择值', () => {

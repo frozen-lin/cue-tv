@@ -41,10 +41,12 @@ export interface FakeServerOptions {
   pluginResponse?: () => Record<string, unknown>
   /** /api/plugin 的 HTTP 状态码，用于模拟接口尚未部署。 */
   pluginStatus?: number
-  /** 默认应用候选项；默认返回影视仓与芒果TV。 */
+  /** 默认应用候选项；后端只下发已安装且可起播的插件。 */
   installedPlugins?: Array<Record<string, unknown>>
   defaultAppId?: string
   defaultAppWarning?: string | null
+  /** 后端过滤掉无起播编排应用时下发的说明。 */
+  candidateNotice?: string | null
   /** 让默认应用保存请求返回指定状态码，用于验证失败提示。 */
   defaultAppSaveStatus?: number
   defaultAppSaveError?: string
@@ -91,9 +93,9 @@ const TVBOX = {
   capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
 }
 
-const MGTV = {
-  id: 'mgtv',
-  displayName: '芒果TV',
+const QIGUA = {
+  id: 'qigua',
+  displayName: '银河奇异果',
   icon: 'tv',
   capabilities: ['search', 'playback', 'launchApp'],
 }
@@ -101,9 +103,10 @@ const MGTV = {
 const ACTIVE_PLUGIN = {
   active: true,
   plugin: TVBOX,
-  installedPlugins: [TVBOX, MGTV],
+  installedPlugins: [TVBOX, QIGUA],
   defaultAppId: 'tvbox',
   defaultAppWarning: null,
+  candidateNotice: '仅列出已安装且具备确定性起播编排的应用；其他应用仍可在语音任务中显式指定。',
 }
 
 export function sampleProfile(overrides: Partial<FakeProfile> = {}): FakeProfile {
@@ -149,6 +152,7 @@ export async function installFakeServer(
       installedPlugins,
       defaultAppId: currentDefaultAppId,
       defaultAppWarning: options.defaultAppWarning ?? null,
+      candidateNotice: options.candidateNotice ?? ACTIVE_PLUGIN.candidateNotice,
     }
     const overridden = options.pluginResponse?.()
     return overridden ? { ...fallback, ...overridden } : fallback

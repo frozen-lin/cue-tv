@@ -19,6 +19,7 @@ import { startClient, stopClient } from './client'
 import { handleConnectionState, handleServerMessage } from './messages'
 import {
   activePlugin,
+  candidateNotice,
   defaultAppError,
   defaultAppId,
   defaultAppSaving,
@@ -128,6 +129,7 @@ export function useConnection() {
     installedPlugins,
     defaultAppId,
     defaultAppWarning,
+    candidateNotice,
     defaultAppSaving,
     defaultAppError,
     saveSelectedDefaultApp,

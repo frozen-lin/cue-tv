@@ -7,7 +7,9 @@ import com.ohmytv.core.agent.AgentConfirmationGate
 import com.ohmytv.core.agent.AgentTurn
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.DefaultAppStore
+import com.ohmytv.core.apps.NoOpTargetAppServicesProvider
 import com.ohmytv.core.apps.TargetAppResolver
+import com.ohmytv.core.apps.TargetAppServicesProvider
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.asr.AsrClient
 import com.ohmytv.core.asr.AsrSettingsRepository
@@ -186,6 +188,10 @@ class TvAgentController(
     val defaultAppStore: DefaultAppStore = DefaultAppStore.InMemory(),
     /** 按插件 id 索引的确定性起播编排；没有编排能力的插件不在表里。 */
     val playbackOrchestratorsByPluginId: Map<String, PlaybackOrchestratorPort> = emptyMap(),
+    /** 当前已安装插件的重新检测入口；每次读取状态和起任务都调用，卸载后立即生效。 */
+    val installedAppPluginsProvider: (() -> List<ActiveAppPlugin>)? = null,
+    /** 宿主按插件 id 惰性构造搜索与编排，避免启动期为闲置插件建网关。 */
+    val targetAppServicesProvider: TargetAppServicesProvider = NoOpTargetAppServicesProvider,
     /**
      * 服务级作用域：Agent 与播放任务挂在这里，不随连接销毁。
      *
@@ -207,47 +213,91 @@ class TvAgentController(
 
     private val targetAppResolver = TargetAppResolver()
 
-    /** 无显式插件列表时退化为单个主插件，兼容未注入检测结果的宿主。 */
-    private val installedPlugins: List<ActiveAppPlugin>
+    /** 没有显式列表时退化为单个主插件，兼容未注入检测结果的宿主。 */
+    private val fallbackPlugins: List<ActiveAppPlugin>
         get() = activeAppPlugins.ifEmpty {
             listOfNotNull(
                 activeAppPlugin?.let { ActiveAppPlugin(it, config.targetPackageName, targetAppVersion) },
             )
         }
 
-    /** 当前检测到的已安装插件；没有显式列表时退化为单个主插件。 */
-    fun installedAppPlugins(): List<ActiveAppPlugin> = installedPlugins
+    /** 当前检测到的已安装插件；每次读取都重新检测，卸载后立即生效。 */
+    fun installedAppPlugins(): List<ActiveAppPlugin> =
+        installedAppPluginsProvider?.invoke() ?: fallbackPlugins
 
-    /** 当前默认应用及其实际回退目标；选择值未安装时仍保留在选择里。 */
+    /** 可设为默认应用的插件：已安装且具备确定性起播编排。 */
+    fun playableInstalledPlugins(): List<ActiveAppPlugin> =
+        installedAppPlugins().filter { it.plugin.supportsDeterministicPlayback }
+
+    /** 当前默认应用及其实际回退目标；选择值未安装或不可起播时仍保留在选择里。 */
     fun defaultAppResolution() = targetAppResolver.resolveDefault(
-        installedPlugins,
+        playableInstalledPlugins(),
         defaultAppStore.load(),
     )
 
-    /** 保存已安装插件为默认应用；未安装时拒绝，避免写入无法使用的选择。 */
+    /** 保存可起播的已安装插件为默认应用；其他插件拒绝，避免写入无法使用的选择。 */
     fun saveDefaultApp(pluginId: String) = pluginId.trim()
-        .takeIf { id -> id.isNotEmpty() && installedPlugins.any { it.plugin.id == id } }
+        .takeIf { id -> id.isNotEmpty() && playableInstalledPlugins().any { it.plugin.id == id } }
         ?.let { id ->
             defaultAppStore.save(id)
             defaultAppResolution()
         }
 
     /** 网页播放按当前目标应用取编排端口；没有编排能力的插件返回 null。 */
-    fun orchestratorFor(pluginId: String?): PlaybackOrchestratorPort? =
-        if (pluginId == null) {
-            playbackOrchestratorPort
-        } else {
-            playbackOrchestratorsByPluginId[pluginId]
-                ?: playbackOrchestratorPort.takeIf { installedPlugins.firstOrNull()?.plugin?.id == pluginId }
+    fun orchestratorFor(pluginId: String?): PlaybackOrchestratorPort? {
+        val targetId = pluginId ?: defaultAppResolution().targetPlugin?.plugin?.id
+        if (targetId != null) {
+            playbackOrchestratorsByPluginId[targetId]?.let { return it }
+            targetAppServicesProvider.servicesFor(targetId).playbackOrchestrator?.let { return it }
+            if (hasDynamicPluginAssembly()) {
+                return null
+            }
+            return playbackOrchestratorPort.takeIf {
+                installedAppPlugins().firstOrNull()?.plugin?.id == targetId
+            }
         }
+        // 没有插件上下文时保留旧宿主的固定编排；动态装配宿主不能复用已卸载插件的端口。
+        return if (hasDynamicPluginAssembly()) null else playbackOrchestratorPort
+    }
+
+    /** 网页搜索按当前目标应用取网关；没有装配目标插件时沿用兼容注入。 */
+    fun searchGatewayFor(pluginId: String?): SearchGateway? {
+        val targetId = pluginId ?: defaultAppResolution().targetPlugin?.plugin?.id
+        if (targetId != null) {
+            targetAppServicesProvider.servicesFor(targetId).searchGateway?.let { return it }
+            if (hasDynamicPluginAssembly()) {
+                return null
+            }
+            return searchGateway.takeIf {
+                installedAppPlugins().firstOrNull()?.plugin?.id == targetId
+            }
+        }
+        return if (hasDynamicPluginAssembly()) null else searchGateway
+    }
+
+    private fun hasDynamicPluginAssembly(): Boolean =
+        installedAppPluginsProvider != null ||
+            targetAppServicesProvider !== NoOpTargetAppServicesProvider ||
+            playbackOrchestratorsByPluginId.isNotEmpty()
+
+    /** 按本次目标插件返回起播入口；显式指定无编排插件时返回 null。 */
+    fun playbackRunnerFor(pluginId: String?): PlaybackRunner? {
+        if (pluginId == null) {
+            val targetId = defaultAppResolution().targetPlugin?.plugin?.id
+            if (targetId != null) {
+                return playbackRunnerFor(targetId)
+            }
+            return if (hasDynamicPluginAssembly()) null else playbackRunner
+        }
+        if (hasDynamicPluginAssembly()) {
+            return orchestratorFor(pluginId)?.asRunner()
+        }
+        return playbackRunner
+    }
 
     /** Agent 使用的高层起播入口。 */
     val playbackRunner: PlaybackRunner? = playbackRunner
-        ?: playbackOrchestratorPort?.let { port ->
-            PlaybackRunner { request, isActive ->
-                port.play(request, null, isActive)
-            }
-        }
+        ?: playbackOrchestratorPort?.asRunner()
 
     private val pairingStore = PairingTokenStore(clock, config.pairingTtlMillis)
     /** 已配对设备的长期登记簿，同时承担原 SessionStore 的凭据校验职责。 */
@@ -742,4 +792,9 @@ class TvAgentController(
         PairingFailure.ALREADY_USED -> "配对失败：令牌已被使用，请重新扫码"
         PairingFailure.IP_MISMATCH -> "配对失败：令牌与当前设备不匹配"
     }
+}
+
+/** 编排端口包装为 Agent 起播入口；显式指定无编排插件时不生成入口。 */
+private fun PlaybackOrchestratorPort.asRunner(): PlaybackRunner = PlaybackRunner { request, isActive ->
+    play(request, null, isActive)
 }

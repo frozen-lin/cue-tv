@@ -68,6 +68,20 @@ class TargetAppResolverTest {
     }
 
     @Test
+    fun `显式命中与默认应用缺失时仍保留同一默认应用语义`() {
+        val partial = registry.detectInstalled(
+            FakeProvider(mapOf("com.qigua" to "12.0", "com.mgtv" to "9.0")),
+        )
+
+        val result = resolver.resolve("用银河奇异果播放庆余年", partial, "tvbox")
+
+        assertEquals("tvbox", result.defaultAppId)
+        assertFalse(result.defaultAppInstalled)
+        assertEquals("qigua", result.targetPlugin?.plugin?.id)
+        assertEquals("qigua", result.explicitAppId)
+    }
+
+    @Test
     fun `未命中显示名或别名时回退默认应用`() {
         val result = resolver.resolve("用不存在的播放器播放庆余年", installed, "mgtv")
 

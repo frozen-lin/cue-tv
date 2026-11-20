@@ -44,6 +44,10 @@ class AgentLoop(
     private val clock: Clock,
     private val search: SearchGateway? = null,
     private val playback: PlaybackRunner? = null,
+    /** 按本次解析出的目标插件取搜索网关；默认沿用装配期固定依赖。 */
+    private val searchProvider: (String?) -> SearchGateway? = { search },
+    /** 按本次解析出的目标插件取起播入口；默认沿用装配期固定依赖。 */
+    private val playbackProvider: (String?) -> PlaybackRunner? = { playback },
     private val targetPackageName: String? = null,
     private val deniedLaunchPackages: Set<String> = emptySet(),
     /** 已安装可启动应用清单；平台层未注入时 launch_app 只能按包名启动。 */
@@ -166,6 +170,9 @@ class AgentLoop(
             activePlugins
         }
         val effectiveVersion = targetApp.targetPlugin?.versionName ?: targetAppVersion
+        val targetPluginId = targetApp.targetPlugin?.plugin?.id
+        val effectiveSearch = searchProvider(targetPluginId)
+        val effectivePlayback = playbackProvider(targetPluginId)
         val executor = AgentExecutor(
             llm,
             limits,
@@ -180,8 +187,8 @@ class AgentLoop(
         var lastPlayback: PlaybackResult? = null
         val tools = AgentTools(
             device = device,
-            search = search,
-            playback = playback,
+            search = effectiveSearch,
+            playback = effectivePlayback,
             config = limits,
             deniedLaunchPackages = deniedLaunchPackages,
             installedApps = installedApps,

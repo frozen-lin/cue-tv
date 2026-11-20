@@ -30,6 +30,7 @@ function status(defaultAppId: string) {
     ],
     defaultAppId,
     defaultAppWarning: null,
+    candidateNotice: null,
   }
 }
 

@@ -15,6 +15,7 @@ function emptyStatus(): NormalizedPluginStatus {
     installedPlugins: [],
     defaultAppId: null,
     defaultAppWarning: null,
+    candidateNotice: null,
   }
 }
 
@@ -35,6 +36,8 @@ export const installedPlugins = computed(() => pluginStatus.value.installedPlugi
 export const defaultAppId = computed(() => pluginStatus.value.defaultAppId)
 
 export const defaultAppWarning = computed(() => pluginStatus.value.defaultAppWarning)
+
+export const candidateNotice = computed(() => pluginStatus.value.candidateNotice)
 
 let lastPluginError = ''
 

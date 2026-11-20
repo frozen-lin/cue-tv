@@ -30,6 +30,7 @@ class QiguaPluginTest {
         assertEquals(listOf("爱奇艺"), plugin.aliases)
         assertEquals(listOf("com.gitvdemo.video"), plugin.packageCandidates)
         assertEquals(null, plugin.searchPort)
+        assertFalse(plugin.supportsDeterministicPlayback)
         assertEquals("tv", plugin.icon)
         assertEquals(
             listOf("search", "playback", "launchApp"),

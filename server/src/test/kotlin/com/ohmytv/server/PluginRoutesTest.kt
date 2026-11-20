@@ -2,6 +2,7 @@ package com.ohmytv.server
 
 import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.DefaultAppStore
+import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.apps.mgtv.MgtvPlugin
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.server.support.routeJson
@@ -88,13 +89,16 @@ class PluginRoutesTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         assertEquals(
-            listOf("tvbox", "mgtv"),
+            listOf("tvbox"),
             body["installedPlugins"]?.jsonArray?.map {
                 it.jsonObject["id"]?.jsonPrimitive?.content
             },
         )
         assertEquals("tvbox", body["defaultAppId"]?.jsonPrimitive?.content)
         assertTrue(body["defaultAppWarning"] is JsonNull)
+        assertTrue(
+            body["candidateNotice"]?.jsonPrimitive?.content?.contains("确定性起播编排") == true,
+        )
         val text = response.bodyAsText()
         assertFalse(text.contains("9978"))
         assertFalse(text.contains("com.huawei.himovceie"))
@@ -111,19 +115,19 @@ class PluginRoutesTest {
         val saved = pairingClient().put("/api/plugin/default-app") {
             header(HttpHeaders.Cookie, "tv_session=$cookie")
             contentType(ContentType.Application.Json)
-            setBody("""{"pluginId":"mgtv"}""")
+            setBody("""{"pluginId":"tvbox"}""")
         }
 
         assertEquals(HttpStatusCode.OK, saved.status)
         val savedBody = Json.parseToJsonElement(saved.bodyAsText()).jsonObject
-        assertEquals("mgtv", savedBody["defaultAppId"]?.jsonPrimitive?.content)
-        assertEquals("mgtv", store.load())
+        assertEquals("tvbox", savedBody["defaultAppId"]?.jsonPrimitive?.content)
+        assertEquals("tvbox", store.load())
 
         val reread = pairingClient().get("/api/plugin") {
             header(HttpHeaders.Cookie, "tv_session=$cookie")
         }
         assertEquals(
-            "mgtv",
+            "tvbox",
             Json.parseToJsonElement(reread.bodyAsText()).jsonObject["defaultAppId"]?.jsonPrimitive?.content,
         )
     }
@@ -141,7 +145,7 @@ class PluginRoutesTest {
     }
 
     @Test
-    fun `默认应用卸载后保留选择值并给出警告`() = testApplication {
+    fun `默认应用无法起播时保留选择值并给出警告`() = testApplication {
         val store = DefaultAppStore.InMemory().apply { save("qigua") }
         val controller = pluginController(store)
         application { installTvAgent(controller = controller) }
@@ -161,7 +165,7 @@ class PluginRoutesTest {
     }
 
     @Test
-    fun `保存未安装的应用返回 400`() = testApplication {
+    fun `保存无确定起播编排的应用返回 400`() = testApplication {
         val store = DefaultAppStore.InMemory()
         val controller = pluginController(store)
         application { installTvAgent(controller = controller) }
@@ -176,6 +180,52 @@ class PluginRoutesTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertNull(store.load())
     }
+
+    @Test
+    fun `状态接口每次重新检测已安装插件`() = testApplication {
+        var installedIds = listOf("default-app", "backup")
+        val store = DefaultAppStore.InMemory().apply { save("default-app") }
+        val controller = TvAgentController(
+            clock = FakeClock(),
+            config = TvAgentConfig(),
+            defaultAppStore = store,
+            installedAppPluginsProvider = {
+                installedIds.map { id ->
+                    ActiveAppPlugin(DeterministicAppPlugin(id, "com.fake.$id"), "com.fake.$id", "1.0")
+                }
+            },
+        )
+        application { installTvAgent(controller = controller) }
+        val cookie = pairingClient().pairAndGetCookie(controller)
+
+        val before = pairingClient().get("/api/plugin") {
+            header(HttpHeaders.Cookie, "tv_session=$cookie")
+        }
+        assertEquals(
+            "default-app",
+            Json.parseToJsonElement(before.bodyAsText()).jsonObject["defaultAppId"]?.jsonPrimitive?.content,
+        )
+
+        installedIds = listOf("backup")
+        val after = pairingClient().get("/api/plugin") {
+            header(HttpHeaders.Cookie, "tv_session=$cookie")
+        }
+        val body = Json.parseToJsonElement(after.bodyAsText()).jsonObject
+        assertEquals("default-app", body["defaultAppId"]?.jsonPrimitive?.content)
+        assertEquals("backup", body["plugin"]?.jsonObject?.get("id")?.jsonPrimitive?.content)
+        assertTrue(
+            body["defaultAppWarning"]?.jsonPrimitive?.content?.contains("未安装") == true,
+        )
+    }
+}
+
+private class DeterministicAppPlugin(
+    override val id: String,
+    private val packageName: String,
+) : TvAppPlugin {
+    override val displayName: String = id
+    override val packageCandidates: List<String> = listOf(packageName)
+    override val supportsDeterministicPlayback: Boolean = true
 }
 
 private fun pluginController(store: DefaultAppStore): TvAgentController {
@@ -189,5 +239,6 @@ private fun pluginController(store: DefaultAppStore): TvAgentController {
         defaultAppStore = store,
         activeAppPlugin = installed.first().plugin,
         activeAppPlugins = installed,
+        installedAppPluginsProvider = { installed },
     )
 }

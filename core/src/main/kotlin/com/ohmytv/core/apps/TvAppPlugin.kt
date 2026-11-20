@@ -71,6 +71,13 @@ interface TvAppPlugin {
      */
     fun playbackOrchestratorPort(deps: PlaybackDependencies): PlaybackOrchestratorPort? = null
 
+    /**
+     * 是否提供确定性起播编排；默认应用候选项只接受声明为 true 的插件。
+     *
+     * 专属 play 工具不等于确定性编排，因此不能复用 [PluginCapability.PLAYBACK]。
+     */
+    val supportsDeterministicPlayback: Boolean get() = false
+
     /** 插件对外声明的能力标识；网页按能力渲染插件区块。 */
     val capabilities: List<PluginCapability> get() = emptyList()
 

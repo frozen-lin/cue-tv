@@ -14,22 +14,23 @@ test('从已安装应用中选择默认应用并保存', async ({ page }) => {
 
   const select = page.getByLabel('默认播放应用')
   await expect(select).toHaveValue('tvbox')
-  await expect(select.locator('option')).toHaveText(['影视仓', '芒果TV'])
+  await expect(select.locator('option')).toHaveText(['影视仓', '银河奇异果'])
+  await expect(page.getByText('仅列出已安装且具备确定性起播编排的应用')).toBeVisible()
 
-  await select.selectOption('mgtv')
+  await select.selectOption('qigua')
   await page.getByRole('button', { name: '保存默认应用' }).click()
 
   await expect(page.getByText('已保存默认应用')).toBeVisible()
-  await expect(select).toHaveValue('mgtv')
-  expect(server.defaultAppId()).toBe('mgtv')
+  await expect(select).toHaveValue('qigua')
+  expect(server.defaultAppId()).toBe('qigua')
   const saved = server.requests.find(
     (request) =>
       request.method === 'PUT' && request.path === '/api/plugin/default-app',
   )
-  expect(saved?.body).toEqual({ pluginId: 'mgtv' })
+  expect(saved?.body).toEqual({ pluginId: 'qigua' })
 
   await page.getByRole('button', { name: '控制', exact: true }).click()
-  await expect(page.getByText('当前默认应用：芒果TV')).toBeVisible()
+  await expect(page.getByText('当前默认应用：银河奇异果')).toBeVisible()
 })
 
 test('默认应用未安装时显示警告并仍可改选', async ({ page }) => {
@@ -44,7 +45,7 @@ test('默认应用未安装时显示警告并仍可改选', async ({ page }) => 
   await openConfig(page)
 
   await expect(page.getByText('所选默认应用未安装，已暂时使用其他已安装应用。')).toBeVisible()
-  await page.getByLabel('默认播放应用').selectOption('mgtv')
+  await page.getByLabel('默认播放应用').selectOption('tvbox')
   await expect(page.getByRole('button', { name: '保存默认应用' })).toBeEnabled()
 })
 
@@ -55,7 +56,7 @@ test('保存默认应用失败时显示明确错误', async ({ page }) => {
   })
   await openConfig(page)
 
-  await page.getByLabel('默认播放应用').selectOption('mgtv')
+  await page.getByLabel('默认播放应用').selectOption('qigua')
   await page.getByRole('button', { name: '保存默认应用' }).click()
 
   const section = page.locator('section').filter({ has: page.getByLabel('默认播放应用') })

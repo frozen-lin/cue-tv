@@ -20,6 +20,7 @@ export interface PluginStatusDto {
   installedPlugins?: ActivePluginDto[]
   defaultAppId?: string | null
   defaultAppWarning?: string | null
+  candidateNotice?: string | null
 }
 
 export interface NormalizedPluginStatus {
@@ -31,6 +32,8 @@ export interface NormalizedPluginStatus {
   installedPlugins: ActivePluginDto[]
   defaultAppId: string | null
   defaultAppWarning: string | null
+  /** 后端过滤掉无起播编排应用时的说明。 */
+  candidateNotice: string | null
 }
 
 /**
@@ -105,6 +108,9 @@ export function normalizePluginStatus(raw: unknown): NormalizedPluginStatus {
     defaultAppWarning: typeof body.defaultAppWarning === 'string' && body.defaultAppWarning
       ? body.defaultAppWarning
       : null,
+    candidateNotice: typeof body.candidateNotice === 'string' && body.candidateNotice
+      ? body.candidateNotice
+      : null,
   }
 }
 
@@ -116,6 +122,7 @@ function emptyStatus(): NormalizedPluginStatus {
     installedPlugins: [],
     defaultAppId: null,
     defaultAppWarning: null,
+    candidateNotice: null,
   }
 }
 

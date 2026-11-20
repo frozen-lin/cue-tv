@@ -31,12 +31,11 @@ class TargetAppResolver {
             names.any { name -> name.isNotBlank() && instruction.contains(name) }
         }
         if (explicit != null) {
-            return TargetAppResolution(
+            // 默认应用的保存值与安装状态只有 resolveDefault 一处判定，避免显式分支给出相反结果。
+            return resolveDefault(installed, defaultAppId).copy(
                 targetPlugin = explicit,
                 targetPackageName = explicit.packageName,
                 targetDisplayName = explicit.plugin.displayName,
-                defaultAppId = defaultAppId ?: installed.firstOrNull()?.plugin?.id,
-                defaultAppInstalled = installed.any { it.plugin.id == defaultAppId },
                 explicitAppId = explicit.plugin.id,
             )
         }

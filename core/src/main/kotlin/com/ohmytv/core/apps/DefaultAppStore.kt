@@ -11,8 +11,6 @@ interface DefaultAppStore {
 
     fun save(pluginId: String)
 
-    fun clear()
-
     /** 进程内实现：仅用于 JVM 测试与默认服务器装配。 */
     class InMemory : DefaultAppStore {
         @Volatile
@@ -22,10 +20,6 @@ interface DefaultAppStore {
 
         override fun save(pluginId: String) {
             this.pluginId = pluginId
-        }
-
-        override fun clear() {
-            pluginId = null
         }
     }
 }

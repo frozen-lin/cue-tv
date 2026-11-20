@@ -211,8 +211,8 @@ internal class DeviceAgentTask(
                 device = device,
                 llm = llm,
                 clock = clock,
-                search = controller.searchGateway,
-                playback = controller.playbackRunner,
+                searchProvider = controller::searchGatewayFor,
+                playbackProvider = controller::playbackRunnerFor,
                 targetPackageName = config.targetPackageName,
                 deniedLaunchPackages = config.deniedLaunchPackages,
                 installedApps = controller.installedApps,
@@ -230,8 +230,8 @@ internal class DeviceAgentTask(
                 // 未显式注入视觉实现时，直接复用当前对话模型解析截图。
                 visionClient = controller.visionClient ?: LlmVisionClient(llm),
                 questionGate = questionGate,
-                activePlugin = controller.activeAppPlugin,
-                activePlugins = controller.activeAppPlugins.map { it.plugin },
+                activePlugin = controller.defaultAppResolution().targetPlugin?.plugin,
+                activePlugins = controller.installedAppPlugins().map { it.plugin },
                 // 每次任务都按当前默认应用与显式应用名重新解析目标应用。
                 defaultAppId = controller.defaultAppStore.load(),
                 installedAppPlugins = controller.installedAppPlugins(),

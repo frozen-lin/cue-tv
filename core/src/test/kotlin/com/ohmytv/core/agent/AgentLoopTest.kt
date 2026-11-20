@@ -588,6 +588,76 @@ class AgentLoopTest {
         assertFalse(prompt.contains("影视仓：com.huawei.himovceie"))
     }
 
+    @Test
+    fun `目标插件的搜索与起播依赖覆盖装配期固定依赖`() = runTest {
+        val device = StubDevice(observation = home)
+        val selectedSearches = mutableListOf<String>()
+        val fixedSearches = mutableListOf<String>()
+        val selectedPlays = mutableListOf<String>()
+        val fixedPlays = mutableListOf<String>()
+        val selectedSearch = object : com.ohmytv.core.search.SearchGateway {
+            override suspend fun search(keyword: String): com.ohmytv.core.search.SearchOutcome {
+                selectedSearches += keyword
+                return com.ohmytv.core.search.SearchOutcome(
+                    success = true,
+                    resultCount = 1,
+                    totalSources = 1,
+                    cards = listOf(com.ohmytv.core.search.SearchCard("庆余年")),
+                )
+            }
+        }
+        val fixedSearch = object : com.ohmytv.core.search.SearchGateway {
+            override suspend fun search(keyword: String): com.ohmytv.core.search.SearchOutcome {
+                fixedSearches += keyword
+                return com.ohmytv.core.search.SearchOutcome(success = false)
+            }
+        }
+        val selectedPlayback = com.ohmytv.core.playback.PlaybackRunner { request, _ ->
+            selectedPlays += request.keyword.orEmpty()
+            com.ohmytv.core.playback.PlaybackResult(
+                success = true,
+                step = com.ohmytv.core.playback.PlaybackStep.DONE,
+                title = "庆余年",
+            )
+        }
+        val fixedPlayback = com.ohmytv.core.playback.PlaybackRunner { _, _ ->
+            fixedPlays += "fixed"
+            com.ohmytv.core.playback.PlaybackResult(
+                success = false,
+                step = com.ohmytv.core.playback.PlaybackStep.SEARCHING,
+                error = "固定依赖不应被调用",
+            )
+        }
+        val tvbox = com.ohmytv.core.apps.tvbox.TvBoxPlugin()
+        val loop = AgentLoop(
+            device = device,
+            llm = QueueLlm(
+                toolResponse("search", """{"keyword":"庆余年"}"""),
+                toolResponse("play", """{"keyword":"庆余年"}"""),
+                toolResponse("finish", """{"success":true,"summary":"已完成"}"""),
+            ),
+            clock = TestClock(),
+            search = fixedSearch,
+            playback = fixedPlayback,
+            searchProvider = { if (it == "tvbox") selectedSearch else null },
+            playbackProvider = { if (it == "tvbox") selectedPlayback else null },
+            activePlugin = tvbox,
+            activePlugins = listOf(tvbox),
+            defaultAppId = "tvbox",
+            installedAppPlugins = listOf(
+                com.ohmytv.core.apps.ActiveAppPlugin(tvbox, "com.huawei.himovceie", "5.0"),
+            ),
+        )
+
+        val result = loop.run(task(instruction = "播放庆余年"))
+
+        assertTrue(result.success)
+        assertEquals(listOf("庆余年"), selectedSearches)
+        assertEquals(listOf("庆余年"), selectedPlays)
+        assertTrue(fixedSearches.isEmpty())
+        assertTrue(fixedPlays.isEmpty())
+    }
+
     private suspend fun run(
         device: StubDevice,
         responses: List<LlmResponse>,
