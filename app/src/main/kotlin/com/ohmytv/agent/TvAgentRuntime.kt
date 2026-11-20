@@ -30,6 +30,7 @@ import com.ohmytv.core.apps.ActiveAppPlugin
 import com.ohmytv.core.apps.AppPluginRegistry
 import com.ohmytv.core.apps.TvAppPlugin
 import com.ohmytv.core.apps.ktcp.KtcpPlugin
+import com.ohmytv.core.apps.mgtv.MgtvPlugin
 import com.ohmytv.core.apps.qigua.QiguaPlugin
 import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.apps.xiaodianshi.XiaoDianShiPlugin
@@ -280,7 +281,7 @@ object TvAgentRuntime {
      */
     private fun buildTargetConfig(appContext: Context): TargetConfig {
         val pluginRegistry = AppPluginRegistry(
-            listOf(TvBoxPlugin(), XiaoDianShiPlugin(), KtcpPlugin(), QiguaPlugin()),
+            listOf(TvBoxPlugin(), XiaoDianShiPlugin(), KtcpPlugin(), QiguaPlugin(), MgtvPlugin()),
         )
         val installedPlugins = runCatching {
             pluginRegistry.detectInstalled(AndroidAppPackageProvider(appContext.packageManager))
