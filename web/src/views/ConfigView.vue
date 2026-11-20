@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import AsrSection from '../components/AsrSection.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import DefaultAppSection from '../components/DefaultAppSection.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import ProviderGrid from './ProviderGrid.vue'
 import ProfileEditView from './ProfileEditView.vue'
@@ -191,6 +192,8 @@ async function confirmDelete() {
         />
       </div>
     </template>
+
+    <DefaultAppSection />
 
     <AsrSection />
 

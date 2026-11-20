@@ -19,11 +19,17 @@ import { startClient, stopClient } from './client'
 import { handleConnectionState, handleServerMessage } from './messages'
 import {
   activePlugin,
+  defaultAppError,
+  defaultAppId,
+  defaultAppSaving,
+  defaultAppWarning,
+  installedPlugins,
   pluginCapabilities,
   pluginError,
   pluginLoading,
   pluginStatus,
   refreshPluginStatus,
+  saveSelectedDefaultApp,
 } from './plugin'
 import { refreshRuntimeStatus, stopRuntimePolling } from './runtime'
 import {
@@ -119,6 +125,12 @@ export function useConnection() {
     pluginCapabilities,
     pluginLoading,
     pluginError,
+    installedPlugins,
+    defaultAppId,
+    defaultAppWarning,
+    defaultAppSaving,
+    defaultAppError,
+    saveSelectedDefaultApp,
     start,
     stop,
     sendTask,
