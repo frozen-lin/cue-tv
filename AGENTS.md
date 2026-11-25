@@ -6,7 +6,7 @@
 
 cue-tv（产品名 Cue，完整写法 Cue · 电视语音代理（TV Voice Agent））是运行在 Android TV 上的语音代理。TV 端 App 内嵌 Ktor 服务器并显示二维码；手机扫码后通过局域网网页完成配对、任务输入、设备控制、模型配置和日志查看。Agent 循环、LLM 调用、界面观测和设备操作全部在 TV 端完成，手机只负责输入与展示（ADR-0002）。
 
-目标应用是「影视仓」（TVBox 魔改分支），包名在运行时检测，默认 `com.huawei.himovceie`。
+目标应用通过插件注册（ADR-0009）：当前注册影视仓（TVBox 魔改分支，首个目标应用）、云视听小电视、云视听极光、银河奇异果、芒果TV 五个插件，包名候选由插件自持、运行时按已安装包名检测。用户未指定应用时使用默认应用（ADR-0012），可在网页配置。术语区分见 `GLOSSARY.md` 的「目标应用与默认应用」。
 
 ## 常用命令
 
@@ -74,23 +74,44 @@ pwsh -NoProfile -File tools/real-device-e2e.ps1 -TvIp <TV_IP> -PairingToken <TOK
 
 真机 E2E 脚本只做配对 HTTP、WebSocket 文本和超时取消，危险确认一律发送拒绝，不会执行 adb 或破坏性操作。
 
-## 模块与依赖方向
+## 目录架构与依赖方向
 
 ```
 protocol  <- core <- server <- app
 testkit   <- core/server/app 的测试
+phoneapp  独立 Android 模块，不依赖上述模块
 web       Vite 构建产物进入 server/src/main/resources/web
 ```
 
-| 目录 | 职责 |
-| --- | --- |
-| `protocol/` | 手机与 TV 共用的 WebSocket/JSON 协议模型，纯 Kotlin serialization |
-| `core/` | Agent 循环、LLM 客户端、设备网关、搜索、播放编排、缓存、配置档案、审计、应用插件等纯 JVM 逻辑 |
-| `server/` | Ktor 路由、WebSocket 生命周期、会话与配对、配置/模型接口；内部按 `routes/`、`commands/`、`ws/`、`support/` 分组 |
-| `app/` | Android TV 胶水层：Activity、Service、无障碍、Shizuku、Keystore、运行时装配 |
-| `testkit/` | 假 LLM、假设备、脚本化设备、假时钟等 JVM 测试替身 |
-| `web/` | Vue 3 + TypeScript + Vite + Tailwind CSS 4 手机网页 |
-| `tools/` | 真机验证与 Phase 0 检查脚本 |
+```
+protocol/                  手机与 TV 共用的 WebSocket/JSON 协议模型，纯 Kotlin serialization
+core/                      纯 JVM 逻辑，包根 com.ohmytv.core
+  agent/                   AgentLoop、工具目录与执行、confirmation/ 确认门
+    tools/device/ task/    通用设备工具与任务工具
+  apps/                    TvAppPlugin、AppPluginRegistry、TargetAppResolver、DefaultAppStore
+    tvbox/ mgtv/ qigua/ ktcp/ xiaodianshi/   各目标应用插件，内含 tools/ search/ playback/
+    history/               观看历史导航工具
+  asr/                     腾讯云 ASR 客户端、录音状态机、TC3 签名
+  playback/ search/        播放与搜索的通用接口和模型（插件无关）
+  vision/                  截图视觉判定客户端
+  audit/ cache/ device/ llm/ net/ pairing/ session/ settings/ status/ time/
+server/                    Ktor 路由与 WebSocket，包根 com.ohmytv.server
+  routes/                  Asr、Config、Model、Plugin、Profile 五组路由
+  commands/ ws/ support/   命令处理、连接生命周期、限流鉴权等支撑
+app/                       Android TV 胶水层，包根 com.ohmytv.agent
+  根目录                   TvAgentRuntime 装配、MainActivity/Service、画中画保活、开机恢复
+  accessibility/ shizuku/  两条设备控制通道
+  audio/ audit/ confirmation/ settings/ ui/
+phoneapp/                  可选手机 WebView 壳（com.ohmytv.phone），只提供语音按钮
+testkit/                   假 LLM、假设备、脚本化设备、假时钟等 JVM 测试替身
+web/                       Vue 3 + TypeScript + Vite + Tailwind CSS 4 手机网页
+  src/api/ lib/            服务端接口镜像与纯函数
+  src/components/ views/   组件与页面
+  src/stores/connection/   连接状态、消息分发、用户动作、运行时轮询
+  e2e/                     Playwright 用例与 fake-server.ts
+tools/                     真机验证与 Phase 0 检查脚本；make-icons.py 生成 TV 横幅与启动图标
+docs/                      adr/ 架构决策、agents/ 智能体约定、交付与验收文档
+```
 
 依赖方向不要反转：`core` 不依赖 Android，`server` 不依赖 Android，Android 相关实现只放在 `app/`。新增平台能力时先抽接口到 `core`，再在 `app` 中实现。
 
@@ -109,9 +130,9 @@ web       Vite 构建产物进入 server/src/main/resources/web
 `app/.../TvAgentRuntime` 是进程内单例。`MainActivity` 与 `TvAgentService` 都必须先调用幂等的 `initialize(context)`，再访问 `controller`。装配顺序：
 
 1. `EncryptedProfileRepository`（Android Keystore 加密 Key）与 `ProfileBackedSettingsRepository`（只读写生效档案）。
-2. `TargetAppDetector` 运行时检测影视仓包名与版本，失败回退默认包名；`AppPluginRegistry` 按已安装包名激活 `TvBoxPlugin`。
+2. `AppPluginRegistry` 静态注册五个插件（TvBox、XiaoDianShi、Ktcp、Qigua、Mgtv），按包名候选检测已安装应用；`SharedPreferencesDefaultAppStore` 读取默认应用偏好，`TargetAppResolver` 解析任务的目标应用。
 3. `ShizukuStatusMonitor`、`ShizukuDeviceGateway`、`AccessibilityDeviceGateway` 组合成 `CompositeDeviceGateway`。
-4. `RemoteThenUiSearchGateway` 与 `PlaybackOrchestrator`。
+4. `PluginRuntimeServices` 按插件 id 惰性提供搜索与播放编排（影视仓对应 `RemoteThenUiSearchGateway` 与 `PlaybackOrchestrator`）；未声明确定性起播的插件返回空服务。
 5. `TvAgentController`（状态中心）与 `TvAgentServer`（Ktor CIO，默认端口 8080）。
 
 保活策略：`core/.../status/` 定义 `KeepAliveMode`（`PIP` / `FOREGROUND_SERVICE` / `NONE`）与 `KeepAliveStrategy.mode()`，`ensure` 等 Android 动作不进 `core`；`TvAgentRuntime` 默认装配 `PipKeepAliveStrategy`，`AndroidRuntimeStatusProvider` 把 `RuntimeStatus.keepAliveMode` 填为 `"pip"`。画中画进入/退出判断仍由 `PipFullscreenPolicy` 承担。
@@ -155,9 +176,15 @@ web       Vite 构建产物进入 server/src/main/resources/web
 - 方向键、截图和媒体状态由 Shizuku 承担；Shizuku 不可用时返回结构化错误。
 - 本应用自己的设置页是受保护界面，禁止观测和操作，避免远程修改 LLM 配置。
 
+### 目标应用与默认应用
+
+默认应用是 TV 全局一份的用户偏好，存电视本地偏好、不进 LLM 配置档案（ADR-0012）。`TargetAppResolver` 按「任务文本显式应用名或受控别名 > 默认应用 > 注册顺位第一个已安装插件」解析本次任务的目标应用。默认应用被卸载时保留用户选择值并标记未安装，运行时回退但不改写偏好；起播失败不静默切换其他应用。
+
+插件状态接口在 `server/.../routes/PluginRoutes.kt`：`GET /api/plugin` 下发已安装插件、全量注册插件（`allPlugins`）与用户可见操作（`exposedFeatures`），`PUT /api/plugin/default-app` 保存默认应用，`POST /api/plugin/launch` 由电视端解析包名后启动。控制页以图标列表展示全部已注册目标应用，未安装项灰显（见 `docs/adr/0013-target-app-icon-list.md`）。
+
 ### 播放编排
 
-`PlaybackOrchestrator` 执行确定性的搜索 -> 选卡 -> 详情 -> 选集 -> 起播 -> 验证 -> 换源流程。搜索优先访问影视仓远程搜索端口 9978，失败回退 UI 搜索（`RemoteThenUiSearchGateway`）。
+播放编排由插件贡献：影视仓的 `PlaybackOrchestrator` 与 `RemoteThenUiSearchGateway` 在 `core/.../apps/tvbox/` 下，执行确定性的搜索 -> 选卡 -> 详情 -> 选集 -> 起播 -> 验证 -> 换源流程；搜索优先访问影视仓远程搜索端口 9978，失败回退 UI 搜索。通用接口与模型（`PlaybackOrchestratorPort`、`PlaybackRunner`、`SearchGateway`）留在 `core/playback/`、`core/search/`。
 
 换源会跳过 VIP、会员、登录、购买等来源；黑屏判定结合截图、UI 树和媒体状态，避免 Surface 渲染黑屏被误判。快进能力尚未真机确认，配置中保持 `null` 并在网页标记“待验证”。
 
@@ -165,9 +192,13 @@ web       Vite 构建产物进入 server/src/main/resources/web
 
 领域模型在 `core/.../settings/`，接口契约在 `server/.../routes/ProfileRoutes.kt` 与 `ModelRoutes.kt`。多份 `LlmProfile` 中同一时间只有一份生效；每份 API Key 独立使用 Android Keystore 加密。模型目录通过厂商端点 `GET /models` 拉取并缓存 10 分钟，失败时保留缓存并允许手动输入。厂商预设是前端内置数据，定义在 `web/src/lib/providers.ts`。
 
+### 语音识别
+
+手机网页或 phoneapp 壳采集音频，经 `POST /api/asr` 上传，识别在 TV 端完成（ADR-0004）：`core/.../asr/` 的录音状态机与腾讯云 ASR 客户端（TC3 签名）负责调用，密钥经 `GET/PUT /api/asr` 配置并加密存储。
+
 ### 前端
 
-网页通过同源接口访问 TV：`/api/profiles`、`/api/models`、`/api/status`，控制与日志复用 `/ws`。`web/src/api/protocol.ts` 镜像服务端协议，`web/src/api/ws.ts` 负责带 Cookie 的连接与指数退避重连（4401/1008 不重连）。连接状态、消息分发、用户动作和运行时轮询拆在 `web/src/stores/connection/` 下。
+网页通过同源接口访问 TV：`/api/profiles`、`/api/models`、`/api/config`、`/api/status`、`/api/plugin`、`/api/asr`，控制与日志复用 `/ws`。`web/src/api/protocol.ts` 镜像服务端协议，`web/src/api/ws.ts` 负责带 Cookie 的连接与指数退避重连（4401/1008 不重连）。连接状态、消息分发、用户动作和运行时轮询拆在 `web/src/stores/connection/` 下。
 
 Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被 `.gitignore` 忽略，不要提交构建产物。
 
@@ -175,6 +206,8 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
 
 - 协议字段或消息类型：`protocol/.../Protocol.kt`、服务端处理器、`web/src/api/protocol.ts`、`web/e2e/fake-server.ts`。
 - 配置档案接口字段：`server/.../routes/ProfileRoutes.kt`、`web/src/api/profiles.ts`、`web/e2e/fake-server.ts`。
+- 插件与默认应用接口字段：`server/.../routes/PluginRoutes.kt`、`web/src/api/plugin.ts`、`web/src/lib/plugin.ts`、`web/e2e/fake-server.ts`。
+- 语音识别接口字段：`server/.../routes/AsrRoutes.kt`、`core/.../asr/`、`web/src/api/asr.ts`、`web/e2e/fake-server.ts`。
 - 设备动作：`DeviceActionNames`、`server/.../commands/DeviceCommandHandler.kt`、`web/src/lib/actions.ts` 及相关测试。
 - 通用 Agent 工具：在 `core/.../agent/tools/` 下实现 `AgentTool`，在 `AgentToolCatalog` 注册（通用定义放 `commonSpecs`），并按需更新 `AgentPrompts` 及相关测试。工具 Schema 由 `AgentToolCatalog.specsFor(context)` 按激活插件生成，没有静态全局注册表。
 - 应用专属工具：在 `core/.../apps/<id>/` 下实现 `TvAppPlugin`，在 `AppPluginRegistry`（运行时装配处）注册；插件工具自动进入激活时的 Schema 与执行注册表，无需改通用层。
@@ -206,8 +239,7 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
   - 规格：`.scratch/<feature>/spec.md`
   - 工单：`.scratch/<feature>/issues/NN-<slug>.md`，从 `01` 开始，一单一文件
   - 文件顶部用 `Status:` 记录 triage 状态，评论追加到 `## Comments`
-- Triage 状态固定为 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。
-- 领域文档消费方式见 `docs/agents/domain.md`，问题追踪约定见 `docs/agents/issue-tracker.md`。
+- Triage 状态词表见 `docs/agents/triage-labels.md`；领域文档消费方式见 `docs/agents/domain.md`，问题追踪约定见 `docs/agents/issue-tracker.md`。
 
 ## 测试策略
 
