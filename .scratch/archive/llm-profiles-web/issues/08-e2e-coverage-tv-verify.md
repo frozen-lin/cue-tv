@@ -25,4 +25,4 @@
 - JVM：`./gradlew test` 通过；core 657 条、server 206 条，0 失败。
 - 覆盖率：core 行覆盖 89.7%（6508/7254），server 行覆盖 88.5%（1959/2214），core + server 89.4%（8467/9468）；报告位于 `core/build/reports/jacoco/test/html/index.html` 与 `server/build/reports/jacoco/test/html/index.html`，数字已写入 `docs/COVERAGE.md`。
 - 文档：README 补充 E2E 覆盖范围；`docs/REAL-DEVICE-VERIFICATION.md` 增加第 6 节多档案真机验收清单（M1-M9），明确标注电视占用期间不执行。
-- 真机项未执行：电视正在使用，未运行 adb、未连接 `10.17.245.199`、未安装 APK、未执行非 DryRun 真机脚本。M1-M9 全部保持未勾选。
+- 真机项未执行：电视正在使用，未运行 adb、未连接 `<TV_IP>`、未安装 APK、未执行非 DryRun 真机脚本。M1-M9 全部保持未勾选。

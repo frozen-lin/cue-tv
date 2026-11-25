@@ -53,7 +53,7 @@
 - 实际起播：每次均为《庆余年》第 1 集。
 - 进程：全程 `oom_score_adj=100`，未被回收。
 
-报告文件：`.scratch/tv-verify/e2e-20.md` 与 `.scratch/tv-verify/e2e-20.json`（本地临时目录，不提交）。
+报告曾位于 `.scratch/tv-verify/e2e-20.md` 与 `.scratch/tv-verify/e2e-20.json`；该目录属于本地临时产物，已在 2026-11-25 清理，不纳入版本控制。
 
 ## 3. 保活验证
 

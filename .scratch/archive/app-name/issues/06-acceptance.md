@@ -26,7 +26,7 @@
 
 ### 2026-11-15 真机复验
 
-- 设备：TV `192.168.100.103:5555`（MiTV-MTEQ0），手机 `8ece10e4`（2304FPN6DC）。
+- 设备：TV `<TV_IP>:5555`（MiTV-MTEQ0），手机 `8ece10e4`（2304FPN6DC）。
 - 扫码配对：电视端重新截图解码二维码得到一次性令牌，`GET /?pair=` 兑换成功，下发 `tv_session` Cookie（302 → 200）。
 - WebSocket 文本回显：携带 Cookie 连接 `/ws`，发送 `{"type":"text","text":"你好"}`，依次收到 `state=connected`、`task_status=idle`、`state=received`（detail 回显），随后发送 `cancel` 终止，未触发真实任务。
 - 手机麦克风语音输入：15:42:37 真机 ASR 成功（`TencentAsrClient: ASR 请求完成：状态=200，耗时=781ms，音频时长=2580ms`）。

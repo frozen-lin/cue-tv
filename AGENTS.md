@@ -239,6 +239,8 @@ Vite 的 `outDir` 直接指向 `server/src/main/resources/web`，该目录已被
   - 规格：`.scratch/<feature>/spec.md`
   - 工单：`.scratch/<feature>/issues/NN-<slug>.md`，从 `01` 开始，一单一文件
   - 文件顶部用 `Status:` 记录 triage 状态，评论追加到 `## Comments`
+- 已完成或仅作历史参考的 `.scratch/<feature>/` 移入 `.scratch/archive/<feature>/`，并在 `.scratch/archive/README.md` 记录归档原因；仍待处理的目录保留在顶层。
+- `.scratch/` 及其归档目录不得写入真实电视 IP、设备序列号等环境标识，统一用 `<TV_IP>` 等占位符替代。
 - Triage 状态词表见 `docs/agents/triage-labels.md`；领域文档消费方式见 `docs/agents/domain.md`，问题追踪约定见 `docs/agents/issue-tracker.md`。
 
 ## 测试策略
