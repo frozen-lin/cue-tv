@@ -56,6 +56,10 @@
             "type": "playback_action",
             "action": "volume_up"
         },
+        "plugin_history": {
+            "type": "plugin_history",
+            "pluginId": "tvbox"
+        },
         "search": {
             "type": "search",
             "keyword": "庆余年"

@@ -3,6 +3,7 @@ package com.ohmytv.core.apps
 import com.ohmytv.core.agent.DangerousActionSemantics
 import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
+import com.ohmytv.core.apps.history.AppHistoryNavigation
 import com.ohmytv.core.device.SensitiveFieldPatterns
 import com.ohmytv.core.playback.PlaybackDependencies
 import com.ohmytv.core.playback.PlaybackOrchestratorPort
@@ -46,6 +47,8 @@ interface TvAppPlugin {
      */
     val navigationHints: String? get() = null
 
+    /** 历史页入口知识；为空表示该插件不提供历史能力。 */
+    val historyNavigation: AppHistoryNavigation? get() = null
     /** 专属工具定义；工厂在工具实例化时调用，可访问设备网关等共享依赖。 */
     fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> = emptyList()
 
@@ -91,4 +94,5 @@ enum class PluginCapability(val id: String) {
     PLAYBACK("playback"),
     SWITCH_SOURCE("switchSource"),
     LAUNCH_APP("launchApp"),
+    HISTORY("history"),
 }

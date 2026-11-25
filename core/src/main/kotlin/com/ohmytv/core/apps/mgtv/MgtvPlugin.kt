@@ -6,9 +6,12 @@ import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
 import com.ohmytv.core.apps.PluginCapability
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.history.AppHistoryNavigation
+import com.ohmytv.core.apps.history.AppHistoryTool
 import com.ohmytv.core.apps.mgtv.tools.MgtvControlTool
 import com.ohmytv.core.apps.mgtv.tools.MgtvPlayTool
 import com.ohmytv.core.apps.mgtv.tools.MgtvSearchTool
+import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.SensitiveFieldPatterns
 
 /**
@@ -27,6 +30,12 @@ class MgtvPlugin : TvAppPlugin {
         PluginCapability.SEARCH,
         PluginCapability.PLAYBACK,
         PluginCapability.LAUNCH_APP,
+        PluginCapability.HISTORY,
+    )
+
+    override val historyNavigation: AppHistoryNavigation = AppHistoryNavigation(
+        entryLabels = listOf("历史", "观看历史", "我的历史"),
+        menuKeys = listOf(Key.DPAD_UP, Key.DPAD_UP),
     )
 
     override val guide: String = """
@@ -61,6 +70,12 @@ class MgtvPlugin : TvAppPlugin {
             }
         },
         { AgentToolDefinition(MgtvControlTool.SPEC) { MgtvControlTool(it.device) } },
+        AppHistoryTool.definition(
+            name = "mgtv_history",
+            appName = displayName,
+            packageName = TARGET_PACKAGE,
+            navigation = historyNavigation,
+        ),
     )
 
     /** 会员购买与登录语义；分类和确认去重仍由通用层处理。 */

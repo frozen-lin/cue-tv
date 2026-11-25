@@ -9,6 +9,7 @@ import com.ohmytv.server.commands.DeviceAgentTask
 import com.ohmytv.server.commands.DeferredConfirmationGate
 import com.ohmytv.server.commands.DeviceCommandHandler
 import com.ohmytv.server.commands.PlaybackCommandHandler
+import com.ohmytv.server.commands.PluginHistoryCommandHandler
 import com.ohmytv.server.commands.SearchCommandHandler
 import com.ohmytv.server.support.ConnectionCommandLimiter
 
@@ -49,6 +50,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_TEXT_LENGTH: Int = 1_000
 private const val MAX_DEVICE_COMMANDS_PER_SECOND: Int = 10
+private const val PLUGIN_HISTORY_ACTION: String = "plugin_history"
 
 /** 心跳无应答时使用的关闭码：可重连，不影响已配对凭据。 */
 private const val HEARTBEAT_CLOSE_CODE: Short = 1001
@@ -84,6 +86,7 @@ internal class WebSocketConnectionHandler(
         orchestratorProvider = controller::orchestratorFor,
         defaultAppResolution = controller::defaultAppResolution,
     )
+    private val historyCommands = PluginHistoryCommandHandler(controller, config)
     private val deviceCommandLimiter = ConnectionCommandLimiter(
         maxCommands = MAX_DEVICE_COMMANDS_PER_SECOND,
         windowMillis = 1_000L,
@@ -301,10 +304,16 @@ internal class WebSocketConnectionHandler(
                 }
             }
 
-            is ClientMessage.Device -> {
+            is ClientMessage.Device, is ClientMessage.PluginHistory -> {
                 val job = scope.launch {
                     // 设备动作可能等待确认；放到子协程避免阻塞消息循环读取 confirm。
-                    deviceCommandMutex.withLock { handleDeviceCommand(message) }
+                    deviceCommandMutex.withLock {
+                        when (message) {
+                            is ClientMessage.Device -> handleDeviceCommand(message)
+                            is ClientMessage.PluginHistory -> handlePluginHistory(message)
+                            else -> Unit
+                        }
+                    }
                 }
                 synchronized(deviceJobs) { deviceJobs += job }
                 job.invokeOnCompletion {
@@ -433,6 +442,38 @@ internal class WebSocketConnectionHandler(
             logDirectAction(message, response)
         }
         sendMessage(response)
+    }
+
+    private suspend fun handlePluginHistory(message: ClientMessage.PluginHistory) {
+        if (controller.activeDeviceTask(requireDeviceId()) != null) {
+            sendMessage(
+                ServerMessage.ActionResult(
+                    action = PLUGIN_HISTORY_ACTION,
+                    success = false,
+                    error = controller.deviceBusyMessage(),
+                ),
+            )
+            return
+        }
+        if (!deviceCommandLimiter.allow(controller.nowMillis())) {
+            sendMessage(
+                ServerMessage.ActionResult(
+                    action = PLUGIN_HISTORY_ACTION,
+                    success = false,
+                    error = "操作过于频繁，请稍后再试",
+                ),
+            )
+            return
+        }
+        val result = historyCommands.open(message.pluginId)
+        sendMessage(
+            ServerMessage.ActionResult(
+                action = PLUGIN_HISTORY_ACTION,
+                success = result.success,
+                error = if (result.success) null else result.message,
+            ),
+        )
+        result.observation?.let { sendMessage(ServerMessage.Observation(it.toDto())) }
     }
 
     /**

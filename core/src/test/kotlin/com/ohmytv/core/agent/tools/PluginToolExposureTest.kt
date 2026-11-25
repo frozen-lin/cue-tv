@@ -7,6 +7,9 @@ import com.ohmytv.core.agent.node
 import com.ohmytv.core.agent.observation
 import com.ohmytv.core.agent.toolCall
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.mgtv.MgtvPlugin
+import com.ohmytv.core.apps.qigua.QiguaPlugin
+import com.ohmytv.core.apps.tvbox.TvBoxPlugin
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.llm.LlmTool
 import kotlinx.coroutines.test.runTest
@@ -169,5 +172,16 @@ class PluginToolExposureTest {
 
         assertTrue(result.success)
         assertTrue(result.summary.contains("没有专属操作指南"))
+    }
+    @Test
+    fun `三个自有工具插件贡献历史工具`() {
+        val plugins = listOf(TvBoxPlugin(), MgtvPlugin(), QiguaPlugin())
+        val names = plugins.flatMap { plugin ->
+            AgentToolCatalog.specsFor(context(plugin)).map { it.name }
+        }
+
+        assertTrue("tvbox_history" in names)
+        assertTrue("mgtv_history" in names)
+        assertTrue("qigua_history" in names)
     }
 }

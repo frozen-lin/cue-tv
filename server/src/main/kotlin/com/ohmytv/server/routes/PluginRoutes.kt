@@ -22,6 +22,7 @@ internal object ExposedFeatures {
     const val SEARCH = "search"
     const val PLAY = "play"
     const val LAUNCH = "launch"
+    const val HISTORY = "history"
 }
 
 /** 插件公开摘要；只包含网页展示所需字段，不包含包名、端口等身份知识。 */
@@ -194,6 +195,9 @@ private fun TvAppPlugin.exposedFeatures(installed: Boolean, playable: Boolean): 
         }
         if (PluginCapability.LAUNCH_APP in capabilities) {
             add(ExposedFeatures.LAUNCH)
+        }
+        if (PluginCapability.HISTORY in capabilities) {
+            add(ExposedFeatures.HISTORY)
         }
     }
 }

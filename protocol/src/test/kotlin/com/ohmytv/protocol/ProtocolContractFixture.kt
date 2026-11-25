@@ -37,6 +37,7 @@ val clientMessageSamples: Map<KClass<out ClientMessage>, ClientMessage> = mapOf(
         fullscreen = false,
     ),
     ClientMessage.PlaybackAction::class to ClientMessage.PlaybackAction(action = "volume_up"),
+    ClientMessage.PluginHistory::class to ClientMessage.PluginHistory(pluginId = "tvbox"),
     ClientMessage.Device::class to ClientMessage.Device(
         action = "set_text",
         nodeId = "0.2.1",

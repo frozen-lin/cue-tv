@@ -187,6 +187,27 @@ export function playbackAction(action: string): void {
   actionNotice.value = { text: '正在发送播放控制', level: 'info' }
 }
 
+/** 通过 WebSocket 打开目标应用历史页，与 Agent 的 history 工具共用电视端实现。 */
+export function openPluginHistory(pluginId: string): void {
+  const id = pluginId.trim()
+  if (!id) {
+    return
+  }
+  if (!connected.value) {
+    toast.show('尚未连接电视，请等待重连')
+    return
+  }
+  if (agentRunning.value || !deviceAvailable.value) {
+    actionNotice.value = { text: '设备暂不可用，请稍后再试', level: 'warn' }
+    return
+  }
+  if (!send({ type: 'plugin_history', pluginId: id })) {
+    toast.show('尚未连接电视，请等待重连')
+    return
+  }
+  addLog('send', `打开${id}历史记录`)
+  toast.show('正在打开历史记录')
+}
 export function stopPlayback(): void {
   playbackAction('back')
 }

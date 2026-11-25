@@ -45,7 +45,7 @@ class TvBoxPluginTest {
         assertFalse(registry.matchesResourceId("com.huawei.himovceie:id/tvName"))
         assertTrue(registry.redactBareFields("tvPlayUrl=secret").contains("[已隐藏]"))
         assertEquals(
-            listOf("search", "playback", "switchSource", "launchApp"),
+            listOf("search", "playback", "switchSource", "launchApp", "history"),
             plugin.capabilities.map { it.id },
         )
         assertEquals("tv", plugin.icon)

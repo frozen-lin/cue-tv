@@ -73,6 +73,10 @@ sealed interface ClientMessage {
     @SerialName("playback_action")
     data class PlaybackAction(val action: String) : ClientMessage
 
+    /** 打开目标应用的历史记录页；[pluginId] 由服务端按已安装插件解析。 */
+    @Serializable
+    @SerialName("plugin_history")
+    data class PluginHistory(val pluginId: String) : ClientMessage
     /**
      * 直接设备操作。行走骨架阶段只开放固定动作，
      * [action] 取值见 [DeviceActionNames]。

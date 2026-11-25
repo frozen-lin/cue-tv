@@ -17,8 +17,8 @@ const TVBOX = {
   id: 'tvbox',
   displayName: '影视仓',
   icon: 'tv',
-  capabilities: ['search', 'playback', 'switchSource', 'launchApp'],
-  exposedFeatures: ['search', 'play', 'launch'],
+  capabilities: ['search', 'playback', 'switchSource', 'launchApp', 'history'],
+  exposedFeatures: ['search', 'play', 'launch', 'history'],
   installed: true,
   playable: true,
 }
@@ -61,6 +61,17 @@ test('图标列表展示全量目标应用并标记安装状态', async ({ page 
   ).toBe(true)
 })
 
+test('历史入口按后端暴露的功能显示', async ({ page }) => {
+  await installFakeServer(page, { allPlugins: [TVBOX, MGTV] })
+  await openControl(page)
+
+  const section = zone(page)
+  await section.getByRole('button', { name: '查看影视仓' }).click()
+  await expect(section.getByRole('button', { name: '历史记录' })).toBeVisible()
+
+  await section.getByRole('button', { name: '查看芒果TV' }).click()
+  await expect(section.getByRole('button', { name: '历史记录' })).toHaveCount(0)
+})
 test('点击图标展开后端暴露的功能，点击其他区域收起', async ({ page }) => {
   await installFakeServer(page, { allPlugins: [TVBOX, KTCPP] })
   await openControl(page)

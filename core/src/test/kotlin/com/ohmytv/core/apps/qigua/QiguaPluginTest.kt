@@ -33,7 +33,7 @@ class QiguaPluginTest {
         assertFalse(plugin.supportsDeterministicPlayback)
         assertEquals("tv", plugin.icon)
         assertEquals(
-            listOf("search", "playback", "launchApp"),
+            listOf("search", "playback", "launchApp", "history"),
             plugin.capabilities.map(PluginCapability::id),
         )
     }

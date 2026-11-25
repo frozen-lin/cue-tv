@@ -172,6 +172,11 @@ export interface ClientPlaybackActionMessage {
   action: string
 }
 
+/** 打开目标应用的历史记录页；插件 id 由服务端按已安装插件解析。 */
+export interface ClientPluginHistoryMessage {
+  type: 'plugin_history'
+  pluginId: string
+}
 export interface ClientDeviceMessage {
   type: 'device'
   action: string
@@ -217,6 +222,7 @@ export type ClientMessage =
   | ClientSearchMessage
   | ClientPlayMessage
   | ClientPlaybackActionMessage
+  | ClientPluginHistoryMessage
   | ClientDeviceMessage
   | ClientConfirmMessage
   | ClientAnswerMessage
@@ -232,6 +238,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'search',
   'play',
   'playback_action',
+  'plugin_history',
   'device',
   'confirm',
   'answer',

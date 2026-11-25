@@ -33,6 +33,7 @@ export const ACTION_LABELS: Record<string, string> = {
   voldown: '音量减',
   fastforward: '快进',
   launch: '启动目标应用',
+  plugin_history: '打开历史记录',
   observe: '读取界面',
   screenshot: '截取电视画面',
   dump: '读取界面节点树',

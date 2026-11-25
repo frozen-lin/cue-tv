@@ -6,6 +6,9 @@ import com.ohmytv.core.agent.tools.AgentToolContext
 import com.ohmytv.core.agent.tools.AgentToolDefinition
 import com.ohmytv.core.apps.PluginCapability
 import com.ohmytv.core.apps.TvAppPlugin
+import com.ohmytv.core.apps.history.AppHistoryNavigation
+import com.ohmytv.core.apps.history.AppHistoryTool
+import com.ohmytv.core.device.Key
 import com.ohmytv.core.device.SensitiveFieldPatterns
 import com.ohmytv.core.playback.PlaybackDependencies
 import com.ohmytv.core.playback.PlaybackOrchestratorPort
@@ -43,6 +46,12 @@ class TvBoxPlugin : TvAppPlugin {
         PluginCapability.PLAYBACK,
         PluginCapability.SWITCH_SOURCE,
         PluginCapability.LAUNCH_APP,
+        PluginCapability.HISTORY,
+    )
+
+    override val historyNavigation: AppHistoryNavigation = AppHistoryNavigation(
+        entryLabels = listOf("历史", "观看历史", "我的历史", "播放历史"),
+        menuKeys = listOf(Key.DPAD_LEFT) + List(6) { Key.DPAD_UP },
     )
 
     override val guide: String = """
@@ -68,6 +77,12 @@ class TvBoxPlugin : TvAppPlugin {
                 SwitchSourceTool(PlaybackStartOperation(it))
             }
         },
+        AppHistoryTool.definition(
+            name = "tvbox_history",
+            appName = displayName,
+            packageName = PACKAGE_CANDIDATES.first(),
+            navigation = historyNavigation,
+        ),
     )
 
     /**

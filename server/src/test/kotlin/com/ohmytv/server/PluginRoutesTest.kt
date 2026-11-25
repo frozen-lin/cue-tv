@@ -52,7 +52,7 @@ class PluginRoutesTest {
         assertEquals("影视仓", plugin["displayName"]?.jsonPrimitive?.content)
         assertEquals("tv", plugin["icon"]?.jsonPrimitive?.content)
         assertEquals(
-            listOf("search", "playback", "switchSource", "launchApp"),
+            listOf("search", "playback", "switchSource", "launchApp", "history"),
             plugin["capabilities"]?.jsonArray?.map { it.jsonPrimitive.content },
         )
     }
@@ -251,14 +251,14 @@ class PluginRoutesTest {
         assertEquals(true, tvbox["installed"]?.jsonPrimitive?.boolean)
         assertEquals(true, tvbox["playable"]?.jsonPrimitive?.boolean)
         assertEquals(
-            listOf("search", "play", "launch"),
+            listOf("search", "play", "launch", "history"),
             tvbox["exposedFeatures"]?.jsonArray?.map { it.jsonPrimitive.content },
         )
         val mgtv = requireNotNull(byId["mgtv"]).jsonObject
         assertEquals(true, mgtv["installed"]?.jsonPrimitive?.boolean)
         assertEquals(false, mgtv["playable"]?.jsonPrimitive?.boolean)
         assertEquals(
-            listOf("search", "launch"),
+            listOf("search", "launch", "history"),
             mgtv["exposedFeatures"]?.jsonArray?.map { it.jsonPrimitive.content },
         )
         val xiaodianshi = requireNotNull(byId["xiaodianshi"]).jsonObject

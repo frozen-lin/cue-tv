@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Loader2, Play, Search } from 'lucide-vue-next'
+import { History, Loader2, Play, Search } from 'lucide-vue-next'
 import StatusDot from './StatusDot.vue'
 import { useApp } from '../stores/app'
 import type { RuntimeLevel } from '../api/types'
@@ -30,6 +30,7 @@ const {
   closePluginPanel,
   switchTargetApp,
   launchTargetApp,
+  openPluginHistory,
 } = useApp()
 
 const keyword = ref('')
@@ -97,6 +98,12 @@ function launch() {
   const id = selectedPlugin.value?.id
   if (id) {
     void launchTargetApp(id)
+  }
+}
+function openHistory() {
+  const id = selectedPlugin.value?.id
+  if (id) {
+    openPluginHistory(id)
   }
 }
 </script>
@@ -306,6 +313,16 @@ function launch() {
           启动应用
         </button>
 
+        <button
+          v-if="selectedFeatures.includes('history')"
+          type="button"
+          class="mt-4 flex h-9 items-center gap-1 rounded-control border border-control px-4 text-[14px] text-muted hover:text-ink disabled:opacity-40"
+          :disabled="!canControlDevice"
+          @click="openHistory()"
+        >
+          <History :size="14" :stroke-width="1.8" aria-hidden="true" />
+          历史记录
+        </button>
         <button
           v-if="canSwitchDefault"
           type="button"

@@ -4,13 +4,14 @@ export type TabId = 'control' | 'device' | 'config' | 'log'
  * 插件特性能力标识，与后端 /api/plugin 的 capabilities 字符串枚举一致。
  * 后端可能新增取值，前端遇到未知值直接忽略，不报错。
  */
-export type PluginCapability = 'search' | 'playback' | 'switchSource' | 'launchApp'
+export type PluginCapability = 'search' | 'playback' | 'switchSource' | 'launchApp' | 'history'
 
 const PLUGIN_CAPABILITIES: readonly PluginCapability[] = [
   'search',
   'playback',
   'switchSource',
   'launchApp',
+  'history',
 ]
 
 /** 判断字符串是否为已支持的插件能力；未知能力一律按未支持处理。 */
@@ -21,9 +22,9 @@ export function isPluginCapability(value: string): value is PluginCapability {
  * 用户可见操作入口，由后端 exposedFeatures 下发。
  * 与 capabilities（Agent 能力）语义不同，前端只按这里决定渲染哪些操作。
  */
-export type ExposedFeature = 'search' | 'play' | 'launch'
+export type ExposedFeature = 'search' | 'play' | 'launch' | 'history'
 
-const EXPOSED_FEATURES: readonly ExposedFeature[] = ['search', 'play', 'launch']
+const EXPOSED_FEATURES: readonly ExposedFeature[] = ['search', 'play', 'launch', 'history']
 
 /** 未知操作入口一律忽略，保证后端新增取值不改前端。 */
 export function isExposedFeature(value: string): value is ExposedFeature {
