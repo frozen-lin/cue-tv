@@ -506,6 +506,25 @@ class CompositeDeviceGatewayTest {
     }
 
     @Test
+    fun `启动新应用后不再被本机保护拦住`() = runBlocking {
+        val protectedObservation = Observation(packageName = "com.ohmytv.agent")
+        val shizuku = FakeGateway(shizukuReadyStatus, observation = protectedObservation)
+        val accessibility = FakeGateway(accessibilityStatus, observation = protectedObservation)
+        val composite = CompositeDeviceGateway(
+            shizuku = shizuku,
+            accessibility = accessibility,
+            shizukuStateProvider = { ShizukuState.READY },
+            protectedPackagesProvider = { setOf("com.ohmytv.agent") },
+        )
+
+        composite.observe()
+        composite.launchApp("com.gitvdemo.video")
+        val result = composite.pressKey(Key.BACK)
+
+        assertTrue(result.success)
+    }
+
+    @Test
     fun `无障碍不可用时文本输入返回明确错误`() = runBlocking {
         val shizuku = FakeGateway(shizukuReadyStatus)
         val accessibility = FakeGateway(accessibilityStatus.copy(available = false))

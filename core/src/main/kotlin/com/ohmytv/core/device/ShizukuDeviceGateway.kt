@@ -74,11 +74,13 @@ class ShizukuDeviceGateway(
         }
         val monkey = shell.run(ShellCommandTemplates.launchApp(packageName), COMMAND_TIMEOUT_MS)
         if (monkey.success && monkey.stdoutText().contains("Events injected")) {
+            lastObservedPackage = packageName
             return success()
         }
         val fallback = shell.run(ShellCommandTemplates.startActivity(packageName), COMMAND_TIMEOUT_MS)
         val output = fallback.stdoutText()
         if (fallback.success && (output.contains("Status: ok") || output.contains("Activity:"))) {
+            lastObservedPackage = packageName
             return success()
         }
         val reason = when {
@@ -101,7 +103,10 @@ class ShizukuDeviceGateway(
         if (!result.success) {
             return lastObservedPackage
         }
-        return ForegroundPackageParser.parse(result.stdoutText()) ?: lastObservedPackage
+        val parsed = ForegroundPackageParser.parse(result.stdoutText())
+        // 解析成功就更新回退值，避免回退到已经过期的旧包名。
+        parsed?.let { lastObservedPackage = it }
+        return parsed ?: lastObservedPackage
     }
 
     override suspend fun dumpUi(reason: String?): Observation {
@@ -122,7 +127,11 @@ class ShizukuDeviceGateway(
                             error = "不允许读取本机应用界面",
                         )
                     }
-                    if (observation.error == null) {
+                    if (observation.error == null ||
+                        observation.error == UiObservationErrors.NO_ACCESSIBLE_NODES
+                    ) {
+                        // 自绘界面能成功 dump 但没有任何可读节点，原样返回，
+                        // 让上层区分“观测不到”和真正的读取失败。
                         cleanupUiDump()
                         return observation
                     }

@@ -49,7 +49,7 @@ object UiAutomatorDumpParser {
                 nodes = nodes,
                 timestampMs = timestampMs,
                 truncated = state.truncated,
-                error = if (nodes.isEmpty()) "当前界面没有可读的 UI 节点" else null,
+                error = if (nodes.isEmpty()) UiObservationErrors.NO_ACCESSIBLE_NODES else null,
             )
         }.getOrElse {
             errorObservation(timestampMs, "UI XML 解析失败")

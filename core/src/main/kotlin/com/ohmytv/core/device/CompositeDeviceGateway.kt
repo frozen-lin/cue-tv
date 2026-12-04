@@ -104,13 +104,19 @@ class CompositeDeviceGateway(
         )
     }
 
-    override suspend fun launchApp(packageName: String): ActionResult =
-        when (route(RoutedAction.LAUNCH_APP)) {
+    override suspend fun launchApp(packageName: String): ActionResult {
+        val result = when (route(RoutedAction.LAUNCH_APP)) {
             DeviceChannel.ACCESSIBILITY -> accessibility.launchApp(packageName)
             DeviceChannel.SHIZUKU -> shizuku.launchApp(packageName)
             DeviceChannel.NONE -> failure("启动应用需要无障碍或 Shizuku 通道", unsupported = true)
             null -> failure("启动应用需要无障碍或 Shizuku 通道", unsupported = true)
         }
+        // 启动成功后前台已切走；不刷新会让后续动作误判为本机受保护界面。
+        if (result.success) {
+            lastObservedPackage = packageName
+        }
+        return result
+    }
 
     override suspend fun observe(): Observation = observeWithFallback(dump = false)
 
@@ -357,9 +363,8 @@ class CompositeDeviceGateway(
 
     /** 受保护界面不返回任何节点内容，只返回结构化错误。 */
     private fun guardObservation(observation: Observation): Observation {
-        if (observation.packageName != null) {
-            lastObservedPackage = observation.packageName
-        }
+        // 记下前台包名，受保护界面也要记，否则本机界面上的动作会失去拦截。
+        observation.packageName?.let { lastObservedPackage = it }
         return if (isProtected(observation.packageName)) {
             Observation(
                 packageName = observation.packageName,

@@ -251,6 +251,54 @@ class AgentReflectorTest {
         assertEquals("读取失败", result.errorDescription)
     }
 
+    @Test
+    fun `自绘界面读不到节点时不计入无变化`() = runTest {
+        val empty = com.ohmytv.core.device.Observation(packageName = "com.ktcp.video")
+
+        val result = reflector.reflect(
+            task = task(),
+            before = empty,
+            after = empty,
+            toolResult = successResult("tap"),
+        )
+
+        assertEquals(AgentOutcome.A, result.outcome)
+        assertFalse(result.noChange)
+    }
+
+    @Test
+    fun `自绘界面观测失败也不计入无变化`() = runTest {
+        val empty = com.ohmytv.core.device.Observation(packageName = "com.ktcp.video")
+
+        val result = reflector.reflect(
+            task = task(),
+            before = empty,
+            after = empty,
+            toolResult = AgentToolResult("observe", success = false, summary = "当前界面没有可读的 UI 节点"),
+        )
+
+        assertEquals(AgentOutcome.C, result.outcome)
+        assertFalse(result.noChange)
+    }
+
+    @Test
+    fun `自绘界面观测报错但工具成功时判定为 A`() = runTest {
+        val empty = com.ohmytv.core.device.Observation(
+            packageName = "com.ktcp.video",
+            error = com.ohmytv.core.device.UiObservationErrors.NO_ACCESSIBLE_NODES,
+        )
+
+        val result = reflector.reflect(
+            task = task(),
+            before = empty,
+            after = empty,
+            toolResult = successResult("app_guide"),
+        )
+
+        assertEquals(AgentOutcome.A, result.outcome)
+        assertFalse(result.noChange)
+    }
+
     private fun successResult(toolName: String): AgentToolResult =
         AgentToolResult(toolName = toolName, success = true, summary = "成功")
 }

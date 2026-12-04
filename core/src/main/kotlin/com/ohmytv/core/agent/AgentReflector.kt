@@ -3,6 +3,7 @@ package com.ohmytv.core.agent
 import com.ohmytv.core.device.MediaState
 import com.ohmytv.core.device.Observation
 import com.ohmytv.core.device.SensitiveTextRedactor
+import com.ohmytv.core.device.UiObservationErrors
 import com.ohmytv.core.device.displayText
 import com.ohmytv.core.device.flattenNodes
 import com.ohmytv.core.device.resourceName
@@ -31,6 +32,18 @@ internal data class ObservationFingerprint(
 )
 
 internal object ObservationFingerprintBuilder {
+
+    /** 界面没有任何可读节点时无法判断是否变化，调用方不能当成“没有变化”。 */
+    fun isUnobservable(observation: Observation): Boolean = when {
+        observation.error == UiObservationErrors.NO_ACCESSIBLE_NODES -> true
+        // 其他读取失败是真故障，不能当成“观测不到”放过。
+        observation.error != null -> false
+        else -> observation.flattenNodes().none { node ->
+            node.clickable || node.focused ||
+                !node.displayText().isNullOrBlank() ||
+                !node.contentDescription.isNullOrBlank()
+        }
+    }
 
     fun of(observation: Observation, mediaState: MediaState?): ObservationFingerprint {
         val entries = observation.flattenNodes()
@@ -113,26 +126,37 @@ class AgentReflector(
         val beforePrint = ObservationFingerprintBuilder.of(before, beforeMediaState)
         val afterPrint = ObservationFingerprintBuilder.of(after, afterMediaState)
         val changed = beforePrint.signature != afterPrint.signature
+        // 自绘界面读不到任何节点，指纹永远相同；这种情况不能当成“没有变化”，
+        // 否则任务会在 NO_PROGRESS 保护下提前中止，而唯一可用通道是截图。
+        val unobservable = ObservationFingerprintBuilder.isUnobservable(after)
 
         if (!toolResult.success) {
             return AgentReflection(
                 outcome = AgentOutcome.C,
                 errorDescription = toolResult.summary,
-                noChange = !changed,
+                noChange = !changed && !unobservable,
             )
         }
         if (toolResult.toolName in NON_MUTATING_TOOLS) {
             // 观测类工具不改变界面，但连续多轮界面完全不变同样说明卡住。
-            return AgentReflection(outcome = AgentOutcome.A, noChange = !changed)
+            return AgentReflection(outcome = AgentOutcome.A, noChange = !changed && !unobservable)
         }
         if (after.error != null) {
+            // 自绘界面读不到节点属于“观测不到”，不是动作失败；
+            // 工具本身成功时按 A 处理，否则 app_guide / screenshot 会被逐次计为失败。
+            if (unobservable && toolResult.success) {
+                return AgentReflection(outcome = AgentOutcome.A, noChange = false)
+            }
             return AgentReflection(
                 outcome = AgentOutcome.C,
                 errorDescription = after.error,
-                noChange = !changed,
+                noChange = !changed && !unobservable,
             )
         }
         if (!changed) {
+            if (unobservable) {
+                return AgentReflection(outcome = AgentOutcome.A, noChange = false)
+            }
             return AgentReflection(
                 outcome = AgentOutcome.C,
                 errorDescription = "界面没有变化",

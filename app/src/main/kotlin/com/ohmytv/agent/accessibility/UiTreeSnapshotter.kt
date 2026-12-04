@@ -1,6 +1,7 @@
 package com.ohmytv.agent.accessibility
 
 import com.ohmytv.core.device.Observation
+import com.ohmytv.core.device.UiObservationErrors
 import com.ohmytv.core.device.UiNode
 import com.ohmytv.protocol.DeviceLimits
 
@@ -48,7 +49,7 @@ internal object UiTreeSnapshotter {
             nodes = collected,
             timestampMs = timestampMs,
             truncated = state.truncated,
-            error = if (collected.isEmpty()) "当前界面没有可读的 UI 节点" else null,
+            error = if (collected.isEmpty()) UiObservationErrors.NO_ACCESSIBLE_NODES else null,
         )
     }
 

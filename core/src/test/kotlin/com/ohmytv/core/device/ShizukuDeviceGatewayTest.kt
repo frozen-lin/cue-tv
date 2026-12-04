@@ -288,6 +288,29 @@ class ShizukuDeviceGatewayTest {
     }
 
     @Test
+    fun `启动应用后前台回退值更新为新包名`() = runBlocking {
+        val runner = RecordingShellRunner { command ->
+            when (command.name) {
+                "uiautomator", "rm" -> ok()
+                "cat" -> ok(xml)
+                "monkey" -> ok("Events injected: 1")
+                else -> fail()
+            }
+        }
+        val gateway = ShizukuDeviceGateway(
+            stateProvider = { ShizukuState.READY },
+            shell = runner,
+            screenSizeProvider = { ScreenSize(1920, 1080) },
+            protectedPackagesProvider = { setOf("com.test") },
+        )
+
+        gateway.dumpUi()
+        gateway.launchApp("com.other")
+
+        assertEquals("com.other", gateway.foregroundPackage())
+    }
+
+    @Test
     fun `期望文本不匹配时拒绝过期节点`() = runBlocking {
         val runner = RecordingShellRunner { command ->
             when (command.name) {
