@@ -49,7 +49,19 @@ Cue 需要至少一条通道才能观测和操作第三方应用，两者可以�
 
 ## 三、界面
 
-底部四个 Tab。
+电视端显示配对二维码与运行状态：
+
+![电视端配对页](docs/screenshots/tv-pairing.png)
+
+手机网页底部四个 Tab：
+
+| 控制 | 设备 |
+| --- | --- |
+| ![控制](docs/screenshots/web-control.png) | ![设备](docs/screenshots/web-device.png) |
+
+| 配置 | 日志 |
+| --- | --- |
+| ![配置](docs/screenshots/web-config.png) | ![日志](docs/screenshots/web-log.png) |
 
 ### 控制
 

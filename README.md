@@ -13,7 +13,19 @@
 
 ## 截图
 
-> 待补：电视端控制页、配对后的手机网页、手机 App 语音按钮。
+电视端配对页：
+
+![电视端配对页](docs/screenshots/tv-pairing.png)
+
+手机网页（控制 / 设备 / 配置 / 日志）：
+
+| 控制 | 设备 |
+| --- | --- |
+| ![控制](docs/screenshots/web-control.png) | ![设备](docs/screenshots/web-device.png) |
+
+| 配置 | 日志 |
+| --- | --- |
+| ![配置](docs/screenshots/web-config.png) | ![日志](docs/screenshots/web-log.png) |
 
 ## 手机 App（可选）
 
