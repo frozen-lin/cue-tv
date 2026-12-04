@@ -14,12 +14,11 @@ import kotlin.test.assertTrue
 class CompatibilityDocsTest {
 
     private val glossary: String by lazy { read("GLOSSARY.md") }
-    private val matrix: String by lazy { read(".scratch/multi-brand-compat/compatibility-matrix.md") }
-    private val delivery: String by lazy { read("docs/DELIVERY.md") }
-    private val followupSpec: String by lazy { read(".scratch/tv-real-device-followup/spec.md") }
-    private val followupIssue: String by lazy {
-        read(".scratch/tv-real-device-followup/issues/01-deferred-real-device-verification.md")
+    /** 兼容矩阵已随多品牌兼容 feature 归档，路径跟随归档目录。 */
+    private val matrix: String by lazy {
+        read(".scratch/archive/multi-brand-compat/compatibility-matrix.md")
     }
+    private val delivery: String by lazy { read("docs/DELIVERY.md") }
 
     @Test
     fun `术语表包含保活策略词条并说明默认画中画`() {
@@ -108,18 +107,6 @@ class CompatibilityDocsTest {
         assertTrue(
             delivery.contains("硬编码"),
             "「多品牌/型号兼容」应说明未按厂商硬编码分支",
-        )
-    }
-
-    @Test
-    fun `真机补验规格与工单引用多品牌兼容 feature`() {
-        assertTrue(
-            followupSpec.contains(".scratch/multi-brand-compat"),
-            "真机补验规格应引用多品牌兼容 feature",
-        )
-        assertTrue(
-            followupIssue.contains(".scratch/multi-brand-compat"),
-            "真机补验工单应引用多品牌兼容 feature",
         )
     }
 
