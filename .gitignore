@@ -30,6 +30,8 @@ docs/phase0-artifacts/
 .tmp-research/
 mm-cn.md
 
+# 本机专属的智能体笔记，含本机绝对路径与设备信息，不纳入版本控制
+.agents/.local/
 # 系统文件
 .DS_Store
 Thumbs.db
