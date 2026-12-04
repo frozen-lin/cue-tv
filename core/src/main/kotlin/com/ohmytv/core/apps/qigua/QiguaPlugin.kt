@@ -17,8 +17,8 @@ import com.ohmytv.core.device.SensitiveFieldPatterns
 /**
  * 银河奇异果（爱奇艺 TV 版）插件。
  *
- * 应用界面可观测但搜索框是自绘键盘，没有远程搜索端口；插件贡献真机走查得到的
- * 搜索/播放路径、危险区域语义与登录凭证字段，让通用 Agent 不必猜遥控器路径。
+ * 界面节点可读，但搜索框是自绘键盘、`input text` 无效；字母键本身是可点击节点，
+ * 插件据此提供确定性输入工具，并贡献真机走查得到的路径、危险区域语义与登录凭证字段。
  */
 class QiguaPlugin : TvAppPlugin {
     override val id: String = "qigua"
@@ -35,32 +35,46 @@ class QiguaPlugin : TvAppPlugin {
         PluginCapability.HISTORY,
     )
 
+    /** 「观看历史」在「首页」上方一格，按一次 UP 即可命中。 */
     override val historyNavigation: AppHistoryNavigation = AppHistoryNavigation(
         entryLabels = listOf("观看历史", "历史"),
-        menuKeys = listOf(Key.DPAD_UP, Key.DPAD_UP),
+        menuKeys = listOf(Key.DPAD_UP),
     )
 
     override val guide: String = """
         银河奇异果操作要点：
-        - 首页左侧菜单从上到下为会员中心、我的、搜索、观看历史、首页及分类。
-          焦点初始在「首页」；去搜索要按 UP 两次到「搜索」，每次按键后先观测确认焦点，
+        - 冷启动会先弹营销浮层，此时 observe 只剩一个「按【返回键】关闭」节点；
+          先按 BACK 关掉浮层，界面才可读。
+        - 左侧菜单从上到下为会员中心、我的、搜索、观看历史、首页、免费短视频、免费影视、
+          电视剧、短剧、电影、云影院、综艺、少儿、动漫。焦点初始在「首页」；
+          去搜索按 UP 两次到「搜索」，去观看历史按 UP 一次；每次按键后先观测确认焦点，
           连按过快会跳到「会员中心」VIP 页。
-        - 搜索页没有可写入输入框，set_text 与 input text 都无效；全键盘是三行字母，
-          A B C D E F G H I / J K L M N O P Q R / S T U V W X Y Z，右侧是退格、清空与数字。
-          只能 DPAD 移动焦点、DPAD_CENTER 逐字母输入拼音，联想词出现后移到联想词行确认搜索。
-        - 搜索结果卡片标题可读，直接用 qigua_play 按标题点选；点击后先播贴片广告，
-          广告结束才进入正片，播放中 UI 树只剩播放器节点，看 media_state 判断是否起播。
-        - 正片中按 DOWN 打开播放面板，可看到简介、下一集、画质、倍速、选集等；
-          面板首项是「开通VIP」，不要误按。
-        - 会员中心、登录入口、VIP 开通页与「按键开通白金VIP跳过此广告」都属于危险区域，
-          一律交给确认门处理。
+        - 搜索页没有可写入输入框，set_text 与 input text 都无效；但字母键是可点击节点，
+          优先用 qigua_search 传 initials（如庆余年传 qyn）逐字母点击，
+          也可以 DPAD 在全键盘上逐字母输入后按 DPAD_CENTER。
+        - 全键盘三行字母：a-i / j-r / s-z，右侧是退格、清空与数字 0-9；
+          顶部还有「全键盘」「一字键盘」「语音搜索」三种切换。
+          输入拼音首字母即出现联想词（resource-id search_left_guess_tv），可直接点选。
+        - 联想词不一定有直接结果：点选后可能落到「没有找到这个内容，可以看看下面的相关推荐~」，
+          此时改用相关推荐卡片，或换一个更精确的拼音。
+        - 点结果卡片后先播贴片广告（本次走查约 102 秒），广告页只有倒计时与
+          「按【下键】选集、看简介」提示，广告期间按 DOWN 不会打开面板；
+          广告结束才进入正片。
+        - 本应用不注册 MediaSession（dumpsys media_session 无记录），media_state 恒为 UNKNOWN，
+          不能用来判断是否起播；播放中 UI 树只剩播放器节点，判断起播改看截图内容。
+        - 正片中按 DOWN 打开播放面板，默认焦点在「开通VIP」；其余为简介、下一集、画质、
+          音效、倍速、收藏、更多，下方是选集/课程列表。面板首项是付费入口，不要误按。
+        - 会员中心、登录入口、VIP 开通页、「白金包年加赠31天」「按键开通白金VIP跳过此广告」
+          都属于危险区域，一律交给确认门处理。
     """.trim()
 
     override val navigationHints: String = """
+        - 启动先按 BACK 关掉营销浮层，否则 observe 只有一个「按【返回键】关闭」节点。
         - 去搜索：从「首页」按 UP 两次到「搜索」，逐步确认焦点，别跳进会员中心。
-        - 搜索页自绘键盘：DPAD 移动 + DPAD_CENTER 逐字母输入拼音，set_text 无效。
-        - 结果卡片按标题点选；贴片广告结束后才进入正片，判断起播看 media_state。
-        - 播放中按 DOWN 选集；面板首项是开通 VIP，不要误按。
+        - 搜索页 set_text 与 input text 无效；用 qigua_search 传拼音首字母逐字母点击键盘。
+        - 结果卡片按标题点选；贴片广告约 102 秒，广告结束才进正片。
+        - media_state 恒为 UNKNOWN，判断起播看截图；播放中 UI 树只剩播放器节点。
+        - 播放中按 DOWN 出面板；面板首项是开通 VIP，不要误按。
     """.trim()
 
     override fun toolDefinitions(): List<(AgentToolContext) -> AgentToolDefinition> = listOf(
@@ -87,9 +101,11 @@ class QiguaPlugin : TvAppPlugin {
             strongPhrases = listOf(
                 "购买VIP会员", "开通会员", "开通VIP", "立即开通", "扫码购买会员",
                 "连续包年", "续费", "订阅", "付费观看", "白金VIP首年特惠",
+                "白金包年加赠31天", "双12白金包年加赠31天", "按键开通白金VIP跳过此广告",
+                "开通SVIP", "立即领取", "云影院付费",
             ),
-            exactLabels = setOf("购买", "支付", "付费", "充值", "会员", "VIP", "开通VIP"),
-            shortLabelKeywords = listOf("支付", "购买", "付费", "充值", "会员", "VIP"),
+            exactLabels = setOf("购买", "支付", "付费", "充值", "会员", "VIP", "开通VIP", "开通SVIP"),
+            shortLabelKeywords = listOf("支付", "购买", "付费", "充值", "会员", "VIP", "SVIP", "开通"),
         ),
         DangerousActionSemantics(
             category = DangerousActionCategory.LOGIN_LOGOUT,

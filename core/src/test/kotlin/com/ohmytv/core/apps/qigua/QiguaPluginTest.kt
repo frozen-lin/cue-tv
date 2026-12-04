@@ -40,10 +40,20 @@ class QiguaPluginTest {
 
     @Test
     fun `指南覆盖自绘键盘与广告等待`() {
-        val guide = QiguaPlugin().guide.orEmpty()
+        val plugin = QiguaPlugin()
+        val guide = plugin.guide.orEmpty()
         assertTrue(guide.contains("set_text 与 input text 都无效"))
         assertTrue(guide.contains("广告结束才进入正片"))
-        assertTrue(QiguaPlugin().navigationHints.orEmpty().contains("逐字母输入拼音"))
+        assertTrue(guide.contains("按【返回键】关闭"))
+        assertTrue(guide.contains("media_state 恒为 UNKNOWN"))
+        assertTrue(plugin.navigationHints.orEmpty().contains("拼音首字母"))
+    }
+
+    @Test
+    fun `历史入口从首页向上一次即可命中`() {
+        val navigation = QiguaPlugin().historyNavigation
+        assertEquals(listOf("观看历史", "历史"), navigation.entryLabels)
+        assertEquals(listOf(com.ohmytv.core.device.Key.DPAD_UP), navigation.menuKeys)
     }
 
     @Test
